@@ -1,7 +1,7 @@
 //! Validate uploads without extracting files or buffering their contents. Raw tar iteration
 //! keeps extension headers from allocating unbounded buffers inside the tar reader.
 
-use super::{PackError, entry_name};
+use super::{PackError, climbs, entry_name};
 use sha2::{Digest, Sha256};
 use spielstand_protocol::FileEntry;
 use std::{
@@ -43,7 +43,7 @@ fn invalid(message: impl Into<String>) -> PackError {
 
 fn safe_name(name: &str) -> bool {
     name.starts_with("files/")
-        && !name.contains("..")
+        && !climbs(name)
         && !name.contains('\\')
         && name.split('/').all(|s| !s.is_empty() && s != ".")
 }
