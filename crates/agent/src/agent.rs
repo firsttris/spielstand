@@ -172,11 +172,20 @@ impl Agent {
         };
     }
 
-    /// Uploads the outbox in order; stops at the first failure (the server may be away).
+    /// Uploads the outbox in order; stops at the first failure (the server may be away). A
+    /// package the server refuses as invalid stays in the outbox, so no save is lost, but it
+    /// does not hold back the ones after it.
     pub async fn flush(&self) -> anyhow::Result<Vec<(VersionMeta, UploadStatus)>> {
         let mut done = vec![];
         for pending in self.store.pending().await? {
-            let outcome = self.client.upload(&pending.meta, &pending.blob).await?;
+            let outcome = match self.client.upload(&pending.meta, &pending.blob).await {
+                Ok(outcome) => outcome,
+                Err(e) if is_invalid_package(&e) => {
+                    tracing::warn!(version = pending.meta.id, "{}: {e:#}", pending.meta.game);
+                    continue;
+                }
+                Err(e) => return Err(e),
+            };
             tokio::fs::create_dir_all(self.dirs.cache()).await?;
             let _ = tokio::fs::rename(&pending.blob, self.cached(&pending.meta.id)).await;
             self.store.confirmed(&pending.meta.id).await?;
@@ -326,4 +335,10 @@ impl Agent {
         }
         dirs
     }
+}
+
+/// The server answered 400: this package will never be accepted as it is.
+fn is_invalid_package(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<crate::client::Refused>()
+        .is_some_and(|r| r.status == 400)
 }

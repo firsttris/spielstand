@@ -14,6 +14,8 @@ versions, loads new ones from the server and asks when two PCs disagree.
 - **Every 30 minutes** it catches up on anything missed (a PC that was asleep), **every 6 hours** it
   scans for newly installed games.
 - **Offline** it keeps working: versions wait in the outbox and go up when the server is back.
+  A version the server refuses as invalid stays in the outbox too, but the ones after it still
+  go up.
 
 It stays in the background: the service runs at low CPU and disk priority, and the service file the
 install script writes holds it to one core. An update from the web UI keeps the service file; running
