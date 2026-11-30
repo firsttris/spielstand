@@ -48,14 +48,30 @@ fn safe_name(name: &str) -> bool {
         && name.split('/').all(|s| !s.is_empty() && s != ".")
 }
 
-/// `limit` counts all decompressed tar bytes, including headers, extensions and padding.
+/// The most decompressed bytes the packer writes for these files: per file a header, a GNU
+/// long-name record for names that do not fit the header's 100 bytes, the content padded to
+/// 512, and the two zero blocks that end the archive. `None` on overflow.
+fn tar_size(expected: &[FileEntry]) -> Option<u64> {
+    let padded = |n: u64| n.checked_next_multiple_of(512);
+    expected.iter().try_fold(1024u64, |total, file| {
+        let name = entry_name(&file.path).len() as u64;
+        let long_name = if name >= 100 { 512 + padded(name + 1)? } else { 0 };
+        total
+            .checked_add(512 + long_name)?
+            .checked_add(padded(file.size)?)
+    })
+}
+
+/// `limit` counts all decompressed tar bytes, including headers, extensions and padding; a
+/// package may also not decompress to more than its manifest accounts for (`tar_size`), so
+/// a small upload cannot keep the server decompressing up to `limit`.
 /// Decoder history is capped at 64 MiB independently of the advertised file sizes.
 pub fn validate(blob: &Path, expected: &[FileEntry], limit: u64) -> Result<(), PackError> {
     let mut decoder = zstd::Decoder::new(File::open(blob)?)?;
     decoder.window_log_max(26)?;
     let input = Budget {
         reader: decoder,
-        left: limit,
+        left: tar_size(expected).map_or(limit, |size| size.min(limit)),
         read: 0,
     };
     validate_tar(input, expected)
@@ -310,6 +326,15 @@ mod tests {
                 bytes
             );
         }
+    }
+
+    #[test]
+    fn a_package_decompresses_to_no_more_than_its_manifest_accounts_for() {
+        let mut raw = tar_bytes(&[("files/<home>/save", b"hello", tar::EntryType::Regular)]);
+        assert!(check_tar(&raw, &manifest(), u64::MAX).is_ok());
+        // Zeros after the end marker compress to almost nothing, but cost the server time
+        raw.resize(raw.len() + 1024 * 1024, 0);
+        assert!(check_tar(&raw, &manifest(), u64::MAX).is_err());
     }
 
     #[test]
