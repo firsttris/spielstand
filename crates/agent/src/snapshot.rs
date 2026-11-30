@@ -169,7 +169,9 @@ async fn record(request: &Request<'_>, base: Option<Base>, capture: Captured) ->
     let meta = VersionMeta {
         id: id.clone(),
         game: request.game.into(),
-        parent: base.map(|b| b.version),
+        // An empty version: based on nothing the server knows (a refused package, see
+        // Store::forget_refused)
+        parent: base.map(|b| b.version).filter(|v| !v.is_empty()),
         device: request.device.into(),
         created_at: now,
         trigger: request.trigger,

@@ -322,10 +322,23 @@ impl Agent {
         let _working = self.lock_game(game).await;
         let made = self.snapshot(game, Trigger::Session, Some(seconds)).await?;
         let _ = self.client.presence(None).await;
-        if made.is_none() {
+        if made.is_none() && self.store.pending_count().await? == 0 {
             return Ok(Outcome::UpToDate);
         }
-        match self.flush().await {
+        let mut flushed = self.flush().await;
+        // The server refused this game's package: pack the files again, under the lock held here
+        if self.needs_repack(game).await?
+            && self
+                .snapshot(game, Trigger::Session, Some(seconds))
+                .await?
+                .is_some()
+        {
+            flushed = self.flush().await;
+        }
+        match flushed {
+            Ok(results) if made.is_none() && !results.iter().any(|(m, _)| m.game == game) => {
+                Ok(Outcome::UpToDate)
+            }
             Ok(results) => Ok(match results.iter().find(|(m, _)| m.game == game) {
                 Some((_, UploadStatus::Branch)) => {
                     self.ui
