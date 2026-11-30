@@ -92,3 +92,54 @@ async fn unstable_safety_snapshot_blocks_restore_and_launch_keeps_local_saves() 
     assert!(target.read_save().unwrap().starts_with("local write"));
     assert!(target.agent.store.base(GAME).await.unwrap().is_none());
 }
+
+/// A package from an agent before manifests were derived from the archived bytes: the save
+/// changed between hashing and packing. The server now refuses such packages.
+async fn enqueue_stale_package(pc: &common::Pc) {
+    let dir = pc.home.join("stale");
+    std::fs::create_dir_all(&dir).unwrap();
+    let save = dir.join("save");
+    std::fs::write(&save, "packed").unwrap();
+    let blob = dir.join("package.tar.zst");
+    let packed = spielstand_core::pack::pack(
+        &[spielstand_core::pack::Source {
+            path: save,
+            portable: "<home>/stale/save".into(),
+        }],
+        &blob,
+    )
+    .unwrap();
+    let mut files = packed.files;
+    files[0].sha256 = spielstand_core::pack::sha256_hex(b"hashed");
+    let now = chrono::Utc::now();
+    let meta = spielstand_protocol::VersionMeta {
+        id: spielstand_core::new_version_id(now),
+        game: "Old Game".into(),
+        parent: None,
+        device: pc.agent.config.device_id.clone(),
+        created_at: now,
+        trigger: spielstand_protocol::Trigger::Session,
+        session_seconds: None,
+        content_hash: spielstand_core::pack::content_hash(&files),
+        blob_sha256: packed.blob_sha256,
+        blob_size: packed.blob_size,
+        files,
+        prefix: None,
+        title: None,
+    };
+    pc.agent.store.enqueue(&meta, &blob).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_package_the_server_refuses_does_not_hold_back_later_backups() {
+    let s = server().await;
+    let desktop = pc(&s, "desktop", false).await;
+    enqueue_stale_package(&desktop).await;
+    desktop.write_save("level 2");
+    let outcome = desktop.agent.after_session(GAME, 60).await.unwrap();
+    assert_eq!(outcome, Outcome::Uploaded);
+    let head = spielstand_server::versions::head_of(&s.state.db, GAME)
+        .await
+        .unwrap();
+    assert!(head.is_some(), "the new save never reached the server");
+}
