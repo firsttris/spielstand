@@ -172,17 +172,64 @@ impl Agent {
         };
     }
 
-    /// Uploads the outbox in order; stops at the first failure (the server may be away).
+    /// Uploads the outbox in order; stops at the first failure (the server may be away). A
+    /// package the server refuses as invalid stays in the outbox, so no save is lost, but it
+    /// does not hold back the ones after it.
     pub async fn flush(&self) -> anyhow::Result<Vec<(VersionMeta, UploadStatus)>> {
         let mut done = vec![];
-        for pending in self.store.pending().await? {
-            let outcome = self.client.upload(&pending.meta, &pending.blob).await?;
+        // Read anew after a refusal: it points the waiting versions of that game to its parent
+        let mut queue = self.store.pending().await?.into_iter();
+        while let Some(pending) = queue.next() {
+            let outcome = match self.client.upload(&pending.meta, &pending.blob).await {
+                Ok(outcome) => outcome,
+                Err(e) if is_invalid_package(&e) => {
+                    self.refused(&pending, &e).await?;
+                    queue = self.store.pending().await?.into_iter();
+                    continue;
+                }
+                Err(e) => return Err(e),
+            };
             tokio::fs::create_dir_all(self.dirs.cache()).await?;
             let _ = tokio::fs::rename(&pending.blob, self.cached(&pending.meta.id)).await;
             self.store.confirmed(&pending.meta.id).await?;
             done.push((pending.meta, outcome.status));
         }
         Ok(done)
+    }
+
+    /// The server refused a package as invalid (e.g. an older agent packed a save that changed
+    /// meanwhile): it would be refused again, so it leaves the outbox for `outbox/rejected`,
+    /// where nothing of it is lost. The game's next snapshot packs its files anew
+    /// ([`Store::forget_refused`]); a flow that holds the game's lock does it at once.
+    async fn refused(&self, pending: &crate::store::Pending, e: &anyhow::Error) -> anyhow::Result<()> {
+        tracing::warn!(
+            version = pending.meta.id,
+            "{}: refused by the server, packing anew: {e:#}",
+            pending.meta.game
+        );
+        let rejected = self.dirs.outbox().join("rejected");
+        tokio::fs::create_dir_all(&rejected).await?;
+        let _ = tokio::fs::rename(
+            &pending.blob,
+            rejected.join(format!("{}.tar.zst", pending.meta.id)),
+        )
+        .await;
+        let _ = tokio::fs::write(
+            rejected.join(format!("{}.json", pending.meta.id)),
+            serde_json::to_vec_pretty(&pending.meta)?,
+        )
+        .await;
+        self.store.forget_refused(&pending.meta).await
+    }
+
+    /// Whether the game's base was dropped because the server refused it (see
+    /// [`Store::forget_refused`]): its files must be packed again.
+    pub(crate) async fn needs_repack(&self, game: &str) -> anyhow::Result<bool> {
+        Ok(self
+            .store
+            .base(game)
+            .await?
+            .is_some_and(|b| b.content_hash.is_empty()))
     }
 
     pub(crate) async fn blob_for(&self, meta: &VersionMeta) -> anyhow::Result<PathBuf> {
@@ -326,4 +373,10 @@ impl Agent {
         }
         dirs
     }
+}
+
+/// The server answered 400: this package will never be accepted as it is.
+fn is_invalid_package(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<crate::client::Refused>()
+        .is_some_and(|r| r.status == 400)
 }

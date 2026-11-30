@@ -105,6 +105,11 @@ fn entry_name(portable: &str) -> String {
     format!("files/{}", portable.trim_start_matches('/'))
 }
 
+/// A `..` segment leaves the package; a file name like `Slot..1.sav` does not.
+fn climbs(name: &str) -> bool {
+    name.split(['/', '\\']).any(|segment| segment == "..")
+}
+
 pub fn pack(sources: &[Source], out: &Path) -> Result<Packed, PackError> {
     capture::pack(sources, out, |_| {})
 }
@@ -118,7 +123,7 @@ pub fn unpack(blob: &Path, expected: &[FileEntry]) -> Result<BTreeMap<String, Ve
     for entry in archive.entries()? {
         let mut entry = entry?;
         let name = entry.path()?.to_string_lossy().to_string();
-        if name.contains("..") {
+        if climbs(&name) {
             return Err(PackError::UnsafeEntry(name));
         }
         let Some(meta) = by_entry.get(&name) else { continue };

@@ -261,3 +261,24 @@ async fn nothing_is_backed_up_from_or_written_into_the_folders_for_keys() {
     assert!(deck.agent.sync_game(GAME, Mode::Background).await.is_err());
     assert!(!deck.home.join(".ssh/authorized_keys").exists(), "not written");
 }
+
+#[tokio::test]
+async fn a_save_whose_name_contains_two_dots_is_backed_up_and_restored() {
+    let s = server().await;
+    let desktop = pc(&s, "zentrale", false).await;
+    let laptop = pc(&s, "laptop", false).await;
+    let name = "Slot..1.sav";
+    let file = desktop.save_file().with_file_name(name);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, "dotted").unwrap();
+
+    let outcome = desktop.agent.after_session(GAME, 60).await;
+    assert!(matches!(outcome, Ok(Outcome::Uploaded)), "{outcome:?}");
+    // A refused upload would stay at the head of the outbox and hold back every later one.
+    assert!(desktop.agent.store.pending().await.unwrap().is_empty());
+
+    let outcome = laptop.agent.prepare_launch(GAME).await;
+    assert!(matches!(outcome, Outcome::Loaded(_)), "{outcome:?}");
+    let restored = laptop.save_file().with_file_name(name);
+    assert_eq!(std::fs::read_to_string(restored).unwrap(), "dotted");
+}

@@ -114,6 +114,48 @@ impl Store {
         Ok(n)
     }
 
+    /// Forgets a version the server refused: out of the outbox, its later versions that are
+    /// still waiting point to its parent instead, and when the disk was based on it, the game
+    /// is based on that parent again (an empty version: on nothing) with an empty content hash,
+    /// which no disk matches, so the next snapshot packs the save files anew.
+    pub async fn forget_refused(&self, refused: &VersionMeta) -> anyhow::Result<()> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("DELETE FROM outbox WHERE id = ?")
+            .bind(&refused.id)
+            .execute(&mut *tx)
+            .await?;
+        let rows: Vec<(String, String)> = sqlx::query_as("SELECT id, meta_json FROM outbox WHERE game = ?")
+            .bind(&refused.game)
+            .fetch_all(&mut *tx)
+            .await?;
+        for (id, json) in rows {
+            let mut meta: VersionMeta = serde_json::from_str(&json)?;
+            if meta.parent.as_deref() == Some(refused.id.as_str()) {
+                meta.parent = refused.parent.clone();
+                sqlx::query("UPDATE outbox SET meta_json = ? WHERE id = ?")
+                    .bind(serde_json::to_string(&meta)?)
+                    .bind(&id)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+        }
+        let based: Option<(String,)> = sqlx::query_as("SELECT version FROM bases WHERE game = ?")
+            .bind(&refused.game)
+            .fetch_optional(&mut *tx)
+            .await?;
+        if based.is_some_and(|(v,)| v == refused.id) {
+            // The parent's content is not known here: an empty hash never matches the disk
+            sqlx::query("UPDATE bases SET version = ?, content_hash = '', updated_at = ? WHERE game = ?")
+                .bind(refused.parent.as_deref().unwrap_or_default())
+                .bind(now())
+                .bind(&refused.game)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
     pub async fn confirmed(&self, id: &str) -> anyhow::Result<()> {
         sqlx::query("DELETE FROM outbox WHERE id = ?")
             .bind(id)
