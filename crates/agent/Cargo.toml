@@ -37,7 +37,7 @@ futures = "0.3"
 rayon = "1"
 walkdir = "2"
 sysinfo = "0.40"
-notify = "8"
+notify = "9"
 notify-rust = { version = "4", default-features = false, features = ["z"] }
 toml = "1.0"
 dirs = "7"
