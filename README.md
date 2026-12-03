@@ -27,7 +27,6 @@ One server on your home network, one small agent per PC, Google Drive as the off
 
 🖼️ **[Screenshots](#screenshots)**: a conflict, the version timeline, the devices and pairing a new PC
 
-<sub>Deutsch: selbst gehostete Synchronisierung und Sicherung von Spielständen für Linux-PCs und das Steam Deck, jede Version bleibt erhalten, nichts wird überschrieben. Die Weboberfläche gibt es auf Deutsch und Englisch, die [Dokumentation](https://firsttris.github.io/spielstand/) auf Englisch.</sub>
 
 </div>
 
