@@ -3,8 +3,8 @@
 <h1>Your saves, on every PC.</h1>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/hero-dark.png">
-  <img src="docs/hero-light.png" alt="Spielstand, play anywhere, lose nothing: ELDEN RING played on the Steam Deck, the desktop's save kept as a version first, loaded on Wohnzimmer-PC before the start and mirrored to Google Drive" width="900">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview-dark.png">
+  <img src="docs/screenshots/overview.png" alt="Spielstand web UI: overview of all games with the PC they were last played on and their sync status" width="900">
 </picture>
 
 **Self-hosted game save sync and backup for Linux PCs and the Steam Deck, a Ludusavi alternative with a web UI.**
@@ -25,7 +25,7 @@ One server on your home network, one small agent per PC, Google Drive as the off
 [Documentation](https://firsttris.github.io/spielstand/) •
 [Development](#development)
 
-🖼️ **[Screenshots](#screenshots)**: the overview, a conflict, the version timeline and the devices
+🖼️ **[Screenshots](#screenshots)**: a conflict, the version timeline, the devices and pairing a new PC
 
 
 </div>
@@ -97,19 +97,18 @@ until you take it over in the web UI ([Custom games and Claude Code](https://fir
 
 <table>
   <tr>
-    <td colspan="2"><a href="docs/screenshots/overview.png?raw=true"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview-dark.png"><img src="docs/screenshots/overview.png" alt="Overview of all games with the PC they were last played on and their sync status"></picture></a><br><sub><b>Overview</b>: every game, where it was played last and whether every PC is current</sub></td>
+    <td colspan="2"><a href="docs/screenshots/conflict.png?raw=true"><img src="docs/screenshots/conflict.png" alt="A game played on two PCs: both states side by side to choose from"></a><br><sub><b>Conflict</b>: played on two PCs without a sync, both states side by side, you choose</sub></td>
   </tr>
   <tr>
-    <td width="50%"><a href="docs/screenshots/conflict.png?raw=true"><img src="docs/screenshots/conflict.png" alt="A game played on two PCs: both states side by side to choose from"></a><br><sub><b>Conflict</b>: played on two PCs without a sync, both states side by side, you choose</sub></td>
     <td width="50%"><a href="docs/screenshots/versions.png?raw=true"><img src="docs/screenshots/versions.png" alt="Version timeline of a game with the files that change when loading it on a PC"></a><br><sub><b>Versions</b>: the timeline of a game and the files that change when loading one</sub></td>
-  </tr>
-  <tr>
     <td width="50%"><a href="docs/screenshots/devices.png?raw=true"><img src="docs/screenshots/devices.png" alt="Devices page: PCs and Steam Deck with online status, the game currently played and agent updates"></a><br><sub><b>Devices</b>: online status, the game being played, agent updates</sub></td>
-    <td width="50%"><a href="docs/screenshots/locations.png?raw=true"><img src="docs/screenshots/locations.png" alt="Where each PC keeps a game's save, in its own Wine prefix, and whether it is current"></a><br><sub><b>Where the saves are</b>: each PC's path, in its own Wine prefix, and whether it is current</sub></td>
   </tr>
   <tr>
+    <td width="50%"><a href="docs/screenshots/locations.png?raw=true"><img src="docs/screenshots/locations.png" alt="Where each PC keeps a game's save, in its own Wine prefix, and whether it is current"></a><br><sub><b>Where the saves are</b>: each PC's path, in its own Wine prefix, and whether it is current</sub></td>
     <td width="50%"><a href="docs/screenshots/overwritten.png?raw=true"><img src="docs/screenshots/overwritten.png" alt="An alert: on one PC an older save replaced a newer one, with a button to bring the newer one back"></a><br><sub><b>Overwritten</b>: an older save replaced a newer one, one click brings it back</sub></td>
-    <td width="50%"><a href="docs/screenshots/pairing.png?raw=true"><img src="docs/screenshots/pairing.png" alt="Pairing a new PC with a one-line install command"></a><br><sub><b>Add a PC</b>: one command with a pairing code</sub></td>
+  </tr>
+  <tr>
+    <td colspan="2"><a href="docs/screenshots/pairing.png?raw=true"><img src="docs/screenshots/pairing.png" alt="Pairing a new PC with a one-line install command"></a><br><sub><b>Add a PC</b>: one command with a pairing code</sub></td>
   </tr>
 </table>
 

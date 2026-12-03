@@ -15,8 +15,7 @@
     "test": "vitest run",
     "e2e": "bun --bun playwright test --project=e2e",
     "e2e:stack": "bun --bun playwright test --config playwright.stack.config.ts",
-    "screenshots": "bun --bun playwright test --project=screenshots",
-    "hero": "bun hero/render.ts"
+    "screenshots": "bun --bun playwright test --project=screenshots"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.0",
