@@ -16,6 +16,12 @@ test("overview", async ({ page }) => {
   await page.screenshot({ path: `${dir}/overview.png` });
 });
 
+test("top of the README: a game with two states", async ({ page }) => {
+  await page.goto("/games/Stardew%20Valley");
+  await expect(page.getByText("Played on two PCs")).toBeVisible();
+  await page.screenshot({ path: `${dir}/hero.png` });
+});
+
 test("game with two states", async ({ page }) => {
   await page.goto("/games/Stardew%20Valley");
   await expect(page.getByText("Played on two PCs")).toBeVisible();
@@ -54,8 +60,19 @@ test("pairing", async ({ page }) => {
   await page.screenshot({ path: `${dir}/pairing.png` });
 });
 
-test("overview in dark mode", async ({ page }) => {
-  await page.emulateMedia({ colorScheme: "dark" });
-  await expect(page.getByRole("table", { name: "Games" }).getByRole("link")).toHaveCount(7);
-  await page.screenshot({ path: `${dir}/overview-dark.png` });
+test.describe("dark mode", () => {
+  // Dark from the first paint: switching after the page loaded caught the buttons halfway through
+  // their colour transition, with text still nearly as dark as in the light theme.
+  test.use({ colorScheme: "dark" });
+
+  test("top of the README in dark mode", async ({ page }) => {
+    await page.goto("/games/Stardew%20Valley");
+    await expect(page.getByText("Played on two PCs")).toBeVisible();
+    await page.screenshot({ path: `${dir}/hero-dark.png` });
+  });
+
+  test("overview in dark mode", async ({ page }) => {
+    await expect(page.getByRole("table", { name: "Games" }).getByRole("link")).toHaveCount(7);
+    await page.screenshot({ path: `${dir}/overview-dark.png` });
+  });
 });
