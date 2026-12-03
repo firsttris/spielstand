@@ -109,6 +109,10 @@ PC off and on. Edit a save file and watch it arrive on the other PC.
 `bun run screenshots` (in `web/`) takes the pictures in `docs/screenshots` from the demo server. On
 GitHub: **Actions → Update screenshots → Run workflow**.
 
+The picture at the top of the README is not a screenshot: `bun run hero` (in `web/`) renders
+`web/hero/hero.html` light and dark into `docs/hero-light.png` and `docs/hero-dark.png`
+(`PLAYWRIGHT_CHROMIUM=…` for another Chromium). Change the HTML, render, and commit the pictures.
+
 ## Releases
 
 **Actions → Bump version** raises the version in `Cargo.toml` and `web/package.json`, tags it and

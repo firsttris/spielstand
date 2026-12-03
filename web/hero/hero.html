@@ -1,0 +1,76 @@
+<!doctype html>
+<!-- The picture at the top of the README, 1280 × 360 at double resolution, built like Haben's
+     (github.com/Speicherstadt/haben, scripts/hero/hero.html). Colours and fonts as in src/styles.css:
+     without a hash light, with #dark the dark theme. Render: bun run hero → docs/hero-light.png and
+     docs/hero-dark.png -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=1280, initial-scale=1">
+  <title>Spielstand: Play anywhere. Lose nothing.</title>
+  <script>document.documentElement.classList.toggle("dark", location.hash === "#dark");</script>
+  <style>
+    @font-face { font-family: "Geist Variable"; font-weight: 100 900; src: url("../node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2") format("woff2-variations"); }
+    @font-face { font-family: "Geist Mono Variable"; font-weight: 100 900; src: url("../node_modules/@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2") format("woff2-variations"); }
+
+    /* The zinc tokens of src/styles.css, with the app's emerald for "in step" as the accent */
+    :root {
+      color-scheme: light;
+      --ground: #fafafa; --surface: #ffffff; --ink: #09090b; --ink-2: #3f3f46; --muted: #71717a;
+      --line: #e4e4e7; --line-soft: #f4f4f5; --line-strong: #d4d4d8;
+      --accent: #059669; --accent-ink: #047857;
+      --logo-bg: #18181b; --logo-ink: #fafafa;
+      --sans: "Geist Variable", system-ui, sans-serif;
+      --mono: "Geist Mono Variable", ui-monospace, monospace;
+    }
+    html.dark {
+      color-scheme: dark;
+      --ground: #09090b; --surface: #18181b; --ink: #fafafa; --ink-2: #d4d4d8; --muted: #a1a1aa;
+      --line: rgb(255 255 255 / 0.1); --line-soft: rgb(255 255 255 / 0.06); --line-strong: #3f3f46;
+      --accent: #34d399; --accent-ink: #6ee7b7;
+      --logo-bg: #e4e4e7; --logo-ink: #18181b;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; width: 1280px; height: 360px; }
+    body { background: var(--ground); color: var(--ink); font: 400 16px/24px var(--sans); }
+    main { width: 1280px; height: 360px; padding: 36px 64px; display: grid; grid-template-columns: 480px 1fr; gap: 72px; align-items: center; }
+    .brand { display: flex; align-items: center; gap: 12px; font-size: 24px; line-height: 36px; font-weight: 600; }
+    .brand svg { width: 36px; height: 36px; }
+    h1 { margin: 16px 0 12px; font: 650 60px/70px var(--sans); letter-spacing: -2px; }
+    h1 span { display: block; color: var(--accent-ink); }
+    .description { margin: 0; color: var(--ink-2); font-size: 17px; line-height: 26px; }
+    /* On the right the way of one save as a timeline: dots on a line, one value per step */
+    .way { list-style: none; margin: 0; padding: 0; position: relative; }
+    .way::before { content: ""; position: absolute; left: 7px; top: 22px; bottom: 22px; width: 2px; background: var(--line-strong); }
+    .step { position: relative; display: grid; grid-template-columns: 16px 1fr auto; column-gap: 20px; align-items: center; padding: 11px 0; }
+    .step + .step { border-top: 1px solid var(--line-soft); }
+    .dot { width: 16px; height: 16px; border-radius: 50%; background: var(--surface); border: 2px solid var(--accent); position: relative; z-index: 1; }
+    .step:last-child .dot { background: var(--accent); }
+    .what { font-size: 18px; font-weight: 550; line-height: 24px; }
+    .who { font-size: 14px; line-height: 20px; color: var(--muted); }
+    .value { font: 600 22px/28px var(--sans); font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+    .value.plus { color: var(--accent-ink); }
+    .value.mono { font: 500 18px/28px var(--mono); }
+    .ok { display: inline-flex; align-items: center; gap: 8px; font: 600 18px/28px var(--sans); color: var(--accent-ink); }
+    .ok svg { width: 20px; height: 20px; }
+  </style>
+</head>
+<body>
+  <main>
+    <section>
+      <div class="brand">
+        <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--logo-bg)"/><path d="M16 6l8 3.5v6.5c0 5-3.4 8.4-8 10-4.6-1.6-8-5-8-10V9.5z" fill="none" stroke="var(--logo-ink)" stroke-width="2.2" stroke-linejoin="round"/><path d="M12 16l3 3 5-5" fill="none" stroke="var(--logo-ink)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Spielstand
+      </div>
+      <h1>Play anywhere.<span>Lose nothing.</span></h1>
+      <p class="description">Free, self-hosted game save sync for Linux PCs and the Steam Deck.</p>
+    </section>
+    <ol class="way" aria-label="The way of a save through Spielstand">
+      <li class="step"><span class="dot"></span><div><div class="what">ELDEN RING played on the Steam Deck</div><div class="who">Backed up to the server within seconds of quitting</div></div><div class="value">3 h 00 min</div></li>
+      <li class="step"><span class="dot"></span><div><div class="what">The desktop's save kept first</div><div class="who">Before any write, what is on the disk becomes a version</div></div><div class="value plus">+1 version</div></li>
+      <li class="step"><span class="dot"></span><div><div class="what">Loaded on Wohnzimmer-PC</div><div class="who">Right before the start, through the Steam launch option</div></div><div class="value mono">save.sav</div></li>
+      <li class="step"><span class="dot"></span><div><div class="what">Mirrored to Google Drive</div><div class="who">Every version offsite, a lost server rebuilt from it</div></div><div class="ok"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5l4 4 8-9"/></svg>current</div></li>
+    </ol>
+  </main>
+</body>
+</html>
