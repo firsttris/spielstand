@@ -3,8 +3,8 @@
 <h1>Your saves, on every PC.</h1>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview-dark.png">
-  <img src="docs/screenshots/overview.png" alt="Spielstand web UI: overview of all games with the PC they were last played on and their sync status" width="900">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/hero-dark.png">
+  <img src="docs/screenshots/hero.png" alt="Spielstand: Stardew Valley was played on two PCs; both states side by side to continue with, the versions from every device and what loading one changes" width="900">
 </picture>
 
 **Self-hosted game save sync and backup for Linux PCs and the Steam Deck, a Ludusavi alternative with a web UI.**
