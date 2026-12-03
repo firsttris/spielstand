@@ -54,8 +54,13 @@ test("pairing", async ({ page }) => {
   await page.screenshot({ path: `${dir}/pairing.png` });
 });
 
-test("overview in dark mode", async ({ page }) => {
-  await page.emulateMedia({ colorScheme: "dark" });
-  await expect(page.getByRole("table", { name: "Games" }).getByRole("link")).toHaveCount(7);
-  await page.screenshot({ path: `${dir}/overview-dark.png` });
+test.describe("dark mode", () => {
+  // Dark from the first paint: switching after the page loaded caught the buttons halfway through
+  // their colour transition, with text still nearly as dark as in the light theme.
+  test.use({ colorScheme: "dark" });
+
+  test("overview in dark mode", async ({ page }) => {
+    await expect(page.getByRole("table", { name: "Games" }).getByRole("link")).toHaveCount(7);
+    await page.screenshot({ path: `${dir}/overview-dark.png` });
+  });
 });
