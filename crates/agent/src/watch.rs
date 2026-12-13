@@ -3,7 +3,7 @@
 //! state is recorded. Nothing here writes saves.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
@@ -75,8 +75,21 @@ impl Debounce {
     }
 }
 
-/// Watches `folders` (recursively); changed paths arrive on the receiver. The watcher stops
-/// when it is dropped.
+/// The folders to watch for a game: the folder of each of its save files. Not the deepest folder
+/// they share: for saves spread over the home folder and a Wine prefix on another drive that is
+/// `/`, and watching it walks the whole system (`/proc` included) until memory runs out.
+pub fn save_folders(files: &[PathBuf]) -> BTreeSet<PathBuf> {
+    files
+        .iter()
+        .filter_map(|f| f.parent())
+        .map(Path::to_path_buf)
+        .collect()
+}
+
+/// Watches `folders`, each without the folders below it: a save folder may be the home folder,
+/// and the folders below hold their own saves only if they are in `folders` too. A save in a
+/// folder that appears later is seen at the next rewatch. Changed paths arrive on the receiver;
+/// the watcher stops when it is dropped.
 pub fn watch(
     folders: &[PathBuf],
 ) -> anyhow::Result<(notify::RecommendedWatcher, mpsc::UnboundedReceiver<PathBuf>)> {
@@ -91,7 +104,7 @@ pub fn watch(
         }
     })?;
     for folder in folders {
-        if let Err(e) = watcher.watch(folder, RecursiveMode::Recursive) {
+        if let Err(e) = watcher.watch(folder, RecursiveMode::NonRecursive) {
             tracing::warn!("cannot watch {}: {e}", folder.display());
         }
     }
@@ -166,5 +179,38 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(path.starts_with(&dir));
+    }
+
+    #[test]
+    fn saves_far_apart_are_watched_in_their_own_folders_not_from_the_root() {
+        let files = [
+            PathBuf::from("/home/u/.config/Game/settings.sav"),
+            PathBuf::from("/home/u/.config/Game/slot1.sav"),
+            PathBuf::from("/mnt/games/prefix/drive_c/users/u/Saved Games/Game/slot2.sav"),
+        ];
+        assert_eq!(
+            save_folders(&files),
+            BTreeSet::from([
+                PathBuf::from("/home/u/.config/Game"),
+                PathBuf::from("/mnt/games/prefix/drive_c/users/u/Saved Games/Game"),
+            ])
+        );
+        assert!(save_folders(&[]).is_empty());
+    }
+
+    #[tokio::test]
+    async fn folders_below_a_watched_folder_are_not_watched() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("home");
+        let below = dir.join("big").join("tree");
+        std::fs::create_dir_all(&below).unwrap();
+        let (_watcher, mut rx) = watch(std::slice::from_ref(&dir)).unwrap();
+        std::fs::write(below.join("other.dat"), "1").unwrap();
+        std::fs::write(dir.join("game.sav"), "1").unwrap();
+        let path = tokio::time::timeout(Duration::from_secs(5), rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(path, dir.join("game.sav"));
     }
 }
