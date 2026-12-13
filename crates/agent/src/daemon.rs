@@ -312,21 +312,23 @@ async fn watch_processes(agent: &Agent, playing: &Playing, every: Duration) {
     }
 }
 
-/// The folders to watch: where each game's saves are now. Worked out every 10 minutes, so the
-/// files are only found, not read.
+/// The folders to watch: where each game's saves are now, see [`watch::save_folders`]. Worked
+/// out every 10 minutes, so the files are only found, not read.
 async fn watched_folders(agent: &Agent) -> Vec<(PathBuf, String)> {
     let games = agent.games_here().await;
     let agent = agent.clone();
     tokio::task::spawn_blocking(move || {
         games
             .into_iter()
-            .filter_map(|g| {
+            .flat_map(|g| {
                 let files: Vec<PathBuf> = disk::find(agent.scanner.as_ref(), &g)
                     .sources
                     .into_iter()
                     .map(|s| s.path)
                     .collect();
-                Some((crate::report::common_dir(&files)?, g))
+                watch::save_folders(&files)
+                    .into_iter()
+                    .map(move |dir| (dir, g.clone()))
             })
             .collect()
     })
@@ -338,7 +340,12 @@ async fn watched_folders(agent: &Agent) -> Vec<(PathBuf, String)> {
 async fn watch_saves(agent: &Agent, timings: &Timings) {
     loop {
         let folders = watched_folders(agent).await;
-        let dirs: Vec<PathBuf> = folders.iter().map(|(d, _)| d.clone()).collect();
+        let dirs: Vec<PathBuf> = folders
+            .iter()
+            .map(|(d, _)| d.clone())
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect();
         let Ok((_watcher, mut changes)) = watch::watch(&dirs) else {
             tokio::time::sleep(timings.rewatch).await;
             continue;

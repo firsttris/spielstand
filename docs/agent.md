@@ -7,7 +7,9 @@ versions, loads new ones from the server and asks when two PCs disagree.
 
 - **When a save changes** it backs up: the agent watches every save folder, and once the files have
   been quiet for 10 seconds the new state becomes a version. That holds in both
-  [modes](how-it-works.md#modes-sync-or-back-up-only) and also while the game runs.
+  [modes](how-it-works.md#modes-sync-or-back-up-only) and also while the game runs. It watches
+  the folder of each save file, not the folders below it, so a game whose saves lie far apart
+  does not have it watch the whole disk; a save in a folder that is new is seen within 10 minutes.
 - **After a game ends** (seen within 5 seconds, native and Proton) it syncs the game.
 - **When another PC uploads**, the server tells it over a live connection; if the game is not
   running and the saves on this PC are unchanged since the last sync, it loads the new state.
