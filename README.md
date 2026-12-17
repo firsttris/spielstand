@@ -15,7 +15,7 @@ One server on your home network, one small agent per PC, Google Drive as the off
 [![CI](https://github.com/firsttris/spielstand/actions/workflows/ci.yml/badge.svg)](https://github.com/firsttris/spielstand/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/firsttris/spielstand?logo=github&label=release)](https://github.com/firsttris/spielstand/releases/latest)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
-[![Docs](https://img.shields.io/badge/docs-firsttris.github.io%2Fspielstand-4f46e5?logo=materialformkdocs&logoColor=white)](https://firsttris.github.io/spielstand/)
+[![Docs](https://img.shields.io/badge/docs-firsttris.github.io%2Fspielstand-4f46e5?logo=zensical&logoColor=white)](https://firsttris.github.io/spielstand/)
 [![Docker pulls](https://img.shields.io/docker/pulls/tristanteu/spielstand?logo=docker&logoColor=white)](https://hub.docker.com/r/tristanteu/spielstand)
 
 [Why?](#why-spielstand) •
@@ -25,8 +25,11 @@ One server on your home network, one small agent per PC, Google Drive as the off
 [Documentation](https://firsttris.github.io/spielstand/) •
 [Development](#development)
 
-🖼️ **[Screenshots](#screenshots)**: the overview, a conflict, the version timeline and the devices
+🖼️ **[Tour in pictures](https://firsttris.github.io/spielstand/)**: the overview, a conflict, the version timeline and the devices, without installing anything
 
+🤖 **Let an agent set it up**: give Claude Code or another coding agent this repository and SSH access to your server, see [Quick start](#quick-start)
+
+<sub>Deutsch: Spielstand synchronisiert Spielstände zwischen Linux-PCs und dem Steam Deck, selbst gehostet: jede Version bleibt erhalten, nichts wird überschrieben, Konflikte entscheidest du in der Weboberfläche. Die Oberfläche gibt es auf Deutsch und Englisch, die [Dokumentation](https://firsttris.github.io/spielstand/) auf Englisch.</sub>
 
 </div>
 
@@ -137,7 +140,7 @@ Pick the way that suits your server:
 - **Podman Quadlet:** [`deploy/spielstand.container`](deploy/spielstand.container) into
   `~/.config/containers/systemd/`, then `systemctl --user daemon-reload && systemctl --user start spielstand`.
 - **Just try it:** `docker run -d -p 8467:8467 -v spielstand:/data tristanteu/spielstand`
-- **From an agent:** give Claude Code or another coding agent this repository and SSH access to your
+- **From an agent:** Give Claude Code or another coding agent this repository and SSH access to your
   server and say: "Set up Spielstand on my server, following the [installation guide](https://firsttris.github.io/spielstand/installation.html)."
 
 Then open **http://homeserver:8467**, choose a password, go to **Devices → Add device** and run the
@@ -262,6 +265,7 @@ Architecture, tests, checks and releases are in [Development](https://firsttris.
 | `web` | The web UI: React 19, TanStack Router and Query, Tailwind 4, shadcn/ui-style components, Paraglide |
 | `install` | `install.sh`, served by the server with its own address filled in |
 | `docker` | The image: server, agent binaries, rclone |
+| `docs` | The documentation, built with Zensical |
 
 ## Contributing
 

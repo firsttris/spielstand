@@ -1,0 +1,19 @@
+/* Pictures: rounded corners, never wider than the text */
+.md-typeset img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+}
+/* Dark: a black shadow disappears on the dark ground, so a thin light edge and a soft glow */
+[data-md-color-scheme="slate"] .md-typeset img {
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.16),
+    0 0 20px 1px rgb(255 255 255 / 0.08);
+}
+/* Dark: the main button light with dark text, like the app's primary button in dark mode */
+[data-md-color-scheme="slate"] .md-typeset .md-button--primary {
+  background-color: #fafafa;
+  border-color: #fafafa;
+  color: #18181b;
+}

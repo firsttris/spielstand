@@ -1,7 +1,8 @@
 // Renovate (GitHub App, https://github.com/apps/renovate): a pull request for each new release of
 // what Spielstand builds on, plus the "Dependency Dashboard" issue listing what is open. Their own
 // pull requests: Ludusavi (scanner, manifest and backup layout, pinned exactly in both crates that
-// use it), Bun (image and web/package.json) and MkDocs Material of the docs workflow. Rust floats
+// use it), Bun (image and web/package.json) and Zensical of the docs (requirements-docs.txt, read by
+// Renovate's pip_requirements manager). Rust floats
 // (rust-toolchain.toml "stable", rust:1-bookworm), and the image stays on Debian bookworm on
 // purpose: the agent is linked against its glibc 2.36.
 // Everything else (the other packages, the actions, the images) comes with the shared settings of
@@ -24,13 +25,6 @@
       ],
       depNameTemplate: "ludusavi",
       datasourceTemplate: "crate",
-    },
-    {
-      customType: "regex",
-      managerFilePatterns: ["/^\\.github/workflows/docs\\.yml$/"],
-      matchStrings: ["pip install mkdocs-material==(?<currentValue>[^\\s]+)"],
-      depNameTemplate: "mkdocs-material",
-      datasourceTemplate: "pypi",
     },
   ],
   packageRules: [
@@ -70,10 +64,10 @@
       dependencyDashboardApproval: false,
     },
     {
-      matchPackageNames: ["mkdocs-material"],
-      sourceUrl: "https://github.com/squidfunk/mkdocs-material",
-      prBodyNotes: ["The docs job of this PR runs `mkdocs build --strict` with it."],
-      groupName: "mkdocs-material",
+      matchPackageNames: ["zensical"],
+      sourceUrl: "https://github.com/zensical/zensical",
+      prBodyNotes: ["The docs job of this PR runs `zensical build --strict` with it."],
+      groupName: "Zensical",
       schedule: ["at any time"],
       automerge: false,
       dependencyDashboardApproval: false,

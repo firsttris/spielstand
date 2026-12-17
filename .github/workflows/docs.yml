@@ -1,18 +1,32 @@
+# Builds docs/ with Zensical and publishes it on GitHub Pages: https://firsttris.github.io/spielstand/
+# In pull requests it only builds, so a broken link or a page missing from the navigation shows
+# before the merge.
 name: Docs
 
 on:
   push:
     branches: [main]
-    paths: ["docs/**", "mkdocs.yml", ".github/workflows/docs.yml"]
+    paths:
+      - "docs/**"
+      - "mkdocs.yml"
+      - "overrides/**"
+      - "requirements-docs.txt"
+      - ".github/workflows/docs.yml"
   pull_request:
-    paths: ["docs/**", "mkdocs.yml", ".github/workflows/docs.yml"]
+    paths:
+      - "docs/**"
+      - "mkdocs.yml"
+      - "overrides/**"
+      - "requirements-docs.txt"
+      - ".github/workflows/docs.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# Publishing never runs twice at once; pull requests have a group each and cancel outdated runs
 concurrency:
-  group: docs-${{ github.ref }}
+  group: ${{ github.event_name == 'pull_request' && format('docs-{0}', github.ref) || 'pages' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -23,17 +37,25 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.15"
-      # Pinned; Renovate moves it (.github/renovate.json5)
-      - run: pip install mkdocs-material==9.8.2
-      - run: mkdocs build --strict
+          cache: pip
+          cache-dependency-path: requirements-docs.txt
+      # Pinned in requirements-docs.txt; Renovate moves it (.github/renovate.json5)
+      - run: pip install -r requirements-docs.txt
+      - run: zensical build --strict
+      # The home page is the product page; the former overview stays in the navigation
+      - run: grep -q 'class="showcase-hero"' site/index.html
+      - run: test -f site/overview.html
+      # Preview when a link is shared, on every page (overrides/main.html)
+      - run: test -z "$(grep -L 'property="og:image"' site/*.html)"
+      - run: grep -q 'application/ld+json' site/index.html
       - uses: actions/upload-pages-artifact@v5
         if: github.event_name != 'pull_request'
         with:
           path: site
 
   deploy:
-    needs: build
     if: github.event_name != 'pull_request'
+    needs: build
     runs-on: ubuntu-latest
     permissions:
       pages: write
