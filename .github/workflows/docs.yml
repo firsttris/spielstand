@@ -43,11 +43,11 @@ jobs:
       - run: pip install -r requirements-docs.txt
       - run: zensical build --strict
       # The home page is the product page; the former overview stays in the navigation
-      - run: grep -q "class="showcase-hero"" site/index.html
+      - run: grep -q 'class="showcase-hero"' site/index.html
       - run: test -f site/overview.html
       # Preview when a link is shared, on every page (overrides/main.html)
-      - run: test -z "$(grep -L "property="og:image"" site/*.html)"
-      - run: grep -q "application/ld+json" site/index.html
+      - run: test -z "$(grep -L 'property="og:image"' site/*.html)"
+      - run: grep -q 'application/ld+json' site/index.html
       - uses: actions/upload-pages-artifact@v5
         if: github.event_name != 'pull_request'
         with:
