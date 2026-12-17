@@ -26,8 +26,8 @@ permissions:
 
 # Publishing never runs twice at once; pull requests have a group each and cancel outdated runs
 concurrency:
-  group: ${{ github.event_name == "pull_request" && format("docs-{0}", github.ref) || "pages" }}
-  cancel-in-progress: ${{ github.event_name == "pull_request" }}
+  group: ${{ github.event_name == 'pull_request' && format('docs-{0}', github.ref) || 'pages' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -49,12 +49,12 @@ jobs:
       - run: test -z "$(grep -L "property="og:image"" site/*.html)"
       - run: grep -q "application/ld+json" site/index.html
       - uses: actions/upload-pages-artifact@v5
-        if: github.event_name != "pull_request"
+        if: github.event_name != 'pull_request'
         with:
           path: site
 
   deploy:
-    if: github.event_name != "pull_request"
+    if: github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
     permissions:
