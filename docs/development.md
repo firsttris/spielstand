@@ -89,7 +89,7 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cd web && bun run lint && bun run typecheck && bun run test && bun run build && bun run e2e && bun run e2e:stack
-mkdocs build --strict
+zensical build --strict   # pip install -r requirements-docs.txt
 ```
 
 ## The whole chain by hand

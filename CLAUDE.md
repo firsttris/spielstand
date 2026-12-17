@@ -43,7 +43,7 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cd web && bun run lint && bun run typecheck && bun run test && bun run build && bun run e2e && bun run e2e:stack
-mkdocs build --strict    # when docs/ or mkdocs.yml changed
+zensical build --strict  # when docs/, overrides/ or mkdocs.yml changed
 ```
 
 `install/test.sh target/debug` tests the one-line install; it must run as a normal user.
