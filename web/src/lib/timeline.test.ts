@@ -54,6 +54,14 @@ describe("layout", () => {
     expect(t.edges).toHaveLength(1);
   });
 
+  it("follows ancestry, not clocks: a parent from a device whose clock runs ahead stays below", () => {
+    // The desktop's clock is an hour ahead: its version b looks newer than the Deck's c built on it.
+    const t = layout([v("a", null, 1), v("b", "a", 4), v("c", "b", 3, true)]);
+    expect(t.nodes.map((n) => n.version.id)).toEqual(["c", "b", "a"]);
+    expect(lanes(t)).toEqual({ a: 0, b: 0, c: 0 });
+    for (const e of t.edges) expect(e.to.row).toBeGreaterThan(e.from.row);
+  });
+
   it("works without a head (imported only)", () => {
     const t = layout([v("a", null, 1), v("b", null, 2)]);
     expect(lanes(t)).toEqual({ b: 0, a: 0 });
