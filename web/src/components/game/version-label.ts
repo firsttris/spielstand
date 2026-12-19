@@ -5,6 +5,7 @@ import { m } from "@/paraglide/messages";
 export function triggerText(row: VersionRow): string {
   const t = row.meta.trigger;
   const s = row.meta.sessionSeconds;
+  if (row.meta.mergedFrom) return m.trigger_kept_both();
   switch (t) {
     case "session":
       return s ? m.trigger_session_for({ duration: duration(s) }) : m.trigger_session();

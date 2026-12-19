@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { GitForkIcon, TriangleAlertIcon } from "lucide-react";
+import { GitForkIcon, GitMergeIcon, TriangleAlertIcon } from "lucide-react";
 import type { ConflictSide } from "@/bindings/ConflictSide";
 import type { ConflictView } from "@/bindings/ConflictView";
 import type { GameDetail } from "@/bindings/GameDetail";
@@ -31,6 +31,23 @@ function Ancestor({ view }: { view: ConflictView }) {
   );
 }
 
+/** Each side changed other files: one new state with both, only on the person's word. */
+function KeepBoth({ disabled, onKeep }: { disabled: boolean; onKeep: () => void }) {
+  return (
+    <section aria-labelledby="keep-both" className="flex flex-col gap-2 rounded-lg border p-4">
+      <h3 id="keep-both" className="flex items-center gap-2 text-sm font-semibold">
+        <GitMergeIcon className="size-4" />
+        {m.keep_both_title()}
+      </h3>
+      <p className="text-[13px]">{m.keep_both_text()}</p>
+      <p className="text-[13px] text-muted-foreground">{m.keep_both_caution()}</p>
+      <Button size="sm" variant="outline" className="w-fit" disabled={disabled} onClick={onKeep}>
+        {m.keep_both_button()}
+      </Button>
+    </section>
+  );
+}
+
 /** Played on two PCs: the head and each open branch side by side, compared from their common
  *  ancestor, one click to choose. */
 export function ConflictChooser({ game, onStateChanged }: { game: GameDetail; onStateChanged: () => void }) {
@@ -40,12 +57,18 @@ export function ConflictChooser({ game, onStateChanged }: { game: GameDetail; on
   const sides = (view?.sides ?? [])
     .map((s) => ({ side: s, row: rows.get(s.version) }))
     .filter((s): s is { side: ConflictSide; row: VersionRow } => s.row !== undefined);
+  // Refused because the game moved on: the reload shows what changed, the page says why.
+  const settle = {
+    onError: (e: Error) => stateChanged(e) && onStateChanged(),
+    onSettled: () => client.invalidateQueries({ queryKey: ["game", game.id] }),
+  };
   const resolve = useMutation({
     mutationFn: (version: string) => api.resolve(game.id, version, seenOf(game)),
-    // Refused because the game moved on: the reload shows what changed, the page says why.
-    onError: (e) => stateChanged(e) && onStateChanged(),
-    onSettled: () => client.invalidateQueries({ queryKey: ["game", game.id] }),
+    ...settle,
   });
+  const keepBoth = useMutation({ mutationFn: () => api.keepBoth(game.id, seenOf(game)), ...settle });
+  const busy = resolve.isPending || keepBoth.isPending;
+  const failed = [resolve.error, keepBoth.error].find((e) => e && !stateChanged(e));
 
   return (
     <Card
@@ -90,21 +113,17 @@ export function ConflictChooser({ game, onStateChanged }: { game: GameDetail; on
               </dt>
               <dd>{view ? changedFiles(view, i) : "–"}</dd>
             </dl>
-            <Button
-              size="sm"
-              className="mt-auto"
-              disabled={resolve.isPending}
-              onClick={() => resolve.mutate(row.meta.id)}
-            >
+            <Button size="sm" className="mt-auto" disabled={busy} onClick={() => resolve.mutate(row.meta.id)}>
               {m.conflict_choose()}
             </Button>
           </section>
         ))}
       </div>
       {view && <ConflictFiles view={view} sides={sides.map((s) => s.row)} />}
-      {resolve.error && !stateChanged(resolve.error) && (
+      {view?.canKeepBoth && <KeepBoth disabled={busy} onKeep={() => keepBoth.mutate()} />}
+      {failed && (
         <p role="alert" className="text-sm text-destructive">
-          {resolve.error.message}
+          {failed.message}
         </p>
       )}
     </Card>

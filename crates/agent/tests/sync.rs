@@ -255,6 +255,7 @@ async fn nothing_is_backed_up_from_or_written_into_the_folders_for_keys() {
         files: packed.files,
         prefix: None,
         title: None,
+        merged_from: None,
     };
     leaky.agent.client.upload(&meta, &blob).await.unwrap();
     let deck = pc(&s, "deck", false).await;
@@ -281,4 +282,71 @@ async fn a_save_whose_name_contains_two_dots_is_backed_up_and_restored() {
     assert!(matches!(outcome, Outcome::Loaded(_)), "{outcome:?}");
     let restored = laptop.save_file().with_file_name(name);
     assert_eq!(std::fs::read_to_string(restored).unwrap(), "dotted");
+}
+
+/// Two people, one slot each: both slots changed on different PCs without a sync in between.
+/// "Keep both" in the web UI puts both changes on both PCs, and what is played next builds on it.
+#[tokio::test]
+async fn keeping_both_slots_brings_each_pcs_progress_to_the_other() {
+    let s = server().await;
+    let desktop = pc(&s, "desktop", false).await;
+    let deck = pc(&s, "deck", false).await;
+    desktop.write_slot(0, "anna, day 1");
+    desktop.write_slot(1, "ben, day 1");
+    desktop.agent.after_session(GAME, 60).await.unwrap();
+    deck.agent.sync_game(GAME, Mode::Background).await.unwrap();
+
+    desktop.write_slot(0, "anna, day 9");
+    desktop.agent.after_session(GAME, 600).await.unwrap();
+    deck.write_slot(1, "ben, day 5");
+    deck.offline().after_session(GAME, 300).await.unwrap();
+    let outcome = deck.agent.sync_game(GAME, Mode::Background).await.unwrap();
+    assert!(matches!(outcome, Outcome::Conflict { .. }), "{outcome:?}");
+
+    let shown = s.game(GAME).await;
+    let branch = shown["openBranches"][0].as_str().unwrap().to_string();
+    assert_eq!(shown["conflictView"]["canKeepBoth"], true);
+    let res = s
+        .admin(
+            reqwest::Method::POST,
+            &format!("/api/games/{}/keep-both", common::urlencode(GAME)),
+        )
+        .json(
+            &serde_json::json!({ "seen": { "head": shown["head"], "openBranches": shown["openBranches"] } }),
+        )
+        .send()
+        .await
+        .unwrap();
+    assert!(res.status().is_success());
+
+    for pc in [&desktop, &deck] {
+        let outcome = pc.agent.sync_game(GAME, Mode::Background).await.unwrap();
+        assert!(matches!(outcome, Outcome::Loaded(_)), "{outcome:?}");
+        assert_eq!(
+            pc.read_slots().into_values().collect::<Vec<_>>(),
+            ["anna, day 9", "ben, day 5"]
+        );
+    }
+    assert!(
+        s.game(GAME).await["alerts"].as_array().unwrap().is_empty(),
+        "loading the merged state replaced nothing older"
+    );
+
+    // The deck plays on offline before it hears of anything new: the next conflict is measured
+    // from the merged state, which holds the deck's earlier progress.
+    deck.write_slot(1, "ben, day 6");
+    deck.offline().after_session(GAME, 120).await.unwrap();
+    desktop.write_slot(0, "anna, day 10");
+    desktop.agent.after_session(GAME, 120).await.unwrap();
+    deck.agent.sync_game(GAME, Mode::Background).await.unwrap();
+    let view = &s.game(GAME).await["conflictView"];
+    let merged = s.game(GAME).await["versions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["meta"]["mergedFrom"] == branch.as_str())
+        .unwrap()["meta"]["id"]
+        .clone();
+    assert_eq!(view["ancestor"]["id"], merged);
+    assert_eq!(view["canKeepBoth"], true);
 }

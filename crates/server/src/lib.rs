@@ -12,6 +12,7 @@ pub mod framing;
 pub mod gc;
 pub mod hub;
 pub mod importer;
+pub mod keep_both;
 pub mod known;
 pub mod mirror;
 pub mod modes;

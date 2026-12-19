@@ -16,6 +16,16 @@ shared! {
         pub sides: Vec<ConflictSide>,
         /// Files that differ between the sides or from the ancestor, by path.
         pub files: Vec<ConflictFile>,
+        /// "Keep both" is possible: two sides, a known ancestor, each side changed something and
+        /// no file clashes.
+        pub can_keep_both: bool,
+    }
+
+    /// Keep both sides of the conflict the web UI showed in one new version.
+    #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub struct KeepBothRequest {
+        pub seen: crate::SeenState,
     }
 
     #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

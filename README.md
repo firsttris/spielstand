@@ -199,7 +199,7 @@ version in its web UI. [Coming from Ludusavi](https://firsttris.github.io/spiels
 
 Both states are kept. The web UI shows them side by side, with how long was played on each since
 they split and which files each changed, and you pick the one to continue with; the other stays a
-version. [Conflicts](https://firsttris.github.io/spielstand/how-it-works.html#conflicts)
+version. If each PC changed other files (two people, two save slots), you can also keep both. [Conflicts](https://firsttris.github.io/spielstand/how-it-works.html#conflicts)
 </details>
 
 <details>

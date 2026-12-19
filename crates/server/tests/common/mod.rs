@@ -68,6 +68,17 @@ impl TestServer {
             .header("x-spielstand-csrf", "1")
     }
 
+    /// The web UI's view of a game (`/api/games/…`, the name encoded in `path`).
+    pub async fn detail(&self, path: &str) -> serde_json::Value {
+        self.admin(reqwest::Method::GET, path)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap()
+    }
+
     pub async fn pair(&self, name: &str) -> TestAgent {
         self.pair_again(name, None).await
     }
@@ -133,6 +144,11 @@ impl TestServer {
     }
 }
 
+/// What the web UI showed of a game: the head and the open branches, as it sends them back.
+pub fn seen(detail: &serde_json::Value) -> serde_json::Value {
+    serde_json::json!({ "head": detail["head"], "openBranches": detail["openBranches"] })
+}
+
 /// Packs one save file with the given content into a version of `game`.
 pub fn version(
     dir: &Path,
@@ -181,6 +197,7 @@ pub fn version_files(
         files: packed.files,
         prefix: None,
         title: None,
+        merged_from: None,
     };
     (meta, blob)
 }

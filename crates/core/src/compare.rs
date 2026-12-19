@@ -71,6 +71,46 @@ pub fn compare(ancestor: Option<&[FileEntry]>, sides: &[&[FileEntry]]) -> Vec<Co
         .collect()
 }
 
+/// Which side a file of a merged state comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    Head,
+    Branch,
+}
+
+/// "Keep both": every file as the side that changed it since `ancestor`, as the head where
+/// neither did (or both made the same change); a file a side removed stays removed. `None` when
+/// a file clashes (both changed it differently) or a side changed nothing since the ancestor:
+/// then keeping both is just choosing one.
+pub fn merge(
+    ancestor: &[FileEntry],
+    head: &[FileEntry],
+    branch: &[FileEntry],
+) -> Option<Vec<(FileEntry, Side)>> {
+    let (a, h, b) = (by_path(ancestor), by_path(head), by_path(branch));
+    let paths: BTreeSet<&str> = a.keys().chain(h.keys()).chain(b.keys()).copied().collect();
+    let changed = |side: &Files<'_>| paths.iter().any(|p| sha(side, p) != sha(&a, p));
+    if !changed(&h) || !changed(&b) {
+        return None;
+    }
+    let mut out = vec![];
+    for path in paths {
+        let (base, ours, theirs) = (sha(&a, path), sha(&h, path), sha(&b, path));
+        if ours != base && theirs != base && ours != theirs {
+            return None;
+        }
+        let (files, side) = if theirs != base {
+            (&b, Side::Branch)
+        } else {
+            (&h, Side::Head)
+        };
+        if let Some(file) = files.get(path) {
+            out.push(((*file).clone(), side));
+        }
+    }
+    Some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -157,6 +197,31 @@ mod tests {
                 if let Some(row) = listed {
                     prop_assert_eq!(row.clash, known && x != base && y != base && x != y);
                     prop_assert_eq!(row.sides_agree, x == y);
+                }
+            }
+        }
+
+        /// A merge takes each file from the side that changed it and never invents content; it
+        /// exists exactly when no file clashes and both sides changed something.
+        #[test]
+        fn a_merge_keeps_every_change_of_both_sides(
+            states in proptest::collection::vec(proptest::collection::vec(proptest::option::of(0u8..3), 3), 3),
+        ) {
+            let files = |s: &[Option<u8>]| -> Vec<FileEntry> {
+                s.iter().enumerate().filter_map(|(p, c)| c.map(|c| f(&format!("p{p}"), &format!("h{c}")))).collect()
+            };
+            let (ancestor, head, branch) = (files(&states[0]), files(&states[1]), files(&states[2]));
+            let triples: Vec<(Option<u8>, Option<u8>, Option<u8>)> =
+                states[0].iter().zip(&states[1]).zip(&states[2]).map(|((a, h), b)| (*a, *h, *b)).collect();
+            let clash = triples.iter().any(|(a, h, b)| h != a && b != a && h != b);
+            let both_changed = triples.iter().any(|(a, h, _)| h != a) && triples.iter().any(|(a, _, b)| b != a);
+            let merged = merge(&ancestor, &head, &branch);
+            prop_assert_eq!(merged.is_some(), !clash && both_changed);
+            if let Some(merged) = merged {
+                for (p, (a, h, b)) in triples.iter().enumerate() {
+                    let want = if b != a { *b } else { *h };
+                    let got = merged.iter().find(|(f, _)| f.path == format!("p{p}"));
+                    prop_assert_eq!(got.map(|(f, _)| f.sha256.clone()), want.map(|c| format!("h{c}")));
                 }
             }
         }

@@ -19,4 +19,9 @@ sides: Array<ConflictSide>,
 /**
  * Files that differ between the sides or from the ancestor, by path.
  */
-files: Array<ConflictFile>, };
+files: Array<ConflictFile>, 
+/**
+ * "Keep both" is possible: two sides, a known ancestor, each side changed something and
+ * no file clashes.
+ */
+canKeepBoth: boolean, };

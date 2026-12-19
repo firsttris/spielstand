@@ -63,6 +63,8 @@ export const api = {
     call<void>("POST", `/api/games/${enc(game)}/restore`, { device, version, seen }),
   resolve: (game: string, version: string, seen: SeenState) =>
     call<void>("POST", `/api/games/${enc(game)}/resolve`, { version, seen }),
+  keepBoth: (game: string, seen: SeenState) =>
+    call<void>("POST", `/api/games/${enc(game)}/keep-both`, { seen }),
   backUp: (game: string, device: string) => call<void>("POST", `/api/games/${enc(game)}/backup`, { device }),
   patchVersion: (id: string, patch: VersionPatch) => call<void>("PATCH", `/api/versions/${enc(id)}`, patch),
   downloadUrl: (id: string) => `/api/versions/${enc(id)}/download`,

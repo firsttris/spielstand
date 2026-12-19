@@ -49,8 +49,8 @@ async fn insert(tx: &mut sqlx::SqliteConnection, v: &NewVersion, branch: bool) -
         .await?;
     sqlx::query(
         "INSERT INTO versions (id, game, parent, device, created_at, trigger, session_seconds, content_hash,
-            blob_sha256, blob_size, files_json, pinned, label, branch, prefix, title)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            blob_sha256, blob_size, files_json, pinned, label, branch, prefix, title, merged_from)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&m.id)
     .bind(&m.game)
@@ -68,6 +68,7 @@ async fn insert(tx: &mut sqlx::SqliteConnection, v: &NewVersion, branch: bool) -
     .bind(branch)
     .bind(&m.prefix)
     .bind(&m.title)
+    .bind(&m.merged_from)
     .execute(&mut *tx)
     .await?;
     Ok(())
@@ -133,6 +134,8 @@ pub async fn upload(
     received: blobs::Received,
 ) -> ApiResult<UploadOutcome> {
     version.meta.device = device.to_string();
+    // Only the server keeps both sides of a conflict; a device's state has one parent.
+    version.meta.merged_from = None;
     check_meta(&version.meta, &received.sha256, received.size)?;
     let received = crate::upload_validation::validate(state, &version.meta, received).await?;
     let game = version.meta.game.clone();
@@ -340,6 +343,27 @@ pub async fn continue_from(state: &AppState, game: &str, id: &str, seen: &SeenSt
     Ok(())
 }
 
+/// Stores a version the server made ("keep both") and makes it the head, if the game is still in
+/// the state `seen`; otherwise nothing is stored.
+pub async fn insert_as_head(state: &AppState, version: &NewVersion, seen: &SeenState) -> ApiResult<()> {
+    let m = &version.meta;
+    let mut tx = state.db.begin().await?;
+    insert(&mut tx, version, false).await?;
+    move_head_from_seen(&mut tx, &m.game, &m.id, seen).await?;
+    tx.commit().await?;
+    db::event(&state.db, None, Some(&m.game), EventKind::KeptBoth).await?;
+    state.hub.broadcast_except(
+        None,
+        ServerMessage::NewHead {
+            game: m.game.clone(),
+            version: m.id.clone(),
+            device: m.device.clone(),
+        },
+    );
+    state.mirror_wake.notify_one();
+    Ok(())
+}
+
 /// The admin chooses one of the states the conflict chooser showed.
 pub async fn resolve(state: &AppState, game: &str, id: &str, seen: &SeenState) -> ApiResult<()> {
     let shown = seen.head.as_deref() == Some(id) || seen.open_branches.iter().any(|b| b == id);
@@ -422,6 +446,7 @@ pub fn row_to_meta(row: &sqlx::sqlite::SqliteRow) -> anyhow::Result<VersionMeta>
         files: serde_json::from_str(&row.try_get::<String, _>("files_json")?)?,
         prefix: row.try_get("prefix")?,
         title: row.try_get("title")?,
+        merged_from: row.try_get("merged_from")?,
     })
 }
 

@@ -9,6 +9,7 @@ const view = (files: ConflictView["files"], ancestor = true): ConflictView => ({
     { version: "b1", playedSeconds: 1200, versionsSince: 1 },
   ],
   files,
+  canKeepBoth: false,
 });
 
 describe("conflict", () => {

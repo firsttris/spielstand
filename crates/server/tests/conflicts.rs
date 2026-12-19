@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{TestAgent, TestServer, start, version, version_files};
+use common::{TestAgent, TestServer, seen, start, version, version_files};
 use reqwest::Method;
 use serde_json::{Value, json};
 use spielstand_protocol::{PromoteOutcome, UploadStatus, paths};
@@ -11,18 +11,7 @@ const GAME: &str = "Elden Ring";
 const GAME_PATH: &str = "/api/games/Elden%20Ring";
 
 async fn detail(s: &TestServer) -> Value {
-    s.admin(Method::GET, GAME_PATH)
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap()
-}
-
-/// What the chooser showed: the head and the open branches, as the web UI sends them back.
-fn seen(detail: &Value) -> Value {
-    json!({ "head": detail["head"], "openBranches": detail["openBranches"] })
+    s.detail(GAME_PATH).await
 }
 
 async fn resolve(s: &TestServer, version: &str, seen: &Value) -> reqwest::Response {

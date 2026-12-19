@@ -17,16 +17,17 @@ struct Row {
     files_json: String,
 }
 
-/// Every version of `game` ever stored (trash included) with the versions it grew from.
+/// Every version of `game` ever stored (trash included) with the versions it grew from: its
+/// parent and, for one that kept both sides of a conflict, the branch it took in.
 pub async fn parents(state: &AppState, game: &str) -> anyhow::Result<ancestry::Parents> {
-    let rows: Vec<(String, Option<String>)> =
-        sqlx::query_as("SELECT id, parent FROM versions WHERE game = ?")
+    let rows: Vec<(String, Option<String>, Option<String>)> =
+        sqlx::query_as("SELECT id, parent, merged_from FROM versions WHERE game = ?")
             .bind(game)
             .fetch_all(&state.db)
             .await?;
     Ok(rows
         .into_iter()
-        .map(|(id, parent)| (id, parent.into_iter().collect()))
+        .map(|(id, parent, merged_from)| (id, parent.into_iter().chain(merged_from).collect()))
         .collect())
 }
 
@@ -53,6 +54,23 @@ async fn rows(state: &AppState, game: &str) -> anyhow::Result<BTreeMap<String, R
 
 fn files(row: &Row) -> anyhow::Result<Vec<FileEntry>> {
     Ok(serde_json::from_str(&row.files_json)?)
+}
+
+/// The common ancestor of `versions` and its files, if it is still stored (trash included).
+pub async fn ancestor_files(
+    state: &AppState,
+    game: &str,
+    versions: &[&str],
+) -> anyhow::Result<Option<Vec<FileEntry>>> {
+    let parents = parents(state, game).await?;
+    let Some(ancestor) = ancestry::common_ancestor(&parents, versions) else {
+        return Ok(None);
+    };
+    let row: Option<(String,)> = sqlx::query_as("SELECT files_json FROM versions WHERE id = ?")
+        .bind(&ancestor)
+        .fetch_optional(&state.db)
+        .await?;
+    row.map(|(json,)| Ok(serde_json::from_str(&json)?)).transpose()
 }
 
 /// One side measured from the ancestor: the sessions' play time and how many versions.
@@ -102,7 +120,12 @@ pub async fn view(
         .map(|id| files(&rows[*id]))
         .collect::<anyhow::Result<Vec<_>>>()?;
     let side_refs: Vec<&[FileEntry]> = side_files.iter().map(Vec::as_slice).collect();
+    let can_keep_both = match (ancestor_files.as_deref(), side_refs.as_slice()) {
+        (Some(ancestor), [head, branch]) => compare::merge(ancestor, head, branch).is_some(),
+        _ => false,
+    };
     Ok(Some(ConflictView {
+        can_keep_both,
         files: compare::compare(ancestor_files.as_deref(), &side_refs),
         sides: sides
             .iter()

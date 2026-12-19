@@ -136,6 +136,20 @@ imported, or one side is a PC's first state), the states are only compared with 
 
 Choosing one makes it the current state. The other one stays a version you can load any time.
 
+### Keep both
+
+If each PC changed *other* files since the common ancestor (two people, each on their own save
+slot or farm), the chooser also offers **Keep both**: a new version takes every file from the PC
+that changed it, and becomes the current state; every PC then loads it, each backing up its own
+state first. Both states so far stay versions. It is offered only when no file was changed on both
+sides and both sides changed something, and it happens only when you click it, never on its own:
+some games keep one file over all their slots (an index), and a state put together from two PCs
+may then not fit. If in doubt, choose one state.
+
+The new version has two parents, the current state it replaces and the other PC's state. Every
+decision by ancestry follows both, so a PC whose saves are later replaced by the kept-both state
+(by another program, say) counts as having moved forward, not back.
+
 ![Choosing between two states of a game](screenshots/conflict.png)
 
 On the PC itself, the launch option asks too: a desktop notification offers *use the newest* or

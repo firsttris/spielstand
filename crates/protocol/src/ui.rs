@@ -135,6 +135,8 @@ shared! {
         Branched,
         KeptOwn,
         Resolved,
+        /// Both sides of a conflict were kept in one version, chosen in the web UI.
+        KeptBoth,
         RestoreRequested,
         Started,
         Stopped,
