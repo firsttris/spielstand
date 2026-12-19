@@ -198,6 +198,7 @@
   "source_prefixr": "Prefixr",
   "source_steam": "Steam",
   "source_wine": "Wine-Prefix",
+  "state_changed": "Inzwischen hat sich der Stand geändert: Ein PC hat hochgeladen oder ein weiterer Stand ist dazugekommen. Die Seite zeigt jetzt den aktuellen Stand; sieh ihn dir an und wähle erneut.",
   "status_behind": "Hinterher: {devices}",
   "status_conflict": "Zwei Stände",
   "status_imported": "Nur importiert",

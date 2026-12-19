@@ -42,7 +42,9 @@ docker/       the image: server, agent binaries, rclone
   layout (profiles, save folders, names), `mod.rs` finds the installs and picks a title's save
   folder, `scanner.rs` adds them to Ludusavi's scanner. Saves are stored as `<switch>/…`.
 - **Uploads** (`server/src/versions.rs`) move the current state with
-  `UPDATE games SET head = ? WHERE id = ? AND head IS ?`; anything else becomes a branch.
+  `UPDATE games SET head = ? WHERE id = ? AND head IS ?`; anything else becomes a branch. The web
+  UI's choices and loads send back what the page showed (`SeenState`: head and open branches) and
+  move the head the same way (`continue_from`); "keep mine" on a PC closes only that PC's conflicts.
   Before publication, `server/src/upload_validation.rs` checks every upload, including repeats,
   against its manifest. Validation streams file contents, caps decoder history at 64 MiB and
   runs at most two checks at once. Stored versions are not revalidated.

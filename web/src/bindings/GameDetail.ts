@@ -8,4 +8,8 @@ export type GameDetail = { id: string, title: string | null, head: string | null
 /**
  * The mode is the server's default, not set for this game.
  */
-modeIsDefault: boolean, locations: Array<GameLocation>, alerts: Array<Alert>, };
+modeIsDefault: boolean, locations: Array<GameLocation>, alerts: Array<Alert>, 
+/**
+ * Branches whose conflict is open: with the head, the states to choose from.
+ */
+openBranches: Array<string>, };

@@ -12,6 +12,7 @@ import { GameTile, Skeleton } from "@/components/ui/misc";
 import { api } from "@/lib/api";
 import { bytes } from "@/lib/format";
 import { gameName } from "@/lib/game-name";
+import { seenOf } from "@/lib/seen";
 import { m } from "@/paraglide/messages";
 
 export const Route = createFileRoute("/games/$gameId")({ component: Game });
@@ -71,7 +72,7 @@ function Game() {
         </div>
       </header>
 
-      <OverwriteAlerts alerts={g.alerts} />
+      <OverwriteAlerts alerts={g.alerts} seen={seenOf(g)} />
       {g.conflict && <ConflictChooser game={g} />}
 
       <div className="flex flex-wrap items-start gap-5">

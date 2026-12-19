@@ -5,16 +5,18 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { api } from "@/lib/api";
 import { dateTime } from "@/lib/format";
+import { seenOf, stateChanged } from "@/lib/seen";
 import { m } from "@/paraglide/messages";
 import { triggerText } from "./version-label";
 
 /** Played on two PCs: the head and each open branch side by side, one click to choose. */
 export function ConflictChooser({ game }: { game: GameDetail }) {
   const client = useQueryClient();
-  const choices = game.versions.filter((v) => v.isHead || v.isBranch);
+  const choices = game.versions.filter((v) => v.isHead || game.openBranches.includes(v.meta.id));
   const resolve = useMutation({
-    mutationFn: (version: string) => api.resolve(game.id, version),
-    onSuccess: () => client.invalidateQueries({ queryKey: ["game", game.id] }),
+    mutationFn: (version: string) => api.resolve(game.id, version, seenOf(game)),
+    // Refused because the game moved on: the reload shows what changed.
+    onSettled: () => client.invalidateQueries({ queryKey: ["game", game.id] }),
   });
 
   return (
@@ -54,6 +56,11 @@ export function ConflictChooser({ game }: { game: GameDetail }) {
           </section>
         ))}
       </div>
+      {resolve.error && (
+        <p role="alert" className="text-sm text-destructive">
+          {stateChanged(resolve.error) ? m.state_changed() : resolve.error.message}
+        </p>
+      )}
     </Card>
   );
 }

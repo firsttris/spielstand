@@ -215,6 +215,7 @@ pub async fn game(state: &AppState, game: &str) -> anyhow::Result<Option<GameDet
             .find_map(|v| v.meta.title.clone())
             .or_else(|| switch_titles::name_of(&state.switch_titles, game)),
         conflict: !open.is_empty(),
+        open_branches: open.into_iter().collect(),
         locations: reports::locations(state, game, head.as_deref()).await?,
         alerts: alerts::open(state, Some(game)).await?,
         head,

@@ -33,6 +33,8 @@ its **current state** (*head*) is the newest version every PC should have.
 4. **The server moves the current state only by compare-and-swap.** An upload says which version it
    is based on; the server makes it the current state only if that is still the current state. Two
    PCs uploading at the same moment cannot overwrite each other: the second becomes a *branch*.
+   The same holds for the web UI: a choice or a load says which state the page showed, and the
+   server refuses it if a PC uploaded meanwhile; the page then shows the new state.
 5. **A running game is never touched.** The agent sees running games (also under Proton) and loads
    nothing while one runs; the web UI shows which PC is playing what.
 
@@ -56,7 +58,8 @@ UI says so on that PC's row.
 it has, then writes the version.
 
 Loading means *continue from here*: the loaded version becomes the current state, so what you
-play next builds on it.
+play next builds on it. If a PC uploaded a new state after the page was shown, nothing is loaded
+and the page says so: look at the new state first.
 
 - In *Synchronize* mode every other PC follows it, each backing up its own state first.
 - In *Back up only* mode only the chosen PC changes.

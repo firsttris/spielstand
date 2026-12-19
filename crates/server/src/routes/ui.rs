@@ -211,8 +211,10 @@ async fn restore(
     // the device's next upload builds on it and must not turn into a conflict. In sync mode the
     // other devices follow (their states are kept as versions first); in backup mode nothing is
     // written to them, only the chosen device is touched.
+    // The head moves only from the state the page showed: a version a PC uploaded meanwhile
+    // must not be superseded unseen (the PC would load over it next).
     if versions::head_of(&state.db, &game).await?.as_deref() != Some(req.version.as_str()) {
-        versions::resolve(&state, &game, &req.version).await?;
+        versions::continue_from(&state, &game, &req.version, &req.seen).await?;
     }
     let sent = state.hub.send(
         &req.device,
@@ -240,7 +242,7 @@ async fn resolve(
     Path(game): Path<String>,
     Json(req): Json<ResolveRequest>,
 ) -> ApiResult<()> {
-    versions::resolve(&state, &game, &req.version).await
+    versions::resolve(&state, &game, &req.version, &req.seen).await
 }
 
 #[derive(serde::Deserialize)]

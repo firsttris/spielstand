@@ -4,7 +4,8 @@
 use spielstand_core::pack::content_hash;
 use spielstand_protocol::EventKind;
 use spielstand_protocol::{
-    HeadSummary, HeadsResponse, PromoteOutcome, ServerMessage, UploadOutcome, UploadStatus, VersionMeta,
+    HeadSummary, HeadsResponse, PromoteOutcome, SeenState, ServerMessage, UploadOutcome, UploadStatus,
+    VersionMeta, refusals,
 };
 
 use crate::{
@@ -223,7 +224,8 @@ pub async fn set_head_unchecked(state: &AppState, game: &str, id: &str) -> anyho
     Ok(())
 }
 
-/// An agent keeps its own branch ("keep mine"): head moves only if it is still `expected`.
+/// An agent keeps its own branch ("keep mine"): head moves only if it is still `expected`. Only
+/// this device's conflicts close: another device's open branch was not part of its question.
 pub async fn promote(
     state: &AppState,
     device: &str,
@@ -243,7 +245,7 @@ pub async fn promote(
             .bind(id)
             .execute(&mut *tx)
             .await?;
-        resolve_conflicts(&mut tx, &game, None).await?;
+        resolve_conflicts(&mut tx, &game, Some(device)).await?;
         set_base(&mut tx, device, &game, id).await?;
     }
     tx.commit().await?;
@@ -264,8 +266,48 @@ pub async fn promote(
     })
 }
 
-/// The admin chooses the version to continue with; every device follows on its next start.
-pub async fn resolve(state: &AppState, game: &str, id: &str) -> ApiResult<()> {
+/// The branches of `game` whose conflict is still open, sorted.
+pub async fn open_branches(conn: &mut sqlx::SqliteConnection, game: &str) -> anyhow::Result<Vec<String>> {
+    let rows: Vec<(String,)> = sqlx::query_as(
+        "SELECT version FROM conflicts WHERE game = ? AND resolved_at IS NULL ORDER BY version",
+    )
+    .bind(game)
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(rows.into_iter().map(|(v,)| v).collect())
+}
+
+fn sorted(mut ids: Vec<String>) -> Vec<String> {
+    ids.sort();
+    ids.dedup();
+    ids
+}
+
+/// Moves the head to `id` if the game still is what the web UI showed: the head by
+/// compare-and-swap, the open branches checked under the same write lock. Closes every open
+/// conflict, since the person saw all of them.
+async fn move_head_from_seen(
+    tx: &mut sqlx::SqliteConnection,
+    game: &str,
+    id: &str,
+    seen: &SeenState,
+) -> ApiResult<()> {
+    let changed = || AppError::Conflict(refusals::CHANGED.into());
+    if !try_move_head(tx, game, id, seen.head.as_deref()).await? {
+        return Err(changed());
+    }
+    if open_branches(tx, game).await? != sorted(seen.open_branches.clone()) {
+        return Err(changed());
+    }
+    sqlx::query("UPDATE versions SET branch = 0 WHERE id = ?")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    resolve_conflicts(tx, game, None).await?;
+    Ok(())
+}
+
+async fn version_of_game(state: &AppState, game: &str, id: &str) -> ApiResult<String> {
     let row: Option<(String, String)> =
         sqlx::query_as("SELECT game, device FROM versions WHERE id = ? AND deleted_at IS NULL")
             .bind(id)
@@ -275,18 +317,16 @@ pub async fn resolve(state: &AppState, game: &str, id: &str) -> ApiResult<()> {
     if version_game != game {
         return Err(AppError::BadRequest("version belongs to another game".into()));
     }
+    Ok(device)
+}
+
+/// The admin continues from version `id` (a choice in a conflict, or loading a version): it
+/// becomes the head if the game is still in the state `seen`. Every device follows on its next
+/// start.
+pub async fn continue_from(state: &AppState, game: &str, id: &str, seen: &SeenState) -> ApiResult<()> {
+    let device = version_of_game(state, game, id).await?;
     let mut tx = state.db.begin().await?;
-    sqlx::query("UPDATE games SET head = ?, updated_at = ? WHERE id = ?")
-        .bind(id)
-        .bind(db::now())
-        .bind(game)
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("UPDATE versions SET branch = 0 WHERE id = ?")
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
-    resolve_conflicts(&mut tx, game, None).await?;
+    move_head_from_seen(&mut tx, game, id, seen).await?;
     tx.commit().await?;
     db::event(&state.db, None, Some(game), EventKind::Resolved).await?;
     state.hub.broadcast_except(
@@ -298,6 +338,17 @@ pub async fn resolve(state: &AppState, game: &str, id: &str) -> ApiResult<()> {
         },
     );
     Ok(())
+}
+
+/// The admin chooses one of the states the conflict chooser showed.
+pub async fn resolve(state: &AppState, game: &str, id: &str, seen: &SeenState) -> ApiResult<()> {
+    let shown = seen.head.as_deref() == Some(id) || seen.open_branches.iter().any(|b| b == id);
+    if !shown {
+        return Err(AppError::BadRequest(
+            "not one of the states to choose from".into(),
+        ));
+    }
+    continue_from(state, game, id, seen).await
 }
 
 /// The disk of `device` now holds `version`. Choosing the head closes this device's branches.

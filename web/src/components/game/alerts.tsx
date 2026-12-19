@@ -1,18 +1,20 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { HistoryIcon } from "lucide-react";
 import type { Alert } from "@/bindings/Alert";
+import type { SeenState } from "@/bindings/SeenState";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { dateTime } from "@/lib/format";
+import { stateChanged } from "@/lib/seen";
 import { m } from "@/paraglide/messages";
 
 /** A newer save another program replaced with an older one, and the way back. */
-function AlertRow({ alert }: { alert: Alert }) {
+function AlertRow({ alert, seen }: { alert: Alert; seen: SeenState }) {
   const client = useQueryClient();
   const refresh = () => client.invalidateQueries({ queryKey: ["game", alert.game] });
   const restore = useMutation({
-    mutationFn: () => api.restore(alert.game, alert.deviceId, alert.lostVersion),
-    onSuccess: refresh,
+    mutationFn: () => api.restore(alert.game, alert.deviceId, alert.lostVersion, seen),
+    onSettled: refresh,
   });
   const dismiss = useMutation({ mutationFn: () => api.dismissAlert(alert.id), onSuccess: refresh });
   return (
@@ -43,17 +45,22 @@ function AlertRow({ alert }: { alert: Alert }) {
         {restore.isSuccess && (
           <span className="text-[13px] text-success">{m.alert_sent({ device: alert.deviceName })}</span>
         )}
-        {restore.error && <span className="text-[13px] text-destructive">{restore.error.message}</span>}
+        {restore.error && (
+          <span className="text-[13px] text-destructive">
+            {stateChanged(restore.error) ? m.state_changed() : restore.error.message}
+          </span>
+        )}
       </div>
     </section>
   );
 }
 
-export function OverwriteAlerts({ alerts }: { alerts: Alert[] }) {
+/** `seen`: the game's state the page shows, which loading the lost state starts from. */
+export function OverwriteAlerts({ alerts, seen }: { alerts: Alert[]; seen: SeenState }) {
   return (
     <>
       {alerts.map((a) => (
-        <AlertRow key={a.id} alert={a} />
+        <AlertRow key={a.id} alert={a} seen={seen} />
       ))}
     </>
   );
