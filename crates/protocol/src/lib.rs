@@ -97,6 +97,9 @@ shared! {
         pub content_hash: String,
         pub device: String,
         pub created_at: DateTime<Utc>,
+        /// The name of `device`, to say whose state it is (a server before 0.4 sends none).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub device_name: Option<String>,
     }
 
     #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

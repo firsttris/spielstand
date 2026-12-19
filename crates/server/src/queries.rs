@@ -125,12 +125,16 @@ pub async fn games(state: &AppState) -> anyhow::Result<Vec<GameSummary>> {
             let id: String = r.try_get("id")?;
             let head_id: Option<String> = r.try_get("head")?;
             let head = match &head_id {
-                Some(h) => Some(HeadSummary {
-                    id: h.clone(),
-                    content_hash: r.try_get("content_hash")?,
-                    device: r.try_get("device")?,
-                    created_at: db::parse(&r.try_get::<String, _>("created_at")?),
-                }),
+                Some(h) => {
+                    let device: String = r.try_get("device")?;
+                    Some(HeadSummary {
+                        id: h.clone(),
+                        content_hash: r.try_get("content_hash")?,
+                        device_name: names.get(&device).cloned(),
+                        device,
+                        created_at: db::parse(&r.try_get::<String, _>("created_at")?),
+                    })
+                }
                 None => None,
             };
             let behind = bases
@@ -281,6 +285,7 @@ pub async fn overview(state: &AppState, server_url: &str) -> anyhow::Result<Over
                 content_hash: m.content_hash.clone(),
                 device: m.device.clone(),
                 created_at: m.created_at,
+                device_name: r.try_get("device_name")?,
             };
             (Some(summary), Some(m.game), Some(r.try_get("device_name")?))
         }

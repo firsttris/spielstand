@@ -396,14 +396,15 @@ pub async fn report_base(state: &AppState, device: &str, game: &str, version: &s
 }
 
 pub async fn heads(state: &AppState, device: &str) -> anyhow::Result<HeadsResponse> {
-    let rows: Vec<(String, String, String, String, String)> = sqlx::query_as(
-        "SELECT g.id, v.id, v.content_hash, v.device, v.created_at FROM games g JOIN versions v ON v.id = g.head",
+    let rows: Vec<(String, String, String, String, String, Option<String>)> = sqlx::query_as(
+        "SELECT g.id, v.id, v.content_hash, v.device, v.created_at, d.name FROM games g
+         JOIN versions v ON v.id = g.head LEFT JOIN devices d ON d.id = v.device",
     )
     .fetch_all(&state.db)
     .await?;
     let heads = rows
         .into_iter()
-        .map(|(game, id, content_hash, device, created_at)| {
+        .map(|(game, id, content_hash, device, created_at, device_name)| {
             (
                 game,
                 HeadSummary {
@@ -411,6 +412,7 @@ pub async fn heads(state: &AppState, device: &str) -> anyhow::Result<HeadsRespon
                     content_hash,
                     device,
                     created_at: db::parse(&created_at),
+                    device_name,
                 },
             )
         })

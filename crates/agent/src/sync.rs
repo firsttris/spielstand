@@ -63,6 +63,11 @@ pub enum Outcome {
     Offline,
 }
 
+/// Whose the head is, as a person reads it: the PC's name (its id from a server without names).
+pub fn head_device(head: &spielstand_protocol::HeadSummary) -> String {
+    head.device_name.clone().unwrap_or_else(|| head.device.clone())
+}
+
 impl Agent {
     /// Loads version `id` onto the disk, keeping what was there as a version first.
     pub async fn restore_version(&self, game: &str, id: &str) -> anyhow::Result<()> {
@@ -258,7 +263,7 @@ impl Agent {
                         .await;
                     return Ok(Outcome::Conflict { head: head_id });
                 }
-                let other = head.map(|h| h.device.clone()).unwrap_or_default();
+                let other = head.map(head_device).unwrap_or_default();
                 let choice = self
                     .ui
                     .ask_conflict(game, &other, Duration::from_secs(self.config.question_seconds))
@@ -283,6 +288,23 @@ impl Agent {
             )
             .await?;
         self.client.report_base(game, version).await
+    }
+
+    /// Answers this PC's open conflict about `game` from outside a launch (the command line, a
+    /// tray): `Mine` keeps this PC's state as the head, `Theirs` loads the head, backing up the disk
+    /// first. `None` when this PC has no open conflict about it. The caller makes sure the game
+    /// is not running.
+    pub async fn answer_conflict(&self, game: &str, choice: Choice) -> anyhow::Result<Option<Outcome>> {
+        let _working = self.lock_game(game).await;
+        let heads = self.client.heads().await?;
+        let base = self.store.base(game).await?;
+        let (Some(base), Some(head)) = (base, heads.heads.get(game)) else {
+            return Ok(None);
+        };
+        if !heads.open_branches.contains(&base.version) {
+            return Ok(None);
+        }
+        self.resolve(game, choice, &head.id).await.map(Some)
     }
 
     /// Acts on the answer to a conflict question; no answer keeps the local state.

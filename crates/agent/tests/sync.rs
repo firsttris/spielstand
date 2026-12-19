@@ -67,6 +67,11 @@ async fn playing_on_both_asks_and_keeps_both() {
     assert!(matches!(outcome, Outcome::Loaded(_)), "{outcome:?}");
     assert_eq!(laptop.read_save().as_deref(), Some("desktop progress"));
     assert_eq!(laptop.ui.asked.lock().unwrap().len(), 1);
+    assert_eq!(
+        *laptop.ui.asked_about.lock().unwrap(),
+        ["zentrale"],
+        "the question names the other PC, not its id"
+    );
 
     let contents = server_contents(&s, GAME).await;
     assert!(

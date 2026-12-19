@@ -154,6 +154,9 @@ decision by ancestry follows both, so a PC whose saves are later replaced by the
 
 On the PC itself, the launch option asks too: a desktop notification offers *use the newest* or
 *keep mine*. Without an answer within a minute the PC keeps its own state, which is also safe.
+The question stays open: `spielstand-agent games` and `explain` show it, and
+`spielstand-agent conflict GAME mine` or `theirs` answers it later (loading waits until the game is
+closed). Comparing the files and *keep both* are in the web UI.
 
 ## Games with Steam Cloud
 

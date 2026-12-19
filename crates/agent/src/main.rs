@@ -79,6 +79,12 @@ enum Command {
     Choose { game: String, path: std::path::PathBuf },
     /// Only back a game up, on every PC (syncing again is switched on in the web UI).
     BackupOnly { game: String },
+    /// Answer this PC's open conflict about a game: keep this PC's state, or load the current one.
+    Conflict {
+        game: String,
+        #[arg(value_enum)]
+        keep: commands::Keep,
+    },
     /// The instructions for Claude Code that come with this agent.
     Skill {
         #[command(subcommand)]
@@ -210,6 +216,7 @@ async fn main() -> anyhow::Result<()> {
         Command::Custom { command } => commands::custom_command(&dirs, command).await,
         Command::Choose { game, path } => commands::choose(&dirs, game, path).await,
         Command::BackupOnly { game } => commands::backup_only(&dirs, &game).await,
+        Command::Conflict { game, keep } => commands::conflict(&dirs, &game, keep).await,
         Command::Skill { command } => commands::skill_command(command),
     }
 }

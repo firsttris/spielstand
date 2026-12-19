@@ -3,106 +3,11 @@
 
 mod common;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
+use common::cli::{Cli, game};
 use serde_json::Value;
-use spielstand_agent::{
-    client::Client,
-    config::{AgentConfig, Dirs},
-};
-use spielstand_protocol::PairRequest;
-
-const MANIFEST: &str = "Hades:\n  files:\n    <home>/.local/share/Hades:\n      tags: [save]\n";
-
-struct Cli {
-    root: PathBuf,
-    home: PathBuf,
-}
-
-struct Ran {
-    ok: bool,
-    stdout: String,
-    stderr: String,
-}
-
-impl Ran {
-    fn json(&self) -> Value {
-        serde_json::from_str(&self.stdout).unwrap_or_else(|e| panic!("{e}: {}", self.stdout))
-    }
-}
-
-impl Cli {
-    async fn paired(server: &common::Server) -> Self {
-        let root = server.dir.path().join("cli");
-        let home = root.join("home");
-        std::fs::create_dir_all(&home).unwrap();
-        std::fs::write(root.join("manifest.yaml"), MANIFEST).unwrap();
-        let code: Value = server
-            .admin(reqwest::Method::POST, "/api/pair-codes")
-            .send()
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
-        let req = PairRequest {
-            code: code["code"].as_str().unwrap().into(),
-            name: "desktop".into(),
-            hostname: "desktop".into(),
-            os: "test".into(),
-            agent_version: "test".into(),
-            previous: None,
-        };
-        let paired = Client::pair(&server.url, &req).await.unwrap();
-        AgentConfig {
-            server: server.url.clone(),
-            device_id: paired.device_id,
-            token: paired.token,
-            name: "desktop".into(),
-            restore_steam_cloud_games: false,
-            question_seconds: 1,
-        }
-        .save(&Dirs::under(&root.join("agent")))
-        .unwrap();
-        Self { root, home }
-    }
-
-    fn save(&self, rel: &str, content: &str) {
-        let file = self.home.join(rel);
-        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-        std::fs::write(file, content).unwrap();
-    }
-
-    async fn run(&self, args: &[&str]) -> Ran {
-        let out = tokio::process::Command::new(env!("CARGO_BIN_EXE_spielstand-agent"))
-            .args(args)
-            .env_clear()
-            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
-            .env("HOME", &self.home)
-            .env("XDG_CONFIG_HOME", self.home.join(".config"))
-            .env("XDG_DATA_HOME", self.home.join(".local/share"))
-            .env("SPIELSTAND_AGENT_HOME", self.root.join("agent"))
-            .env("SPIELSTAND_MANIFEST", self.root.join("manifest.yaml"))
-            .env("RUST_LOG", "error")
-            .output()
-            .await
-            .unwrap();
-        Ran {
-            ok: out.status.success(),
-            stdout: String::from_utf8_lossy(&out.stdout).into(),
-            stderr: String::from_utf8_lossy(&out.stderr).into(),
-        }
-    }
-}
-
-fn game<'a>(games: &'a Value, name: &str) -> &'a Value {
-    games["games"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|g| g["game"] == name)
-        .unwrap_or_else(|| panic!("{name} missing: {games}"))
-}
+use spielstand_agent::config::{AgentConfig, Dirs};
 
 async fn rows(server: &common::Server) -> Vec<Value> {
     server
