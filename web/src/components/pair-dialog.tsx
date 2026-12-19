@@ -4,12 +4,13 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Dot } from "@/components/ui/misc";
 import { api } from "@/lib/api";
+import { copyLabel, useCopy } from "@/lib/use-copy";
 import { m } from "@/paraglide/messages";
 
 /** Shows the one-line install command and waits until the new device shows up. */
 export function PairDialog({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const { state: copyState, copy: copyText } = useCopy();
   const known = useRef<Set<string>>(new Set());
   const code = useMutation({ mutationFn: api.pairCode });
   const devices = useQuery({
@@ -29,12 +30,7 @@ export function PairDialog({ children }: { children: React.ReactNode }) {
     }
   }, [open, mutate]);
 
-  const copy = async () => {
-    if (!code.data) return;
-    await navigator.clipboard?.writeText(code.data.command);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
-  };
+  const copy = () => code.data && copyText(code.data.command);
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -47,7 +43,7 @@ export function PairDialog({ children }: { children: React.ReactNode }) {
             {code.data?.command ?? "…"}
           </code>
           <Button variant="outline" onClick={copy} disabled={!code.data}>
-            {copied ? m.copied() : m.copy()}
+            {copyLabel(copyState)}
           </Button>
         </div>
         <ol className="flex list-decimal flex-col gap-1 pl-5 text-[13px] text-muted-foreground">

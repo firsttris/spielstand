@@ -2,7 +2,10 @@ import { useQuery } from "@tanstack/react-query";
 import type { Activity } from "@/bindings/Activity";
 import type { EventKind } from "@/bindings/EventKind";
 import { Badge } from "@/components/ui/badge";
+import { GameCover } from "@/components/ui/game-cover";
+import { type DayGroup, groupByDay } from "@/lib/activity";
 import { api } from "@/lib/api";
+import { clockTime, dayName } from "@/lib/format";
 import { namesById } from "@/lib/game-name";
 import { cn } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
@@ -25,33 +28,66 @@ const eventText: Record<EventKind, () => string> = {
   other: m.event_other,
 };
 
-/** Events, newest first; `when` formats the time column (relative or absolute). */
+function dayLabel(group: DayGroup<Activity>): string {
+  if (group.daysAgo === 0) return m.activity_today();
+  if (group.daysAgo === 1) return m.activity_yesterday();
+  return dayName(group.items[0]?.item.at ?? group.day);
+}
+
+/** Events, newest first, under one heading per day; a time stands only where it changes. */
 export function ActivityList({
   items,
-  when,
+  heading: Heading = "h3",
   className,
 }: {
   items: Activity[];
-  when: (iso: string) => string;
+  /** h2 where the list is the page's content, h3 inside a card with its own title. */
+  heading?: "h2" | "h3";
   className?: string;
 }) {
   const games = useQuery({ queryKey: ["games"], queryFn: api.games });
+  const byId = new Map((games.data ?? []).map((g) => [g.id, g]));
   const name = namesById(games.data);
   return (
-    <ol className={cn("flex flex-col", className)}>
-      {items.map((a) => (
-        <li
-          key={a.id}
-          className="flex flex-wrap items-center gap-3 border-t border-border/50 py-2.5 text-sm first:border-0"
-        >
-          <span className="w-32 shrink-0 text-xs text-muted-foreground">{when(a.at)}</span>
-          <span className="min-w-48 flex-1">
-            {a.game && <span className="font-medium">{name(a.game)}: </span>}
-            {eventText[a.kind]()}
-          </span>
-          {a.deviceName && <Badge className="h-5 px-1.5 text-[11px]">{a.deviceName}</Badge>}
-        </li>
+    <div className={cn("flex flex-col gap-4", className)}>
+      {groupByDay(items).map((group) => (
+        <section key={group.day} aria-labelledby={`day-${group.day}`} className="flex flex-col">
+          <Heading id={`day-${group.day}`} className="pb-1 text-xs font-medium text-muted-foreground">
+            {dayLabel(group)}
+          </Heading>
+          <ol className="flex flex-col">
+            {group.items.map(({ item: a, showTime }) => {
+              const game = a.game ? byId.get(a.game) : undefined;
+              return (
+                <li
+                  key={a.id}
+                  className="flex items-center gap-3 border-t border-border/60 py-2 text-sm first:border-0"
+                >
+                  <time
+                    dateTime={a.at}
+                    className={cn(
+                      "w-12 shrink-0 font-mono text-xs tabular-nums text-muted-foreground",
+                      !showTime && "invisible",
+                    )}
+                  >
+                    {clockTime(a.at)}
+                  </time>
+                  {game ? (
+                    <GameCover game={game} title={name(game.id)} size="xs" />
+                  ) : (
+                    <span className="w-6 shrink-0" aria-hidden="true" />
+                  )}
+                  <span className="min-w-0 flex-1">
+                    {a.game && <span className="font-medium">{name(a.game)}: </span>}
+                    {eventText[a.kind]()}
+                  </span>
+                  {a.deviceName && <Badge className="h-5 shrink-0 px-1.5 text-[11px]">{a.deviceName}</Badge>}
+                </li>
+              );
+            })}
+          </ol>
+        </section>
       ))}
-    </ol>
+    </div>
   );
 }

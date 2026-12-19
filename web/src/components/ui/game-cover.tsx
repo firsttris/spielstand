@@ -9,6 +9,7 @@ const coverVariants = cva(
   {
     variants: {
       size: {
+        xs: "h-9 w-6 text-[9px]",
         sm: "h-12 w-8 text-[11px]",
         md: "h-[60px] w-10 text-[13px]",
         lg: "h-[120px] w-20 text-2xl",

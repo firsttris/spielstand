@@ -1,16 +1,16 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
 import type { Device } from "@/bindings/Device";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
+import { copyLabel, useCopy } from "@/lib/use-copy";
 import { m } from "@/paraglide/messages";
 
 /** Tells that a device's agent is older than the server and updates it, or shows how to. */
 export function AgentUpdate({ device }: { device: Device }) {
   const overview = useQuery({ queryKey: ["overview"], queryFn: api.overview, refetchInterval: 10_000 });
   const update = useMutation({ mutationFn: () => api.updateDevice(device.id) });
-  const [copied, setCopied] = useState(false);
+  const { state: copyState, copy } = useCopy();
   if (!device.outdated) return null;
   const command = overview.data?.updateCommand ?? "…";
   const status = () => {
@@ -46,16 +46,8 @@ export function AgentUpdate({ device }: { device: Device }) {
             <code className="min-w-0 flex-1 overflow-x-auto rounded-md border bg-background px-2 py-1.5 font-mono whitespace-nowrap">
               {command}
             </code>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={async () => {
-                await navigator.clipboard?.writeText(command);
-                setCopied(true);
-                setTimeout(() => setCopied(false), 1500);
-              }}
-            >
-              {copied ? m.copied() : m.copy()}
+            <Button variant="outline" size="sm" onClick={() => copy(command)}>
+              {copyLabel(copyState)}
             </Button>
           </div>
         </div>

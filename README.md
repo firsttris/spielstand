@@ -72,7 +72,7 @@ In short per area; the details are on the linked page of the [documentation](htt
 | 🎚️ [Sync or back up only](https://firsttris.github.io/spielstand/how-it-works.html#modes-sync-or-back-up-only) | Per game: let Spielstand keep the PCs in step, or only keep versions of each PC's saves while another tool syncs them |
 | 🚀 [Steam launch option](https://firsttris.github.io/spielstand/agent.html#the-steam-launch-option) | `spielstand-agent launch %command%` loads the newest state right before a game starts |
 | 🛡️ [Safety](https://firsttris.github.io/spielstand/how-it-works.html#the-safety-rules) | Backup before every write, atomic writes with verification and rollback, [conflicts](https://firsttris.github.io/spielstand/how-it-works.html#conflicts) instead of overwrites, [older saves over newer ones](https://firsttris.github.io/spielstand/how-it-works.html#older-saves-over-newer-ones) caught and undone with one click |
-| 🗂️ [Versions](https://firsttris.github.io/spielstand/how-it-works.html#versions) | Timeline per game with PC, play time and reason; name, keep and download versions; load any version on any PC with a preview of the files that change; [retention](https://firsttris.github.io/spielstand/how-it-works.html#retention): all for 7 days, daily for 90, then weekly |
+| 🗂️ [Versions](https://firsttris.github.io/spielstand/how-it-works.html#versions) | Timeline per game as a graph (a conflict is a fork from the common ancestor) with PC, play time and reason; name, keep and download versions; load any version on any PC with a preview of the files that change; [retention](https://firsttris.github.io/spielstand/how-it-works.html#retention): all for 7 days, daily for 90, then weekly |
 | 🔍 [Finding saves](https://firsttris.github.io/spielstand/agent.html#where-it-looks-for-saves) | The Ludusavi manifest for thousands of games: Steam, Heroic, Lutris, [Wine prefixes](https://firsttris.github.io/spielstand/how-it-works.html#games-in-wine-prefixes) (one per game, also Prefixr and `~/Games`); each game's page says where every PC keeps the save and why one is not in step |
 | 🕹️ [Switch emulators](https://firsttris.github.io/spielstand/emulators.html) | Eden, Citron, yuzu, Suyu, Sudachi and Ryujinx, one game per title across emulators and profiles: play on in Ryujinx on the Deck where Eden on the desktop stopped |
 | 🧩 [Custom games](https://firsttris.github.io/spielstand/custom-games.html) | Add what the manifest lacks in the web UI or on the command line, or let [Claude Code](#custom-games-with-claude-code) find the saves and propose it |
@@ -80,7 +80,7 @@ In short per area; the details are on the linked page of the [documentation](htt
 | ☁️ [Backup and recovery](https://firsttris.github.io/spielstand/recovery.html) | Mirror of every version to Google Drive, any rclone remote or a folder; a lost server is rebuilt from it with one command |
 | 📦 [Coming from Ludusavi](https://firsttris.github.io/spielstand/ludusavi.html) | Takes over simple and differential backups, folders and ZIPs, also from Google Drive, with their date and comment |
 
-Also: [cover art](https://firsttris.github.io/spielstand/configuration.html#cover-art) for every
+Also: an overview with one card for what needs you, [cover art](https://firsttris.github.io/spielstand/configuration.html#cover-art) for every
 Steam game, fetched once by the server (off with one setting), a live view of which PC plays what
 right now and which PCs are behind,
 a [tray icon](https://firsttris.github.io/spielstand/agent.html#the-tray-icon) on each PC that

@@ -3,13 +3,13 @@
   "activity_empty": "Nothing happened yet.",
   "activity_subtitle": "What happened between your devices",
   "activity_title": "Recent activity",
+  "activity_today": "Today",
+  "activity_yesterday": "Yesterday",
   "alert_dismiss": "Dismiss",
   "alert_restore": "Bring the newer state back to {device}",
   "alert_sent": "Sent to {device}.",
   "alert_text": "On {device}, the state from {when} was replaced by an older one, probably by another program. The newer one is backed up.",
   "alert_title": "Older save put back",
-  "alerts_text": "The newer ones are backed up and can be brought back on the game's page.",
-  "alerts_title": "{n} save(s) replaced by older ones",
   "badge_branch": "Branch",
   "badge_head": "Current state",
   "badge_pinned": "Kept",
@@ -41,16 +41,24 @@
   "conflict_files_title": "What differs",
   "conflict_no_ancestor": "No common earlier state is known (removed, imported, or a PC's first state). The states are only compared with each other.",
   "conflict_played": "Played since",
-  "conflict_played_value": "{time} in {n} version(s)",
+  "conflict_played_value": [
+    {
+      "declarations": ["input time", "input n", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "{time} in {n} version",
+        "nPlural=other": "{time} in {n} versions"
+      }
+    }
+  ],
   "conflict_text": "The save changed on more than one PC since the last sync. Choose the state to continue with; the other stays as a version.",
   "conflict_title": "Played on two PCs",
   "conflict_unknown": "unknown",
   "conflict_when": "Saved",
   "conflict_why": "Reason",
-  "conflicts_text": "Both states are saved. Choose on the game which one continues.",
-  "conflicts_title": "{n} game(s) were played on two PCs",
   "copied": "Copied",
   "copy": "Copy",
+  "copy_failed": "Not copied, select it by hand",
   "custom_edit": "Edit",
   "custom_empty": "No custom games yet. A PC proposes one with spielstand-agent custom add, for example from Claude Code (spielstand-agent skill install).",
   "custom_everywhere": "Every PC",
@@ -70,19 +78,29 @@
   "default_mode_title": "Default mode",
   "detected_prefixr": "Prefixr",
   "detected_stellwerk": "Stellwerk",
-  "detected_title": "Found on the device",
-  "device_conflicts": "Open branches",
-  "device_connected": "connected",
-  "device_idle": "nothing",
+  "device_branches": [
+    {
+      "declarations": ["input n", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "{n} open branch",
+        "nPlural=other": "{n} open branches"
+      }
+    }
+  ],
+  "device_idle_online": "Connected, nothing running",
+  "device_last_seen": "Last seen {when}",
+  "device_manage": "Manage",
+  "device_manage_text": "Game folders and removing. What the device is doing is on its card.",
+  "device_manage_title": "Manage {device}",
   "device_meta": "Agent {version} · {os}",
-  "device_now": "Playing",
   "device_offline": "Offline",
   "device_online": "Online",
   "device_playing": "Playing",
   "device_playing_since": "{game} · since {since}",
   "device_remove": "Remove device",
   "device_remove_confirm": "Remove {device}? Its history stays; the device has to be paired again.",
-  "device_seen": "Last seen",
+  "device_remove_text": "Removes the device from the server. Its versions stay; to use it again, pair it again.",
   "devices_add": "Add device",
   "devices_empty": "No device paired yet. “Add device” gives you the command for the first PC.",
   "devices_subtitle": "Every PC with an agent, connected to this server",
@@ -103,7 +121,16 @@
   "event_started": "Game started",
   "event_stopped": "Game ended",
   "event_uploaded": "New version uploaded",
-  "files_count": "{n} file(s)",
+  "files_count": [
+    {
+      "declarations": ["input n", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "{n} file",
+        "nPlural=other": "{n} files"
+      }
+    }
+  ],
   "foreign_stellwerk": "Stellwerk still syncs this save too. The exclusion is being added; until Stellwerk has taken it over, Spielstand only backs up here.",
   "foreign_syncthing": "Syncthing syncs this save too (folder {folder}). As long as it is not excluded there, Spielstand only backs up here. Set the game to “Back up only” if Syncthing should keep moving it.",
   "game_folders_save": "Save folders",
@@ -112,9 +139,36 @@
   "game_folders_title": "Game folders",
   "game_missing": "This game does not exist (yet).",
   "games_empty": "No games yet. They show up as soon as an agent runs.",
+  "games_no_match": "No game matches “{query}”.",
   "games_subtitle": "Every game with saves on one of your PCs",
-  "head_on": "Current state on {n} device(s)",
-  "import_done": "Took over {games} game(s) with {versions} version(s), skipped {skipped}.",
+  "head_on": [
+    {
+      "declarations": ["input n", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "Current state on {n} device",
+        "nPlural=other": "Current state on {n} devices"
+      }
+    }
+  ],
+  "import_done": [
+    {
+      "declarations": [
+        "input games",
+        "input versions",
+        "input skipped",
+        "local gamesPlural = games: plural",
+        "local versionsPlural = versions: plural"
+      ],
+      "selectors": ["gamesPlural", "versionsPlural"],
+      "match": {
+        "gamesPlural=one, versionsPlural=one": "Took over {games} game with {versions} version, skipped {skipped}.",
+        "gamesPlural=one, versionsPlural=*": "Took over {games} game with {versions} versions, skipped {skipped}.",
+        "gamesPlural=*, versionsPlural=one": "Took over {games} games with {versions} version, skipped {skipped}.",
+        "gamesPlural=*, versionsPlural=*": "Took over {games} games with {versions} versions, skipped {skipped}."
+      }
+    }
+  ],
   "import_running": "Taking over …",
   "import_source": "Ludusavi backup folder or rclone remote",
   "import_start": "Take over",
@@ -150,8 +204,16 @@
   "mirror_error": "Error",
   "mirror_how": "No mirror set up. Set SPIELSTAND_MIRROR, e.g. to an rclone remote like gdrive:Spielstand.",
   "mirror_last": "Last synced",
-  "mirror_off": "off",
-  "mirror_pending": "{n} waiting",
+  "mirror_pending": [
+    {
+      "declarations": ["input n", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "{n} waiting",
+        "nPlural=other": "{n} waiting"
+      }
+    }
+  ],
   "mirror_target": "Target",
   "mirror_text": "Every version is also copied offsite. A lost server can be rebuilt from it.",
   "mirror_title": "Offsite mirror",
@@ -164,7 +226,16 @@
   "mode_sync_text": "Spielstand loads the newest state on every PC, before the start and in the background.",
   "mode_title": "Who moves the saves?",
   "nav_activity": "Activity",
-  "nav_agents_online": "{online} of {total} agents online",
+  "nav_agents_online": [
+    {
+      "declarations": ["input total", "input online", "local totalPlural = total: plural"],
+      "selectors": ["totalPlural"],
+      "match": {
+        "totalPlural=one": "{online} of {total} agent online",
+        "totalPlural=other": "{online} of {total} agents online"
+      }
+    }
+  ],
   "nav_devices": "Devices",
   "nav_games": "Games",
   "nav_label": "Main navigation",
@@ -174,12 +245,18 @@
   "nav_server_status": "Server",
   "nav_settings": "Settings",
   "nav_version": "Version {version}",
+  "needs_conflict": "{game} was played on two PCs. Both states are saved; choose which one continues.",
+  "needs_conflict_action": "Choose a state",
+  "needs_mirror": "The offsite copy fails: {error}",
+  "needs_mirror_action": "Go to settings",
+  "needs_overwritten": "Another program put an older save of {game} over a newer one. The newer one is saved.",
+  "needs_overwritten_action": "Review",
+  "needs_title": "Needs you",
+  "needs_update": "{device} runs agent {from}, the server {to}.",
+  "needs_update_action": "Go to device",
   "on_devices": "on {devices}",
-  "overview_conflicts": "{n} game(s) need your choice",
-  "overview_last": "{games} games · last version {when} on {device} ({game})",
-  "overview_none": "No version yet. Pair a PC to get started.",
-  "overview_subtitle": "Your saves on every device",
   "overview_synced": "Everything in sync",
+  "overview_synced_text": "Nothing needs you right now.",
   "pair_done": "{device} is paired.",
   "pair_step1": "Puts the agent into ~/.local/bin and sets up the systemd user service",
   "pair_step2": "Pairs the PC with this server and asks for its name",
@@ -188,6 +265,7 @@
   "pair_title": "Pair a new device",
   "pair_update": "Already paired? To update the agent, run the command without a code; the PC stays the same device:",
   "pair_waiting": "Waiting for the new device …",
+  "path_copy": "Copy path",
   "pin": "Keep",
   "prefix_placeholder": "~/Games/Game/prefix",
   "prefix_save": "Use this prefix",
@@ -224,17 +302,46 @@
   "state_changed": "The state changed in the meantime: a PC uploaded, or another state arrived. The page now shows the current state; look at it and choose again.",
   "status_behind": "Behind: {devices}",
   "status_conflict": "Two states",
+  "status_devices": [
+    {
+      "declarations": ["input total", "input online", "local totalPlural = total: plural"],
+      "selectors": ["totalPlural"],
+      "match": {
+        "totalPlural=one": "{online} of {total} device online",
+        "totalPlural=other": "{online} of {total} devices online"
+      }
+    }
+  ],
   "status_imported": "Imported only",
+  "status_mirror_current": "mirror current",
+  "status_mirror_error": "mirror: error",
+  "status_mirror_off": "no mirror",
+  "status_mirror_pending": [
+    {
+      "declarations": ["input n", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "mirror: {n} version waiting",
+        "nPlural=other": "mirror: {n} versions waiting"
+      }
+    }
+  ],
   "status_overwritten": "Older state put back",
   "status_playing": "Running on {device}",
   "status_synced": "In sync",
+  "status_versions": [
+    {
+      "declarations": ["input n", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "{n} version",
+        "nPlural=other": "{n} versions"
+      }
+    }
+  ],
   "target_device": "Target PC",
-  "tile_devices": "Devices",
-  "tile_devices_value": "{online} of {total} online",
-  "tile_mirror": "Drive mirror",
-  "tile_rule": "Rule",
-  "tile_rule_value": "Back up first, then write",
-  "tile_versions": "Versions",
+  "timeline_ancestor": "Common ancestor",
+  "timeline_played": "played {duration}",
   "trigger_before_restore": "Saved before loading",
   "trigger_catch_up": "Caught up",
   "trigger_import": "Taken over from Ludusavi",
@@ -253,7 +360,16 @@
   "update_sent": "Updating … the PC reports back with the new version shortly.",
   "update_versions": "Agent {from} → {to}",
   "version_text": "Spielstand {version}",
-  "versions_count": "{n} version(s)",
+  "versions_count": [
+    {
+      "declarations": ["input n", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "{n} version",
+        "nPlural=other": "{n} versions"
+      }
+    }
+  ],
   "versions_text": "From every device · nothing is overwritten",
   "versions_title": "Versions",
   "what_happens": "What loading does",

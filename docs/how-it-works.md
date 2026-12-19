@@ -71,7 +71,7 @@ one. The agent notices when a PC's saves become a version the server already kno
 descended from what the PC last had. It then:
 
 - records the change as a version, so nothing is lost,
-- raises an alert on the overview and the game's page: *on PC X the state from … was replaced by an
+- raises an alert on the game's page and a row in *Needs you* on the overview: *on PC X the state from … was replaced by an
   older one*,
 - in *Synchronize* mode, does not upload the older state as the current one; the PC catches up with
   the current state again.
@@ -135,6 +135,8 @@ If no common ancestor is known (it was removed by [retention](#retention), the h
 imported, or one side is a PC's first state), the states are only compared with each other.
 
 Choosing one makes it the current state. The other one stays a version you can load any time.
+The overview lists every open conflict under *Needs you*, and the game's versions show it as a
+fork: two lines that grow from their common ancestor.
 
 ### Keep both
 
