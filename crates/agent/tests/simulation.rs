@@ -12,7 +12,9 @@ mod common;
 
 use common::{GAME, Pc, pc, server, server_contents};
 use proptest::prelude::*;
-use spielstand_agent::{Choice, Mode};
+use std::sync::Arc;
+
+use spielstand_agent::{Choice, Mode, pass::Pass};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Run {
@@ -99,6 +101,9 @@ struct World {
     online: Vec<bool>,
     /// Every state an agent must keep.
     written: Vec<String>,
+    /// One pass per PC for the whole history: background syncs and observations share the
+    /// heads it fetched for as long as it lets them (see `pass`).
+    passes: Vec<Arc<Pass>>,
     /// A change nobody looked at yet, per PC and slot; overwriting it erases it before anyone
     /// could.
     unobserved: Vec<[Option<String>; SLOTS]>,
@@ -193,7 +198,9 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), Stri
         written: vec![],
         unobserved: vec![Default::default(); n],
         shown: None,
+        passes: vec![],
     };
+    w.passes = w.pcs.iter().map(|pc| Arc::new(pc.agent.pass())).collect();
     if in_step {
         start_in_step(&mut w).await?;
     }
@@ -252,8 +259,9 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), Stri
             }
             Op::Toggle(p) => w.online[p] = !w.online[p],
             Op::Background(p) if w.online[p] => {
+                let pass = w.passes[p].clone();
                 w.agent_step(p, &label, |a| async move {
-                    a.sync_game(GAME, Mode::Background)
+                    a.sync_in(GAME, Mode::Background, Some(&pass))
                         .await
                         .map(|_| ())
                         .map_err(|e| format!("{e:#}"))
@@ -262,8 +270,12 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), Stri
             }
             Op::Background(_) => {}
             Op::Observe(p) => {
+                let pass = w.passes[p].clone();
                 w.agent_step(p, &label, |a| async move {
-                    a.observe(GAME).await.map(|_| ()).map_err(|e| format!("{e:#}"))
+                    a.observe_in(GAME, Some(&pass))
+                        .await
+                        .map(|_| ())
+                        .map_err(|e| format!("{e:#}"))
                 })
                 .await?;
             }

@@ -289,6 +289,26 @@ async fn a_save_whose_name_contains_two_dots_is_backed_up_and_restored() {
     assert_eq!(std::fs::read_to_string(restored).unwrap(), "dotted");
 }
 
+/// A pass shares the heads it fetched, but not past what this agent did itself: after its own
+/// upload, the head it fetched before is older than the disk, and loading it would go back.
+#[tokio::test]
+async fn a_pass_fetches_the_heads_again_after_this_pc_uploaded() {
+    let s = server().await;
+    let desktop = pc(&s, "desktop", false).await;
+    desktop.write_save("v1");
+    desktop.agent.after_session(GAME, 60).await.unwrap();
+    let pass = desktop.agent.pass();
+    let sync = || desktop.agent.sync_in(GAME, Mode::Background, Some(&pass));
+    assert_eq!(sync().await.unwrap(), Outcome::UpToDate);
+    desktop.write_save("v2");
+    assert_eq!(
+        desktop.agent.after_session(GAME, 60).await.unwrap(),
+        Outcome::Uploaded
+    );
+    assert_eq!(sync().await.unwrap(), Outcome::UpToDate);
+    assert_eq!(desktop.read_save().as_deref(), Some("v2"));
+}
+
 /// Two people, one slot each: both slots changed on different PCs without a sync in between.
 /// "Keep both" in the web UI puts both changes on both PCs, and what is played next builds on it.
 #[tokio::test]

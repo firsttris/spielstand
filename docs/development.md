@@ -44,7 +44,9 @@ docker/       the image: server, agent binaries, rclone
   is the pure part, `icon.rs` draws the pixmaps, `watcher.rs` registers with the panel whenever it
   appears).
   The watcher, the server's pushes and the catch-up run as separate tasks; each flow holds its
-  game's lock (`lock_game`), so none decides on what another one has only half done.
+  game's lock (`lock_game`), so none decides on what another one has only half done. A flow over
+  many games runs in a `Pass` (`pass.rs`): one `heads` request and one listing of the Wine
+  prefixes for all of them, fetched again once the agent changed a base or its outbox.
 - **Switch emulators** (`agent/src/emulators/`): `yuzu.rs` and `ryujinx.rs` read each family's
   layout (profiles, save folders, names), `mod.rs` finds the installs and picks a title's save
   folder, `scanner.rs` adds them to Ludusavi's scanner. Saves are stored as `<switch>/…`.

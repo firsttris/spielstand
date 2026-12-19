@@ -1,0 +1,145 @@
+//! The fake disk the tests and the simulation run against.
+
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+    sync::{Arc, RwLock},
+};
+
+use spielstand_core::portable::Anchors;
+
+use super::{Scanner, normalize_title};
+
+/// A disk made of plain folders: `games[name]` lists the folders that hold its saves;
+/// `profile_saves[name]` is a folder inside every Wine profile of every configured prefix
+/// (`AppData/Roaming/Hades` → `<prefix>/drive_c/users/*/AppData/Roaming/Hades`), the way
+/// Ludusavi looks into a Wine root.
+#[derive(Default)]
+pub struct FakeScanner {
+    pub anchors: Anchors,
+    pub games: BTreeMap<String, Vec<PathBuf>>,
+    pub profile_saves: BTreeMap<String, String>,
+    pub steam_cloud: Vec<String>,
+    pub wine_prefixes: RwLock<Vec<PathBuf>>,
+    pub game_folders: RwLock<Vec<PathBuf>>,
+    pub own_prefixes: RwLock<BTreeMap<String, PathBuf>>,
+    /// How long looking through the disk takes (a real one with many games takes minutes).
+    pub scan_time: std::time::Duration,
+    /// How often the disk was looked through as a whole.
+    pub full_scans: Arc<std::sync::atomic::AtomicUsize>,
+    /// How often one game's saves were looked for on the disk, not among the places known.
+    pub looked: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl FakeScanner {
+    fn profile_dirs(&self, game: &str) -> Vec<PathBuf> {
+        let Some(rel) = self.profile_saves.get(game) else {
+            return vec![];
+        };
+        let mut out = vec![];
+        for prefix in self.wine_prefixes.read().unwrap().iter() {
+            let Ok(users) = std::fs::read_dir(prefix.join("drive_c/users")) else {
+                continue;
+            };
+            for user in users.flatten() {
+                out.push(user.path().join(rel));
+            }
+        }
+        out
+    }
+}
+
+fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            walk(&path, out);
+        } else {
+            out.push(path);
+        }
+    }
+}
+
+impl Scanner for FakeScanner {
+    fn anchors(&self) -> Anchors {
+        let mut anchors = self.anchors.clone();
+        anchors.roots.extend(
+            self.game_folders
+                .read()
+                .unwrap()
+                .iter()
+                .map(|f| ("games".to_string(), f.clone())),
+        );
+        anchors
+    }
+    fn save_files(&self, game: &str) -> Vec<PathBuf> {
+        self.looked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.save_places(game)
+    }
+    fn save_places(&self, game: &str) -> Vec<PathBuf> {
+        let mut out = vec![];
+        for dir in self.games.get(game).into_iter().flatten() {
+            walk(dir, &mut out);
+        }
+        for dir in self.profile_dirs(game) {
+            walk(&dir, &mut out);
+        }
+        out.sort();
+        out
+    }
+    fn games_with_saves(&self) -> Vec<String> {
+        self.full_scans.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        std::thread::sleep(self.scan_time);
+        let names: std::collections::BTreeSet<&String> =
+            self.games.keys().chain(self.profile_saves.keys()).collect();
+        names
+            .into_iter()
+            .filter(|g| !self.save_files(g).is_empty())
+            .cloned()
+            .collect()
+    }
+    fn steam_cloud(&self, game: &str) -> bool {
+        self.steam_cloud.iter().any(|g| g == game)
+    }
+    fn game_for_steam_app(&self, _app_id: u32) -> Option<String> {
+        None
+    }
+    fn install_dirs(&self) -> Vec<(String, PathBuf)> {
+        vec![]
+    }
+    /// A fake disk lists the games installed on it.
+    fn installed_games(&self) -> std::collections::BTreeSet<String> {
+        self.games.keys().cloned().collect()
+    }
+    fn configure(
+        &self,
+        wine_prefixes: Vec<PathBuf>,
+        game_folders: Vec<PathBuf>,
+        own_prefixes: BTreeMap<String, PathBuf>,
+    ) {
+        *self.wine_prefixes.write().unwrap() = wine_prefixes;
+        *self.game_folders.write().unwrap() = game_folders;
+        *self.own_prefixes.write().unwrap() = own_prefixes;
+    }
+    fn own_prefix(&self, game: &str) -> Option<PathBuf> {
+        self.own_prefixes
+            .read()
+            .unwrap()
+            .get(&normalize_title(game))
+            .cloned()
+    }
+    fn in_manifest(&self, game: &str) -> bool {
+        self.games.contains_key(game) || self.profile_saves.contains_key(game)
+    }
+    fn find_title(&self, name: &str) -> Option<String> {
+        let wanted = normalize_title(name);
+        self.games
+            .keys()
+            .chain(self.profile_saves.keys())
+            .find(|g| normalize_title(g) == wanted)
+            .cloned()
+    }
+}

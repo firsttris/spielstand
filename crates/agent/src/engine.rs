@@ -4,7 +4,10 @@
 use std::{
     collections::{BTreeMap, HashMap},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, RwLock},
+    sync::{
+        Arc, Mutex, RwLock,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Instant,
 };
 
@@ -21,74 +24,28 @@ use ludusavi::{
 use spielstand_core::portable::Anchors;
 use spielstand_protocol::CustomGame;
 
+mod fake;
+mod scanner;
+pub use fake::FakeScanner;
+pub use scanner::{ScanPass, Scanner, normalize_title};
+
 use crate::{
+    installs::{self, Fingerprint},
+    listings::Listings,
     lookup::{Lookup, Wine, is_bare_prefix},
     pace::Pace,
     places::Places,
 };
 
-pub trait Scanner: Send + Sync {
-    fn anchors(&self) -> Anchors;
-    /// The save files of `game` that exist on disk right now.
-    fn save_files(&self, game: &str) -> Vec<PathBuf>;
-    /// The save files of `game` as found lately, for what needs only the places and runs often.
-    /// Never for backing up or writing: files may have come or gone since.
-    fn save_places(&self, game: &str) -> Vec<PathBuf> {
-        self.save_files(game)
-    }
-    /// Every game that has saves on this disk.
-    fn games_with_saves(&self) -> Vec<String>;
-    /// Steam Cloud syncs this game's saves on its own.
-    fn steam_cloud(&self, game: &str) -> bool;
-    fn game_for_steam_app(&self, app_id: u32) -> Option<String>;
-    /// Installed games and their folders, to recognise running processes.
-    fn install_dirs(&self) -> Vec<(String, PathBuf)>;
-    /// Games installed here, whether or not they have saves yet.
-    fn installed_games(&self) -> std::collections::BTreeSet<String> {
-        self.install_dirs().into_iter().map(|(g, _)| g).collect()
-    }
-    /// Wine prefixes to look into besides the ones launchers know (Prefixr, game folders), the
-    /// game folders, which anchor portable paths as `<root:games>`, and each game's own prefix
-    /// by normalized title (see `settings::configure`).
-    fn configure(
-        &self,
-        wine_prefixes: Vec<PathBuf>,
-        game_folders: Vec<PathBuf>,
-        own_prefixes: BTreeMap<String, PathBuf>,
-    );
-    /// The prefix `game` is assigned to on this device, if any; for a Switch game, its save
-    /// folder.
-    fn own_prefix(&self, game: &str) -> Option<PathBuf>;
-    /// The name to show for a game whose key is not one (a Switch game's title id).
-    fn title(&self, _game: &str) -> Option<String> {
-        None
-    }
-    /// For a Switch game: where its save is on this device, or why that is unclear.
-    fn emulator_place(
-        &self,
-        _game: &str,
-    ) -> Option<Result<crate::emulators::Place, spielstand_protocol::GameProblem>> {
-        None
-    }
-    /// The Switch games with a save on this device.
-    fn emulator_games(&self) -> Vec<String> {
-        vec![]
-    }
-    /// The manifest's name for a title as another program spells it ("ELDEN RING" → "Elden Ring").
-    fn find_title(&self, name: &str) -> Option<String>;
-    /// The custom games from the settings, added to the manifest.
-    fn set_custom_games(&self, _games: &[CustomGame]) {}
-    /// The manifest itself (without custom games) has a game of this name.
-    fn in_manifest(&self, game: &str) -> bool;
-}
+/// How long a pass's listing of the Wine prefixes is used at most, however long the pass runs.
+const SHARED_FOR: std::time::Duration = std::time::Duration::from_secs(60);
 
-/// Lower-case letters and digits only: how titles from different programs are compared when
-/// the manifest has no better answer.
-pub fn normalize_title(name: &str) -> String {
-    name.chars()
-        .filter(|c| c.is_alphanumeric())
-        .flat_map(char::to_lowercase)
-        .collect()
+/// The passes open now, and the listing of the Wine prefixes they share: when it was made and
+/// for which roots.
+#[derive(Default)]
+struct Passes {
+    open: usize,
+    wine: Option<(Instant, Vec<String>, Arc<Wine>)>,
 }
 
 fn store_key(store: ludusavi::resource::manifest::Store) -> String {
@@ -131,7 +88,13 @@ pub struct Ludusavi {
     known: RwLock<Arc<Known>>,
     app_dir: StrictPath,
     steam_shortcuts: SteamShortcuts,
-    launchers: Mutex<Option<Arc<Launchers>>>,
+    /// The launcher scan, and what it read then (see `installs`).
+    launchers: Mutex<Option<(Fingerprint, Arc<Launchers>)>>,
+    /// Held while the launchers are scanned, so that it happens once at a time; never together
+    /// with `launchers`, which the full scan needs while it runs.
+    launcher_scan: Mutex<()>,
+    /// Counts `refresh`: a scan begun before one is not kept.
+    refreshed: std::sync::atomic::AtomicU64,
     places: Places,
     steam_ids: HashMap<u32, String>,
     wine_prefixes: RwLock<Vec<PathBuf>>,
@@ -140,7 +103,16 @@ pub struct Ludusavi {
     /// Where the whole manifest is looked through for the service (see `in_background`); a
     /// command uses every core.
     pool: Option<rayon::ThreadPool>,
+    /// Where the launchers are scanned for the service: a thread of its own, so the install
+    /// folders never wait for a full scan, which waits while a game runs.
+    launcher_pool: Option<rayon::ThreadPool>,
+    /// A game runs: looking through the whole manifest waits.
+    paused: AtomicBool,
+    passes: Mutex<Passes>,
 }
+
+/// How often a paused scan looks whether it may go on.
+const PAUSED_CHECK: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// How much of one core the service looks through the whole manifest with, whatever else runs.
 const BACKGROUND_PERCENT: u32 = 10;
@@ -205,12 +177,17 @@ impl Ludusavi {
             app_dir,
             steam_shortcuts,
             launchers: Mutex::new(None),
+            launcher_scan: Mutex::new(()),
+            refreshed: Default::default(),
             places: Places::default(),
             steam_ids,
             wine_prefixes: RwLock::default(),
             game_folders: RwLock::default(),
             own_prefixes: RwLock::default(),
             pool: None,
+            launcher_pool: None,
+            paused: AtomicBool::new(false),
+            passes: Mutex::default(),
         }
     }
 
@@ -219,13 +196,15 @@ impl Ludusavi {
     pub fn in_background(mut self) -> anyhow::Result<Self> {
         // Ludusavi spreads what it does over rayon's global pool, which has every core.
         let _ = rayon::ThreadPoolBuilder::new().num_threads(1).build_global();
-        self.pool = Some(
+        let idle = |name: &'static str| {
             rayon::ThreadPoolBuilder::new()
                 .num_threads(1)
-                .thread_name(|i| format!("scan-{i}"))
+                .thread_name(move |i| format!("{name}-{i}"))
                 .start_handler(|_| only_when_idle())
-                .build()?,
-        );
+                .build()
+        };
+        self.pool = Some(idle("scan")?);
+        self.launcher_pool = Some(idle("launchers")?);
         Ok(self)
     }
 
@@ -248,33 +227,97 @@ impl Ludusavi {
         self.known.read().unwrap().clone()
     }
 
+    /// Runs `work` where the service looks through the disk (see `in_background`).
+    fn in_pool<T: Send>(&self, work: impl FnOnce() -> T + Send) -> T {
+        match &self.pool {
+            Some(pool) => pool.install(work),
+            None => work(),
+        }
+    }
+
+    fn cached_launchers(&self) -> Option<Arc<Launchers>> {
+        let cached = self.launchers.lock().unwrap();
+        cached.as_ref().map(|(_, launchers)| launchers.clone())
+    }
+
     fn launchers(&self) -> Arc<Launchers> {
-        let mut cached = self.launchers.lock().unwrap();
-        cached
-            .get_or_insert_with(|| {
-                let known = self.known();
-                let games: Vec<String> = known.manifest.0.keys().cloned().collect();
-                let roots = self.launcher_roots();
-                Arc::new(Launchers::scan(
-                    &roots,
-                    &known.manifest,
-                    &games,
-                    &known.title_finder,
-                    None,
-                ))
-            })
-            .clone()
+        if let Some(launchers) = self.cached_launchers() {
+            return launchers;
+        }
+        let _scanning = self.launcher_scan.lock().unwrap();
+        if let Some(launchers) = self.cached_launchers() {
+            return launchers;
+        }
+        let refreshed = self.refreshed.load(Ordering::SeqCst);
+        let roots = self.launcher_roots();
+        let read = installs::fingerprint(&roots);
+        let known = self.known();
+        let games: Vec<String> = known.manifest.0.keys().cloned().collect();
+        let scan = || Launchers::scan(&roots, &known.manifest, &games, &known.title_finder, None);
+        let launchers = Arc::new(match &self.launcher_pool {
+            Some(pool) => pool.install(scan),
+            None => scan(),
+        });
+        if self.refreshed.load(Ordering::SeqCst) == refreshed {
+            *self.launchers.lock().unwrap() = Some((read, launchers.clone()));
+        }
+        launchers
+    }
+
+    /// Forgets the launcher scan when a launcher installed or removed a game since.
+    fn notice_installs(&self) {
+        let read = installs::fingerprint(&self.launcher_roots());
+        let stale = self
+            .launchers
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|(then, _)| *then != read);
+        if stale {
+            tracing::info!("games were installed or removed, looking at the launchers again");
+            self.refresh();
+        }
     }
 
     /// Forget the launcher scan, e.g. after games were installed, and the places found with it.
     pub fn refresh(&self) {
+        self.refreshed.fetch_add(1, Ordering::SeqCst);
         *self.launchers.lock().unwrap() = None;
         self.places.forget();
     }
 
-    /// Runs `with` on a lookup of the disk as it is now, for `games`.
-    fn look<T>(&self, games: &[&Game], with: impl FnOnce(&Lookup<'_>) -> T) -> T {
+    /// The open passes' listing of the Wine prefixes, if a pass is open.
+    fn shared_wine(&self, roots: &[Root]) -> Option<Arc<Wine>> {
+        let mut passes = self.passes.lock().unwrap();
+        if passes.open == 0 {
+            return None;
+        }
+        let paths: Vec<String> = roots.iter().map(|r| r.path().raw().to_string()).collect();
+        if let Some((at, then, wine)) = &passes.wine
+            && at.elapsed() < SHARED_FOR
+            && *then == paths
+        {
+            return Some(wine.clone());
+        }
+        let wine = Arc::new(Wine::of(roots, self.known().manifest.0.values()));
+        passes.wine = Some((Instant::now(), paths, wine.clone()));
+        Some(wine)
+    }
+
+    /// Runs `with` on a lookup of the disk as it is now, for `games`; `shared` lets it use the
+    /// open passes' listing of the Wine prefixes.
+    fn look<T>(
+        &self,
+        games: &[&Game],
+        listings: Option<&Listings>,
+        shared: bool,
+        with: impl FnOnce(&Lookup<'_>) -> T,
+    ) -> T {
         let roots = self.roots();
+        let wine = shared
+            .then(|| self.shared_wine(&roots))
+            .flatten()
+            .unwrap_or_else(|| Arc::new(Wine::of(&roots, games.iter().copied())));
         with(&Lookup {
             roots: &roots,
             app_dir: &self.app_dir,
@@ -282,8 +325,31 @@ impl Ludusavi {
             filter: &self.config.backup.filter,
             ignored: &self.config.backup.toggled_paths,
             steam_shortcuts: &self.steam_shortcuts,
-            wine: &Wine::of(&roots, games.iter().copied()),
+            wine: &wine,
+            listings,
         })
+    }
+}
+
+impl Ludusavi {
+    /// Waits while a game runs; whether it waited.
+    fn wait_while_paused(&self) -> bool {
+        let mut waited = false;
+        while self.paused.load(Ordering::Relaxed) {
+            std::thread::sleep(PAUSED_CHECK);
+            waited = true;
+        }
+        waited
+    }
+
+    fn files_of(&self, game: &str, shared: bool) -> Vec<PathBuf> {
+        let known = self.known();
+        let Some(entry) = known.manifest.0.get(game) else {
+            return vec![];
+        };
+        let files = self.look(&[entry], None, shared, |lookup| lookup.files(game, entry));
+        self.places.remember(game, &files, Instant::now());
+        files
     }
 }
 
@@ -309,49 +375,69 @@ impl Scanner for Ludusavi {
     }
 
     fn save_files(&self, game: &str) -> Vec<PathBuf> {
-        let known = self.known();
-        let Some(entry) = known.manifest.0.get(game) else {
-            return vec![];
-        };
-        let files = self.look(&[entry], |lookup| lookup.files(game, entry));
-        self.places.remember(game, &files, Instant::now());
-        files
+        self.files_of(game, false)
+    }
+
+    fn save_files_for_deciding(&self, game: &str) -> Vec<PathBuf> {
+        self.files_of(game, true)
     }
 
     fn save_places(&self, game: &str) -> Vec<PathBuf> {
         self.places
             .recall(game, Instant::now())
-            .unwrap_or_else(|| self.save_files(game))
+            .unwrap_or_else(|| self.save_files_for_deciding(game))
+    }
+
+    fn begin_pass(&self) {
+        self.passes.lock().unwrap().open += 1;
+    }
+
+    fn end_pass(&self) {
+        let mut passes = self.passes.lock().unwrap();
+        passes.open = passes.open.saturating_sub(1);
+        if passes.open == 0 {
+            passes.wine = None;
+        }
     }
 
     fn games_with_saves(&self) -> Vec<String> {
+        self.notice_installs();
         let all = || {
             let mut pace = self.pool.as_ref().map(|_| Pace::percent(BACKGROUND_PERCENT));
             let known = self.known();
             let games: Vec<&Game> = known.manifest.0.values().collect();
-            self.look(&games, |lookup| {
-                let mut found: Vec<String> = vec![];
-                for (name, game) in &known.manifest.0 {
-                    let mut any = false;
-                    lookup.visit(name, game, |_| {
-                        any = true;
-                        std::ops::ControlFlow::Break(())
-                    });
-                    if any {
-                        found.push(name.clone());
+            let mut rest = known.manifest.0.iter().peekable();
+            let mut found: Vec<String> = vec![];
+            // After a wait the rest is looked through anew: the game that ran may have made
+            // folders that the listings and the Wine prefixes' index taken before do not show.
+            while rest.peek().is_some() {
+                self.look(&games, Some(&Listings::default()), false, |lookup| {
+                    for (name, game) in rest.by_ref() {
+                        let mut any = false;
+                        lookup.visit(name, game, |_| {
+                            any = true;
+                            std::ops::ControlFlow::Break(())
+                        });
+                        if any {
+                            found.push(name.clone());
+                        }
+                        if let Some(pace) = &mut pace {
+                            pace.breathe();
+                        }
+                        if self.wait_while_paused() {
+                            break;
+                        }
                     }
-                    if let Some(pace) = &mut pace {
-                        pace.breathe();
-                    }
-                }
-                found.sort();
-                found
-            })
+                });
+            }
+            found.sort();
+            found
         };
-        match &self.pool {
-            Some(pool) => pool.install(all),
-            None => all(),
-        }
+        self.in_pool(all)
+    }
+
+    fn pause(&self, paused: bool) {
+        self.paused.store(paused, Ordering::Relaxed);
     }
 
     fn steam_cloud(&self, game: &str) -> bool {
@@ -362,7 +448,10 @@ impl Scanner for Ludusavi {
         self.steam_ids.get(&app_id).cloned()
     }
 
+    /// Asked for now and then by the service (`daemon::watch_processes`): that is when a game
+    /// installed since is noticed.
     fn install_dirs(&self) -> Vec<(String, PathBuf)> {
+        self.notice_installs();
         let launchers = self.launchers();
         let roots = self.launcher_roots();
         let mut out = BTreeMap::new();
@@ -428,140 +517,6 @@ impl Scanner for Ludusavi {
 
     fn in_manifest(&self, game: &str) -> bool {
         self.base.0.contains_key(game)
-    }
-}
-
-/// A disk made of plain folders: `games[name]` lists the folders that hold its saves;
-/// `profile_saves[name]` is a folder inside every Wine profile of every configured prefix
-/// (`AppData/Roaming/Hades` → `<prefix>/drive_c/users/*/AppData/Roaming/Hades`), the way
-/// Ludusavi looks into a Wine root.
-#[derive(Default)]
-pub struct FakeScanner {
-    pub anchors: Anchors,
-    pub games: BTreeMap<String, Vec<PathBuf>>,
-    pub profile_saves: BTreeMap<String, String>,
-    pub steam_cloud: Vec<String>,
-    pub wine_prefixes: RwLock<Vec<PathBuf>>,
-    pub game_folders: RwLock<Vec<PathBuf>>,
-    pub own_prefixes: RwLock<BTreeMap<String, PathBuf>>,
-    /// How long looking through the disk takes (a real one with many games takes minutes).
-    pub scan_time: std::time::Duration,
-    /// How often the disk was looked through as a whole.
-    pub full_scans: Arc<std::sync::atomic::AtomicUsize>,
-    /// How often one game's saves were looked for on the disk, not among the places known.
-    pub looked: Arc<std::sync::atomic::AtomicUsize>,
-}
-
-impl FakeScanner {
-    fn profile_dirs(&self, game: &str) -> Vec<PathBuf> {
-        let Some(rel) = self.profile_saves.get(game) else {
-            return vec![];
-        };
-        let mut out = vec![];
-        for prefix in self.wine_prefixes.read().unwrap().iter() {
-            let Ok(users) = std::fs::read_dir(prefix.join("drive_c/users")) else {
-                continue;
-            };
-            for user in users.flatten() {
-                out.push(user.path().join(rel));
-            }
-        }
-        out
-    }
-}
-
-fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            walk(&path, out);
-        } else {
-            out.push(path);
-        }
-    }
-}
-
-impl Scanner for FakeScanner {
-    fn anchors(&self) -> Anchors {
-        let mut anchors = self.anchors.clone();
-        anchors.roots.extend(
-            self.game_folders
-                .read()
-                .unwrap()
-                .iter()
-                .map(|f| ("games".to_string(), f.clone())),
-        );
-        anchors
-    }
-    fn save_files(&self, game: &str) -> Vec<PathBuf> {
-        self.looked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        self.save_places(game)
-    }
-    fn save_places(&self, game: &str) -> Vec<PathBuf> {
-        let mut out = vec![];
-        for dir in self.games.get(game).into_iter().flatten() {
-            walk(dir, &mut out);
-        }
-        for dir in self.profile_dirs(game) {
-            walk(&dir, &mut out);
-        }
-        out.sort();
-        out
-    }
-    fn games_with_saves(&self) -> Vec<String> {
-        self.full_scans.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        std::thread::sleep(self.scan_time);
-        let names: std::collections::BTreeSet<&String> =
-            self.games.keys().chain(self.profile_saves.keys()).collect();
-        names
-            .into_iter()
-            .filter(|g| !self.save_files(g).is_empty())
-            .cloned()
-            .collect()
-    }
-    fn steam_cloud(&self, game: &str) -> bool {
-        self.steam_cloud.iter().any(|g| g == game)
-    }
-    fn game_for_steam_app(&self, _app_id: u32) -> Option<String> {
-        None
-    }
-    fn install_dirs(&self) -> Vec<(String, PathBuf)> {
-        vec![]
-    }
-    /// A fake disk lists the games installed on it.
-    fn installed_games(&self) -> std::collections::BTreeSet<String> {
-        self.games.keys().cloned().collect()
-    }
-    fn configure(
-        &self,
-        wine_prefixes: Vec<PathBuf>,
-        game_folders: Vec<PathBuf>,
-        own_prefixes: BTreeMap<String, PathBuf>,
-    ) {
-        *self.wine_prefixes.write().unwrap() = wine_prefixes;
-        *self.game_folders.write().unwrap() = game_folders;
-        *self.own_prefixes.write().unwrap() = own_prefixes;
-    }
-    fn own_prefix(&self, game: &str) -> Option<PathBuf> {
-        self.own_prefixes
-            .read()
-            .unwrap()
-            .get(&normalize_title(game))
-            .cloned()
-    }
-    fn in_manifest(&self, game: &str) -> bool {
-        self.games.contains_key(game) || self.profile_saves.contains_key(game)
-    }
-    fn find_title(&self, name: &str) -> Option<String> {
-        let wanted = normalize_title(name);
-        self.games
-            .keys()
-            .chain(self.profile_saves.keys())
-            .find(|g| normalize_title(g) == wanted)
-            .cloned()
     }
 }
 

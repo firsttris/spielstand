@@ -153,7 +153,7 @@ impl Agent {
         self.mode_with(game, &self.scanner.save_places(game))
     }
 
-    fn mode_with(&self, game: &str, files: &[PathBuf]) -> (SaveMode, Option<ForeignSync>) {
+    pub(crate) fn mode_with(&self, game: &str, files: &[PathBuf]) -> (SaveMode, Option<ForeignSync>) {
         let foreign = foreign::check(files, self.sources.stellwerk_installed());
         let proposed = settings::is_proposed(&self.settings.read().unwrap(), game);
         let mode = match (self.configured_mode(game), &foreign) {

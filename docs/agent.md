@@ -10,6 +10,8 @@ versions, loads new ones from the server and asks when two PCs disagree.
   [modes](how-it-works.md#modes-sync-or-back-up-only) and also while the game runs. It watches
   the folder of each save file, not the folders below it, so a game whose saves lie far apart
   does not have it watch the whole disk; a save in a folder that is new is seen within 10 minutes.
+  It looks at every game once when it starts, and after that only at the games whose files
+  changed (or all of them if the system dropped change events).
 - **When a game starts** without the launch option (seen within 5 seconds) nothing can be loaded
   any more; it says so if another PC is playing it, if the server has a newer state that is not
   loaded here, or if a conflict is open. Quitting without saving loses nothing: the newer state
@@ -26,10 +28,14 @@ versions, loads new ones from the server and asks when two PCs disagree.
 
 It stays in the background: the service runs at low CPU and disk priority, and the service file the
 install script writes holds it to one core. An update from the web UI keeps the service file; running
-the install script again writes a new one. The scan for games takes a tenth of a core, however long that takes, and tries a game's
-paths only in the Wine prefixes where the first folder they name exists. It runs at most every 6
-hours, also across restarts and updates, not at the 6 hours while a game it knows runs, and when the
-game folders, custom games or prefix choices change in the web UI. Catching up rests between the
+the install script again writes a new one. The scan for games takes a tenth of a core, however long that takes, and waits while a game
+runs (then it goes on with the disk as it is, saves the game made meanwhile included). It lists every folder at most once and tries a game's paths only where the folders they name
+exist (a Steam game only where its id is in `compatdata` and `userdata`, a Wine game only in the
+prefixes that have its first folder), and never in fewer places than Ludusavi itself would. It runs
+at most every 6 hours, also across restarts and updates, not at the 6 hours while a game it knows
+runs, and when the game folders, custom games or prefix choices change in the web UI. Which games
+the launchers have installed is read again when a launcher installs or removes one (looked at every
+10 minutes), so a newly installed game counts as running the first time it is started. Catching up rests between the
 games and reads only the save files that changed since it last read them (and each once a day).
 Reports and the save watcher go by the places the last look at a game's saves found. The agent
 connects first, so the web UI shows it online with its version right away, also during that scan.

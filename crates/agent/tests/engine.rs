@@ -241,3 +241,150 @@ fn custom_games_add_games_and_places_to_the_manifest() {
     assert!(engine.save_files("Indie").is_empty());
     assert_eq!(engine.save_files("Hades"), vec![known.join("Profile2.sav")]);
 }
+
+/// A game installed while the agent runs is recognised by its install folder without a restart,
+/// so it counts as running (and nothing is loaded into it) the first time it is started.
+#[test]
+fn a_game_installed_later_has_an_install_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let steam = dir.path().join("steam");
+    std::fs::create_dir_all(steam.join("steamapps/common/Old Game")).unwrap();
+    let manifest: Manifest = serde_yaml::from_str(
+        r#"
+Old Game: { files: { <base>/save: {} }, installDir: { Old Game: {} } }
+New Game: { files: { <base>/save: {} }, installDir: { New Game: {} } }
+"#,
+    )
+    .unwrap();
+    let config = Config {
+        roots: vec![Root::new(steam.to_string_lossy().to_string(), Store::Steam)],
+        ..Config::default()
+    };
+    let engine = Ludusavi::with(config, manifest, StrictPath::from(dir.path().join("app")));
+    let games =
+        |engine: &Ludusavi| -> Vec<String> { engine.install_dirs().into_iter().map(|(g, _)| g).collect() };
+    assert_eq!(games(&engine), vec!["Old Game"]);
+    std::fs::create_dir_all(steam.join("steamapps/common/New Game")).unwrap();
+    assert_eq!(games(&engine), vec!["New Game", "Old Game"]);
+}
+
+/// While a game runs, looking through the whole manifest waits, also at the start.
+#[test]
+fn the_full_scan_waits_while_a_game_runs() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(home.join("A")).unwrap();
+    std::fs::write(home.join("A/save"), "1").unwrap();
+    let manifest: Manifest =
+        serde_yaml::from_str("A: { files: { <home>/A: {} } }\nB: { files: { <home>/B: {} } }").unwrap();
+    let config = Config {
+        roots: vec![Root::new(home.to_string_lossy().to_string(), Store::OtherHome)],
+        ..Config::default()
+    };
+    let engine = std::sync::Arc::new(Ludusavi::with(
+        config,
+        manifest,
+        StrictPath::from(dir.path().join("app")),
+    ));
+    engine.pause(true);
+    let scanning = {
+        let engine = engine.clone();
+        std::thread::spawn(move || engine.games_with_saves())
+    };
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    assert!(!scanning.is_finished(), "the scan waits while a game runs");
+    engine.pause(false);
+    assert_eq!(scanning.join().unwrap(), vec!["A"]);
+}
+
+/// The service asks for the install folders (to see running games) while the whole manifest is
+/// looked through, both needing the launcher scan: neither may wait for the other for good.
+#[test]
+fn install_folders_and_the_full_scan_do_not_wait_for_each_other() {
+    let dir = tempfile::tempdir().unwrap();
+    let steam = dir.path().join("steam");
+    std::fs::create_dir_all(steam.join("steamapps/common/Old Game/save")).unwrap();
+    std::fs::write(steam.join("steamapps/common/Old Game/save/1"), "1").unwrap();
+    let manifest: Manifest =
+        serde_yaml::from_str("Old Game: { files: { <base>/save: {} }, installDir: { Old Game: {} } }")
+            .unwrap();
+    let config = Config {
+        roots: vec![Root::new(steam.to_string_lossy().to_string(), Store::Steam)],
+        ..Config::default()
+    };
+    for _ in 0..20 {
+        let engine = std::sync::Arc::new(
+            Ludusavi::with(
+                config.clone(),
+                manifest.clone(),
+                StrictPath::from(dir.path().join("app")),
+            )
+            .in_background()
+            .unwrap(),
+        );
+        let (done, finished) = std::sync::mpsc::channel();
+        for scan in [true, false] {
+            let (engine, done) = (engine.clone(), done.clone());
+            std::thread::spawn(move || {
+                let found = if scan {
+                    engine.games_with_saves().len()
+                } else {
+                    engine.install_dirs().len()
+                };
+                done.send(found).unwrap();
+            });
+        }
+        for _ in 0..2 {
+            let found = finished
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .expect("both finish");
+            assert_eq!(found, 1);
+        }
+    }
+}
+
+/// A game that runs while the whole manifest is looked through makes its save folders then: once
+/// the scan goes on, it looks at the disk as it is, not as it was before it waited, as Ludusavi's
+/// own lookup would.
+#[test]
+fn saves_made_while_the_full_scan_waits_are_found() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let prefix = dir.path().join("Games/wine");
+    let roaming = prefix.join("drive_c/users/steamuser/AppData/Roaming");
+    std::fs::create_dir_all(&roaming).unwrap();
+    let manifest: Manifest = serde_yaml::from_str(
+        r#"
+A: { files: { <home>/Dev/A: {}, <winAppData>/Dev/A: {} } }
+B: { files: { <home>/Dev/B: {} } }
+C: { files: { <winAppData>/Dev/C: {} } }
+"#,
+    )
+    .unwrap();
+    let config = Config {
+        roots: vec![
+            Root::new(home.to_string_lossy().to_string(), Store::OtherHome),
+            Root::new(prefix.to_string_lossy().to_string(), Store::OtherWine),
+        ],
+        ..Config::default()
+    };
+    let engine = std::sync::Arc::new(Ludusavi::with(
+        config,
+        manifest,
+        StrictPath::from(dir.path().join("app")),
+    ));
+    engine.pause(true);
+    let scanning = {
+        let engine = engine.clone();
+        std::thread::spawn(move || engine.games_with_saves())
+    };
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    assert!(!scanning.is_finished(), "the scan waits while a game runs");
+    for save in [home.join("Dev/B"), roaming.join("Dev/C")] {
+        std::fs::create_dir_all(&save).unwrap();
+        std::fs::write(save.join("save"), "1").unwrap();
+    }
+    engine.pause(false);
+    assert_eq!(scanning.join().unwrap(), vec!["B", "C"]);
+}

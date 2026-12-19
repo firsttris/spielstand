@@ -10,7 +10,10 @@ use ludusavi::{
     },
     scan::{Launchers, SteamShortcuts, TitleFinder, scan_game_for_backup},
 };
-use spielstand_agent::lookup::{Lookup, Wine};
+use spielstand_agent::{
+    listings::Listings,
+    lookup::{Lookup, Wine},
+};
 
 const MANIFEST: &str = r#"
 Roaming: { files: { <winAppData>/Maker/Game: {} } }
@@ -122,9 +125,11 @@ fn the_lookup_finds_what_ludusavi_finds() {
         .keys()
         .map(|p| p.as_std_path_buf().unwrap())
         .collect();
-        for wine in [
-            Wine::of(&roots, std::iter::once(game)),
-            Wine::of(&roots, manifest.0.values()),
+        let listings = Listings::default();
+        for (wine, listings) in [
+            (Wine::of(&roots, std::iter::once(game)), None),
+            (Wine::of(&roots, manifest.0.values()), None),
+            (Wine::of(&roots, manifest.0.values()), Some(&listings)),
         ] {
             let lookup = Lookup {
                 roots: &roots,
@@ -134,6 +139,7 @@ fn the_lookup_finds_what_ludusavi_finds() {
                 ignored: &ignored,
                 steam_shortcuts: &shortcuts,
                 wine: &wine,
+                listings,
             };
             let ours: BTreeSet<_> = lookup.files(name, game).into_iter().collect();
             assert_eq!(ours, theirs, "{name}");

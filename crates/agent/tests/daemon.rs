@@ -382,3 +382,77 @@ async fn the_scan_every_6_hours_waits_while_a_game_runs() {
     eventually("the scan after the game", || async { full_scans(&scans) >= 1 }).await;
     daemon.abort();
 }
+
+/// A PC whose game keeps saves in two folders, the second made later; counts how often the
+/// game's saves are looked for on the disk.
+async fn two_folders(s: &common::Server) -> (Pc, Arc<std::sync::atomic::AtomicUsize>) {
+    let looked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counter = looked.clone();
+    let pc = pc_with(s, "desktop", move |home| {
+        let mut games = std::collections::BTreeMap::new();
+        games.insert(
+            GAME.to_string(),
+            vec![
+                home.join(".local/share/EldenRing"),
+                home.join(".local/share/EldenRing Later"),
+            ],
+        );
+        let scanner = spielstand_agent::engine::FakeScanner {
+            anchors: spielstand_core::portable::Anchors {
+                home: home.to_path_buf(),
+                roots: vec![],
+            },
+            games,
+            looked: counter,
+            ..Default::default()
+        };
+        (scanner, Default::default())
+    })
+    .await;
+    (pc, looked)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn rewatching_does_not_look_at_games_that_did_not_change() {
+    let s = server().await;
+    let (desktop, looked) = two_folders(&s).await;
+    desktop.write_save("first");
+    let daemon = start(&desktop);
+    eventually("the first state", || async {
+        server_contents(&s, GAME).await.contains(&"first".into())
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(1000)).await;
+    let before = looked.load(std::sync::atomic::Ordering::SeqCst);
+    // Five rewatches go by.
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    assert_eq!(looked.load(std::sync::atomic::Ordering::SeqCst), before);
+    desktop.write_save("second");
+    eventually("a change is still seen", || async {
+        server_contents(&s, GAME).await.contains(&"second".into())
+    })
+    .await;
+    daemon.abort();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_save_in_a_folder_made_later_is_backed_up() {
+    let s = server().await;
+    let (desktop, _) = two_folders(&s).await;
+    desktop.write_save("first");
+    let daemon = start(&desktop);
+    eventually("the first state", || async {
+        server_contents(&s, GAME).await.contains(&"first".into())
+    })
+    .await;
+    let later = desktop.home.join(".local/share/EldenRing Later");
+    std::fs::create_dir_all(&later).unwrap();
+    std::fs::write(later.join("slot.sav"), "in a new folder").unwrap();
+    eventually("the save in the new folder", || async {
+        server_contents(&s, GAME)
+            .await
+            .contains(&"in a new folder".into())
+    })
+    .await;
+    daemon.abort();
+}
