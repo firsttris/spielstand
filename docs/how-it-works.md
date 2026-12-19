@@ -152,6 +152,12 @@ decision by ancestry follows both, so a PC whose saves are later replaced by the
 
 ![Choosing between two states of a game](screenshots/conflict.png)
 
+Better still is no conflict. Started through the launch option, a game gets the newest state
+before it starts, and a notification warns if another PC is playing it right now. Started any
+other way, the service sees the game start and warns instead: another PC is playing it, the server
+has a newer state that is not loaded here, or a conflict is open. Nothing is loaded into a running
+game; quit without saving, and the newer state is loaded once it is closed.
+
 On the PC itself, the launch option asks too: a desktop notification offers *use the newest* or
 *keep mine*. Without an answer within a minute the PC keeps its own state, which is also safe.
 The question stays open: `spielstand-agent games` and `explain` show it, and
