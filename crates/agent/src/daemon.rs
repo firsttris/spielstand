@@ -393,12 +393,14 @@ pub async fn run(agent: Agent) -> anyhow::Result<()> {
 
 pub async fn run_with(agent: Agent, timings: Timings) -> anyhow::Result<()> {
     let playing: Playing = Arc::default();
+    // The service's tasks end with it: dropped, it leaves no save watcher behind
+    let mut tasks = tokio::task::JoinSet::new();
     agent.refresh_settings().await;
     // Looking through the disk takes minutes with many games; the live connection (and with it
     // "online" and the agent's version in the web UI) does not wait for it. The save watcher
     // follows the games that scan finds, so it starts after it.
     let (a, t) = (agent.clone(), timings.clone());
-    tokio::spawn(async move {
+    tasks.spawn(async move {
         if full_scan_due(&a.dirs, t.full_scan) {
             discover(&a, &BTreeMap::new()).await;
             full_scan_done(&a.dirs);
@@ -408,10 +410,10 @@ pub async fn run_with(agent: Agent, timings: Timings) -> anyhow::Result<()> {
     });
 
     let (a, p, every) = (agent.clone(), playing.clone(), timings.process_poll);
-    tokio::spawn(async move { watch_processes(&a, &p, every).await });
+    tasks.spawn(async move { watch_processes(&a, &p, every).await });
 
     let (a, p, t) = (agent.clone(), playing.clone(), timings.clone());
-    tokio::spawn(async move {
+    tasks.spawn(async move {
         loop {
             tokio::time::sleep(t.catch_up).await;
             let _ = a.flush().await;
@@ -430,7 +432,7 @@ pub async fn run_with(agent: Agent, timings: Timings) -> anyhow::Result<()> {
     // The tray's "sync now": the catch-up, which leaves running games alone
     let sync_now = tray::spawn(&agent);
     let (a, p) = (agent.clone(), playing.clone());
-    tokio::spawn(async move {
+    tasks.spawn(async move {
         loop {
             sync_now.notified().await;
             let _ = a.flush().await;
