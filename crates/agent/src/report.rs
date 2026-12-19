@@ -112,6 +112,13 @@ impl Agent {
             games: games.iter().map(|g| agent.game_report(g)).collect(),
         })
         .await?;
+        let problems = report
+            .games
+            .iter()
+            .filter_map(|g| Some((g.game.clone(), g.problem.clone()?)))
+            .collect();
+        self.status.update(|s| s.problems = problems);
+        self.refresh_status().await;
         self.update_stellwerk(&report.games.iter().map(|g| g.game.clone()).collect::<Vec<_>>());
         self.client.report(&report).await?;
         Ok(report)
