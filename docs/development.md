@@ -22,6 +22,9 @@ install/      install.sh, served by the server with its own address filled in
 docker/       the image: server, agent binaries, rclone
 ```
 
+- **Conflicts** (`core/src/ancestry.rs`, `core/src/compare.rs`, `server/src/conflicts.rs`): the
+  chooser's view, every side measured from the common ancestor (`parent`, never time) and compared
+  file by file by SHA-256; versions in the trash still count, ones removed for good end the walk.
 - **The decision** (`core/src/decide.rs`) is a pure function of the PC's base, the disk and the
   server's current state; everything around it only collects these and carries out the result.
 - **The plan** (`core/src/plan.rs`) turns the decision and the game's mode into what to do: adopt a

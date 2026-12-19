@@ -20,8 +20,10 @@ macro_rules! shared {
     };
 }
 
+mod conflict;
 mod settings;
 mod ui;
+pub use conflict::*;
 pub use settings::*;
 pub use ui::*;
 

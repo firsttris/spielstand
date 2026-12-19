@@ -30,10 +30,12 @@ export function VersionPanel({
   game,
   row,
   onRestore,
+  onStateChanged,
 }: {
   game: GameDetail;
   row: VersionRow;
   onRestore: () => void;
+  onStateChanged: () => void;
 }) {
   const client = useQueryClient();
   const devices = useQuery({ queryKey: ["devices"], queryFn: api.devices, refetchInterval: 5_000 });
@@ -49,6 +51,7 @@ export function VersionPanel({
   const restore = useMutation({
     mutationFn: () => api.restore(game.id, device?.id ?? "", row.meta.id, seenOf(game)),
     onMutate: onRestore,
+    onError: (e) => stateChanged(e) && onStateChanged(),
     onSettled: refresh,
   });
   const pin = useMutation({
@@ -61,6 +64,7 @@ export function VersionPanel({
   });
   const resolve = useMutation({
     mutationFn: () => api.resolve(game.id, row.meta.id, seenOf(game)),
+    onError: (e) => stateChanged(e) && onStateChanged(),
     onSettled: refresh,
   });
 
@@ -132,9 +136,9 @@ export function VersionPanel({
       {restore.isSuccess && (
         <p className="text-sm text-success">{m.restore_sent({ device: device?.name ?? "" })}</p>
       )}
-      {restore.error && (
+      {restore.error && !stateChanged(restore.error) && (
         <p role="alert" className="text-sm text-destructive">
-          {stateChanged(restore.error) ? m.state_changed() : restore.error.message}
+          {restore.error.message}
         </p>
       )}
 
@@ -143,9 +147,9 @@ export function VersionPanel({
           {m.resolve_this()}
         </Button>
       )}
-      {resolve.error && (
+      {resolve.error && !stateChanged(resolve.error) && (
         <p role="alert" className="text-sm text-destructive">
-          {stateChanged(resolve.error) ? m.state_changed() : resolve.error.message}
+          {resolve.error.message}
         </p>
       )}
 

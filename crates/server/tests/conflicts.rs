@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{TestAgent, TestServer, start, version};
+use common::{TestAgent, TestServer, start, version, version_files};
 use reqwest::Method;
 use serde_json::{Value, json};
 use spielstand_protocol::{PromoteOutcome, UploadStatus, paths};
@@ -137,4 +137,125 @@ async fn keep_mine_on_a_pc_leaves_the_other_pcs_conflicts_open() {
     assert!(promoted.promoted);
     // The deck chose for itself; the laptop's state was not part of that question.
     assert_eq!(detail(&s).await["openBranches"], json!([c2.id]));
+}
+
+#[tokio::test]
+async fn the_chooser_compares_both_sides_from_their_common_ancestor() {
+    let s = start().await;
+    let desktop = s.pair("desktop").await;
+    let deck = s.pair("deck").await;
+    let work = s.dir.path();
+    let base = [("slot1.sav", "one"), ("slot2.sav", "two"), ("index.dat", "i")];
+    let (v1, blob1) = version_files(work, GAME, &base, None, Some(600));
+    s.upload_ok(&desktop, &v1, &blob1).await;
+    // The desktop plays slot 1 twice (30 and 45 minutes), the deck offline slot 2 once (20).
+    let (v2, blob2) = version_files(
+        work,
+        GAME,
+        &[
+            ("slot1.sav", "one more"),
+            ("slot2.sav", "two"),
+            ("index.dat", "i"),
+        ],
+        Some(&v1.id),
+        Some(1800),
+    );
+    s.upload_ok(&desktop, &v2, &blob2).await;
+    let (v3, blob3) = version_files(
+        work,
+        GAME,
+        &[
+            ("slot1.sav", "one more again"),
+            ("slot2.sav", "two"),
+            ("index.dat", "i"),
+        ],
+        Some(&v2.id),
+        Some(2700),
+    );
+    s.upload_ok(&desktop, &v3, &blob3).await;
+    let (b1, blob_b1) = version_files(
+        work,
+        GAME,
+        &[
+            ("slot1.sav", "one"),
+            ("slot2.sav", "two on the deck"),
+            ("index.dat", "i"),
+        ],
+        Some(&v1.id),
+        Some(1200),
+    );
+    assert_eq!(
+        s.upload_ok(&deck, &b1, &blob_b1).await.status,
+        UploadStatus::Branch
+    );
+
+    let view = &detail(&s).await["conflictView"];
+    assert_eq!(view["ancestor"]["id"], v1.id.as_str());
+    assert_eq!(view["ancestor"]["deviceName"], "desktop");
+    assert_eq!(view["sides"][0]["version"], v3.id.as_str(), "the head first");
+    assert_eq!(view["sides"][0]["playedSeconds"], 4500);
+    assert_eq!(view["sides"][0]["versionsSince"], 2);
+    assert_eq!(view["sides"][1]["version"], b1.id.as_str());
+    assert_eq!(view["sides"][1]["playedSeconds"], 1200);
+    let files = view["files"].as_array().unwrap();
+    assert_eq!(files.len(), 2, "the index is the same on every side: {files:?}");
+    assert_eq!(files[0]["path"], "<home>/.local/share/G/slot1.sav");
+    assert_eq!(files[0]["sides"][0]["change"], "changed");
+    assert_eq!(files[0]["sides"][0]["size"], 14);
+    assert_eq!(files[0]["sides"][1]["change"], "unchanged");
+    assert_eq!(files[0]["ancestorSize"], 3);
+    assert_eq!(files[1]["sides"][1]["change"], "changed");
+    assert!(files.iter().all(|f| f["clash"] == false));
+}
+
+#[tokio::test]
+async fn without_a_common_ancestor_the_sides_are_only_compared_with_each_other() {
+    let s = start().await;
+    let desktop = s.pair("desktop").await;
+    let deck = s.pair("deck").await;
+    let (v1, blob1) = version(s.dir.path(), GAME, "desktop", None);
+    s.upload_ok(&desktop, &v1, &blob1).await;
+    // The deck's first state: saves were there before it was paired.
+    let (n1, blob_n1) = version(s.dir.path(), GAME, "deck", None);
+    assert_eq!(
+        s.upload_ok(&deck, &n1, &blob_n1).await.status,
+        UploadStatus::Branch
+    );
+
+    let view = &detail(&s).await["conflictView"];
+    assert!(view["ancestor"].is_null());
+    assert!(view["sides"][0]["playedSeconds"].is_null());
+    assert_eq!(view["files"][0]["sides"][0]["change"], Value::Null);
+    assert_eq!(view["files"][0]["sidesAgree"], false);
+    assert!(detail(&s).await["openBranches"].as_array().unwrap().len() == 1);
+}
+
+#[tokio::test]
+async fn an_ancestor_in_the_trash_still_serves_as_the_reference() {
+    let s = start().await;
+    let a = s.pair("desktop").await;
+    let b = s.pair("deck").await;
+    let (_, b1) = conflict(&s, &a, &b).await;
+    let ancestor = detail(&s).await["conflictView"]["ancestor"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    sqlx::query("UPDATE versions SET deleted_at = '2026-01-01T00:00:00Z' WHERE id = ?")
+        .bind(&ancestor)
+        .execute(&s.state.db)
+        .await
+        .unwrap();
+    let view = &detail(&s).await["conflictView"];
+    assert_eq!(view["ancestor"]["id"], ancestor.as_str());
+
+    // Removed for good: no reference any more, the sides are still compared.
+    sqlx::query("DELETE FROM versions WHERE id = ?")
+        .bind(&ancestor)
+        .execute(&s.state.db)
+        .await
+        .unwrap();
+    let view = &detail(&s).await["conflictView"];
+    assert!(view["ancestor"].is_null());
+    assert_eq!(view["sides"][1]["version"], b1.as_str());
+    assert_eq!(view["files"].as_array().unwrap().len(), 1);
 }

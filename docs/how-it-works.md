@@ -122,9 +122,19 @@ folder:
 ## Conflicts
 
 A conflict happens when a game was played on two PCs without a sync in between, for example on the
-Steam Deck in the garden without Wi-Fi. Both states are stored. The web UI shows them side by side
-with time, PC and play time; choosing one makes it the current state. The other one stays a version
-you can load any time.
+Steam Deck in the garden without Wi-Fi. Both states are stored. The web UI shows them side by side,
+measured from the state both grew from (their *common ancestor*, found by following each version's
+parent):
+
+- when and why each was saved, and on which PC,
+- how long was played on each side since the common ancestor, in how many versions,
+- which files each side changed, added or removed since then, with their sizes, and which file
+  both sides changed differently (only one of those changes can be kept).
+
+If no common ancestor is known (it was removed by [retention](#retention), the history was
+imported, or one side is a PC's first state), the states are only compared with each other.
+
+Choosing one makes it the current state. The other one stays a version you can load any time.
 
 ![Choosing between two states of a game](screenshots/conflict.png)
 

@@ -3,7 +3,7 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::{Alert, GameLocation, HeadSummary, SaveMode, VersionMeta};
+use crate::{Alert, ConflictView, GameLocation, HeadSummary, SaveMode, VersionMeta};
 
 shared! {
 
@@ -91,6 +91,8 @@ shared! {
         pub alerts: Vec<Alert>,
         /// Branches whose conflict is open: with the head, the states to choose from.
         pub open_branches: Vec<String>,
+        /// The open conflict compared from the common ancestor, for the chooser.
+        pub conflict_view: Option<ConflictView>,
     }
 
     #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

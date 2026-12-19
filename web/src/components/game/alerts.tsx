@@ -9,11 +9,14 @@ import { stateChanged } from "@/lib/seen";
 import { m } from "@/paraglide/messages";
 
 /** A newer save another program replaced with an older one, and the way back. */
-function AlertRow({ alert, seen }: { alert: Alert; seen: SeenState }) {
+type Props = { seen: SeenState; onStateChanged: () => void };
+
+function AlertRow({ alert, seen, onStateChanged }: Props & { alert: Alert }) {
   const client = useQueryClient();
   const refresh = () => client.invalidateQueries({ queryKey: ["game", alert.game] });
   const restore = useMutation({
     mutationFn: () => api.restore(alert.game, alert.deviceId, alert.lostVersion, seen),
+    onError: (e) => stateChanged(e) && onStateChanged(),
     onSettled: refresh,
   });
   const dismiss = useMutation({ mutationFn: () => api.dismissAlert(alert.id), onSuccess: refresh });
@@ -45,10 +48,8 @@ function AlertRow({ alert, seen }: { alert: Alert; seen: SeenState }) {
         {restore.isSuccess && (
           <span className="text-[13px] text-success">{m.alert_sent({ device: alert.deviceName })}</span>
         )}
-        {restore.error && (
-          <span className="text-[13px] text-destructive">
-            {stateChanged(restore.error) ? m.state_changed() : restore.error.message}
-          </span>
+        {restore.error && !stateChanged(restore.error) && (
+          <span className="text-[13px] text-destructive">{restore.error.message}</span>
         )}
       </div>
     </section>
@@ -56,11 +57,11 @@ function AlertRow({ alert, seen }: { alert: Alert; seen: SeenState }) {
 }
 
 /** `seen`: the game's state the page shows, which loading the lost state starts from. */
-export function OverwriteAlerts({ alerts, seen }: { alerts: Alert[]; seen: SeenState }) {
+export function OverwriteAlerts({ alerts, ...props }: Props & { alerts: Alert[] }) {
   return (
     <>
       {alerts.map((a) => (
-        <AlertRow key={a.id} alert={a} seen={seen} />
+        <AlertRow key={a.id} alert={a} {...props} />
       ))}
     </>
   );

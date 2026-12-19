@@ -8,7 +8,7 @@ use spielstand_protocol::{
 };
 use sqlx::Row;
 
-use crate::{alerts, app::AppState, db, modes, presence, reports, switch_titles, versions};
+use crate::{alerts, app::AppState, conflicts, db, modes, presence, reports, switch_titles, versions};
 
 async fn device_names(state: &AppState) -> anyhow::Result<BTreeMap<String, String>> {
     let rows: Vec<(String, String)> = sqlx::query_as("SELECT id, name FROM devices")
@@ -208,6 +208,8 @@ pub async fn game(state: &AppState, game: &str) -> anyhow::Result<Option<GameDet
         .collect::<anyhow::Result<Vec<_>>>()?;
     let playing = playing_by_game(state).await?;
     let (mode, mode_is_default) = modes::mode_of(state, game).await?;
+    let open: Vec<String> = open.into_iter().collect();
+    let conflict_view = conflicts::view(state, game, head.as_deref(), &open, &names).await?;
     Ok(Some(GameDetail {
         id: game.to_string(),
         title: versions
@@ -215,7 +217,8 @@ pub async fn game(state: &AppState, game: &str) -> anyhow::Result<Option<GameDet
             .find_map(|v| v.meta.title.clone())
             .or_else(|| switch_titles::name_of(&state.switch_titles, game)),
         conflict: !open.is_empty(),
-        open_branches: open.into_iter().collect(),
+        open_branches: open,
+        conflict_view,
         locations: reports::locations(state, game, head.as_deref()).await?,
         alerts: alerts::open(state, Some(game)).await?,
         head,
