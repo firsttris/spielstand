@@ -131,3 +131,73 @@ async fn covers_are_fetched_once_kept_on_disk_and_served_by_the_server() {
     let reloaded = covers::store::load(&s.state.settings.data_dir).await;
     assert_eq!(reloaded, *s.state.covers.read().unwrap());
 }
+
+/// A cover Steam serves but that can never be stored (too large) must not stop every cover
+/// after it: the app is a miss like one without art, and the next app still arrives.
+#[tokio::test]
+async fn a_cover_that_can_never_be_stored_does_not_block_the_others() {
+    let app = Router::new()
+        .route(
+            "/IStoreBrowseService/GetItems/v1/",
+            get(|Query(q): Query<std::collections::HashMap<String, String>>| async move {
+                let input: serde_json::Value = serde_json::from_str(&q["input_json"]).unwrap();
+                let items: Vec<_> = input["ids"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|id| {
+                        let app = id["appid"].as_u64().unwrap();
+                        serde_json::json!({ "appid": app, "assets": {
+                            "asset_url_format": format!("steam/apps/{app}/${{FILENAME}}"),
+                            "library_capsule_2x": "cover.jpg",
+                        }})
+                    })
+                    .collect();
+                axum::Json(serde_json::json!({ "response": { "store_items": items } }))
+            }),
+        )
+        .route(
+            "/store_item_assets/steam/apps/100/cover.jpg",
+            get(|| async {
+                let mut huge = JPEG.to_vec();
+                huge.resize(covers::store::MAX_COVER + 1, 0);
+                huge
+            }),
+        )
+        .route(
+            "/store_item_assets/steam/apps/200/cover.jpg",
+            get(|| async { JPEG }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(axum::serve(listener, app).into_future());
+
+    let manifest = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(
+        manifest.path(),
+        "Huge:\n  steam:\n    id: 100\nSmall:\n  steam:\n    id: 200\n",
+    )
+    .unwrap();
+    let source = manifest.path().to_str().unwrap().to_string();
+    let s = start_with(|settings| {
+        settings.steam_ids = source;
+        settings.steam = Source {
+            api: url.clone(),
+            cdn: url,
+        };
+    })
+    .await;
+    let a = s.pair("zentrale").await;
+    for game in ["Huge", "Small"] {
+        let (v, blob) = version(s.dir.path(), game, "one", None);
+        s.upload_ok(&a, &v, &blob).await;
+    }
+    covers::refresh_ids(&s.state).await.unwrap();
+    let http = covers::fetch::client();
+    for _ in 0..2 {
+        let _ = covers::fetch_due(&s.state, &http).await;
+    }
+    let catalog = s.state.covers.read().unwrap().clone();
+    assert_eq!(catalog.file_of("Small"), Some("200.jpg"));
+    assert!(catalog.misses.contains_key(&100));
+}

@@ -177,6 +177,22 @@ mod tests {
         );
     }
 
+    /// Encoded dots are dots to a URL parser: they must not lead out of the app's folder.
+    #[test]
+    fn encoded_dots_do_not_lead_out_of_the_apps_folder() {
+        let answer = r#"{"response":{"store_items":[{"appid":42,"assets":{
+            "asset_url_format":"steam/apps/42/${FILENAME}",
+            "library_capsule":"%2e%2e/%2E%2E/%2e%2e/%2e%2e/evil.jpg"}}]}}"#;
+        let urls = cover_urls(&Source::default(), answer.as_bytes()).unwrap();
+        for url in urls.values() {
+            let path = reqwest::Url::parse(url).unwrap().path().to_string();
+            assert!(
+                path.starts_with("/store_item_assets/steam/apps/42/"),
+                "{url} resolves to {path}"
+            );
+        }
+    }
+
     #[test]
     fn the_request_names_every_app_and_asks_for_assets() {
         let url = items_url(&Source::default(), &[1, 2]);
