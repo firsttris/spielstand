@@ -295,3 +295,49 @@ fn the_full_scan_waits_while_a_game_runs() {
     engine.pause(false);
     assert_eq!(scanning.join().unwrap(), vec!["A"]);
 }
+
+/// The service asks for the install folders (to see running games) while the whole manifest is
+/// looked through, both needing the launcher scan: neither may wait for the other for good.
+#[test]
+fn install_folders_and_the_full_scan_do_not_wait_for_each_other() {
+    let dir = tempfile::tempdir().unwrap();
+    let steam = dir.path().join("steam");
+    std::fs::create_dir_all(steam.join("steamapps/common/Old Game/save")).unwrap();
+    std::fs::write(steam.join("steamapps/common/Old Game/save/1"), "1").unwrap();
+    let manifest: Manifest =
+        serde_yaml::from_str("Old Game: { files: { <base>/save: {} }, installDir: { Old Game: {} } }")
+            .unwrap();
+    let config = Config {
+        roots: vec![Root::new(steam.to_string_lossy().to_string(), Store::Steam)],
+        ..Config::default()
+    };
+    for _ in 0..20 {
+        let engine = std::sync::Arc::new(
+            Ludusavi::with(
+                config.clone(),
+                manifest.clone(),
+                StrictPath::from(dir.path().join("app")),
+            )
+            .in_background()
+            .unwrap(),
+        );
+        let (done, finished) = std::sync::mpsc::channel();
+        for scan in [true, false] {
+            let (engine, done) = (engine.clone(), done.clone());
+            std::thread::spawn(move || {
+                let found = if scan {
+                    engine.games_with_saves().len()
+                } else {
+                    engine.install_dirs().len()
+                };
+                done.send(found).unwrap();
+            });
+        }
+        for _ in 0..2 {
+            let found = finished
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .expect("both finish");
+            assert_eq!(found, 1);
+        }
+    }
+}

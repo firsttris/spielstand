@@ -90,6 +90,11 @@ pub struct Ludusavi {
     steam_shortcuts: SteamShortcuts,
     /// The launcher scan, and what it read then (see `installs`).
     launchers: Mutex<Option<(Fingerprint, Arc<Launchers>)>>,
+    /// Held while the launchers are scanned, so that it happens once at a time; never together
+    /// with `launchers`, which the full scan needs while it runs.
+    launcher_scan: Mutex<()>,
+    /// Counts `refresh`: a scan begun before one is not kept.
+    refreshed: std::sync::atomic::AtomicU64,
     places: Places,
     steam_ids: HashMap<u32, String>,
     wine_prefixes: RwLock<Vec<PathBuf>>,
@@ -98,6 +103,9 @@ pub struct Ludusavi {
     /// Where the whole manifest is looked through for the service (see `in_background`); a
     /// command uses every core.
     pool: Option<rayon::ThreadPool>,
+    /// Where the launchers are scanned for the service: a thread of its own, so the install
+    /// folders never wait for a full scan, which waits while a game runs.
+    launcher_pool: Option<rayon::ThreadPool>,
     /// A game runs: looking through the whole manifest waits.
     paused: AtomicBool,
     passes: Mutex<Passes>,
@@ -169,12 +177,15 @@ impl Ludusavi {
             app_dir,
             steam_shortcuts,
             launchers: Mutex::new(None),
+            launcher_scan: Mutex::new(()),
+            refreshed: Default::default(),
             places: Places::default(),
             steam_ids,
             wine_prefixes: RwLock::default(),
             game_folders: RwLock::default(),
             own_prefixes: RwLock::default(),
             pool: None,
+            launcher_pool: None,
             paused: AtomicBool::new(false),
             passes: Mutex::default(),
         }
@@ -185,13 +196,15 @@ impl Ludusavi {
     pub fn in_background(mut self) -> anyhow::Result<Self> {
         // Ludusavi spreads what it does over rayon's global pool, which has every core.
         let _ = rayon::ThreadPoolBuilder::new().num_threads(1).build_global();
-        self.pool = Some(
+        let idle = |name: &'static str| {
             rayon::ThreadPoolBuilder::new()
                 .num_threads(1)
-                .thread_name(|i| format!("scan-{i}"))
+                .thread_name(move |i| format!("{name}-{i}"))
                 .start_handler(|_| only_when_idle())
-                .build()?,
-        );
+                .build()
+        };
+        self.pool = Some(idle("scan")?);
+        self.launcher_pool = Some(idle("launchers")?);
         Ok(self)
     }
 
@@ -222,19 +235,32 @@ impl Ludusavi {
         }
     }
 
+    fn cached_launchers(&self) -> Option<Arc<Launchers>> {
+        let cached = self.launchers.lock().unwrap();
+        cached.as_ref().map(|(_, launchers)| launchers.clone())
+    }
+
     fn launchers(&self) -> Arc<Launchers> {
-        let mut cached = self.launchers.lock().unwrap();
-        if let Some((_, launchers)) = cached.as_ref() {
-            return launchers.clone();
+        if let Some(launchers) = self.cached_launchers() {
+            return launchers;
         }
+        let _scanning = self.launcher_scan.lock().unwrap();
+        if let Some(launchers) = self.cached_launchers() {
+            return launchers;
+        }
+        let refreshed = self.refreshed.load(Ordering::SeqCst);
         let roots = self.launcher_roots();
         let read = installs::fingerprint(&roots);
         let known = self.known();
         let games: Vec<String> = known.manifest.0.keys().cloned().collect();
-        let launchers = Arc::new(
-            self.in_pool(|| Launchers::scan(&roots, &known.manifest, &games, &known.title_finder, None)),
-        );
-        *cached = Some((read, launchers.clone()));
+        let scan = || Launchers::scan(&roots, &known.manifest, &games, &known.title_finder, None);
+        let launchers = Arc::new(match &self.launcher_pool {
+            Some(pool) => pool.install(scan),
+            None => scan(),
+        });
+        if self.refreshed.load(Ordering::SeqCst) == refreshed {
+            *self.launchers.lock().unwrap() = Some((read, launchers.clone()));
+        }
         launchers
     }
 
@@ -255,6 +281,7 @@ impl Ludusavi {
 
     /// Forget the launcher scan, e.g. after games were installed, and the places found with it.
     pub fn refresh(&self) {
+        self.refreshed.fetch_add(1, Ordering::SeqCst);
         *self.launchers.lock().unwrap() = None;
         self.places.forget();
     }
