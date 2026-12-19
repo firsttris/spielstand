@@ -25,6 +25,7 @@ use spielstand_core::portable::Anchors;
 use spielstand_protocol::CustomGame;
 
 use crate::{
+    installs::{self, Fingerprint},
     listings::Listings,
     lookup::{Lookup, Wine, is_bare_prefix},
     pace::Pace,
@@ -137,7 +138,8 @@ pub struct Ludusavi {
     known: RwLock<Arc<Known>>,
     app_dir: StrictPath,
     steam_shortcuts: SteamShortcuts,
-    launchers: Mutex<Option<Arc<Launchers>>>,
+    /// The launcher scan, and what it read then (see `installs`).
+    launchers: Mutex<Option<(Fingerprint, Arc<Launchers>)>>,
     places: Places,
     steam_ids: HashMap<u32, String>,
     wine_prefixes: RwLock<Vec<PathBuf>>,
@@ -270,17 +272,33 @@ impl Ludusavi {
 
     fn launchers(&self) -> Arc<Launchers> {
         let mut cached = self.launchers.lock().unwrap();
-        if let Some(launchers) = cached.as_ref() {
+        if let Some((_, launchers)) = cached.as_ref() {
             return launchers.clone();
         }
         let roots = self.launcher_roots();
+        let read = installs::fingerprint(&roots);
         let known = self.known();
         let games: Vec<String> = known.manifest.0.keys().cloned().collect();
         let launchers = Arc::new(
             self.in_pool(|| Launchers::scan(&roots, &known.manifest, &games, &known.title_finder, None)),
         );
-        *cached = Some(launchers.clone());
+        *cached = Some((read, launchers.clone()));
         launchers
+    }
+
+    /// Forgets the launcher scan when a launcher installed or removed a game since.
+    fn notice_installs(&self) {
+        let read = installs::fingerprint(&self.launcher_roots());
+        let stale = self
+            .launchers
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|(then, _)| *then != read);
+        if stale {
+            tracing::info!("games were installed or removed, looking at the launchers again");
+            self.refresh();
+        }
     }
 
     /// Forget the launcher scan, e.g. after games were installed, and the places found with it.
@@ -348,6 +366,7 @@ impl Scanner for Ludusavi {
     }
 
     fn games_with_saves(&self) -> Vec<String> {
+        self.notice_installs();
         let all = || {
             let mut pace = self.pool.as_ref().map(|_| Pace::percent(BACKGROUND_PERCENT));
             let known = self.known();
@@ -389,7 +408,10 @@ impl Scanner for Ludusavi {
         self.steam_ids.get(&app_id).cloned()
     }
 
+    /// Asked for now and then by the service (`daemon::watch_processes`): that is when a game
+    /// installed since is noticed.
     fn install_dirs(&self) -> Vec<(String, PathBuf)> {
+        self.notice_installs();
         let launchers = self.launchers();
         let roots = self.launcher_roots();
         let mut out = BTreeMap::new();

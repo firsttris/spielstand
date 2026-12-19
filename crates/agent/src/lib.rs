@@ -14,6 +14,7 @@ pub mod engine;
 pub mod foreign;
 pub mod hashes;
 pub mod inspect;
+pub mod installs;
 pub mod listings;
 pub mod lookup;
 pub mod pace;

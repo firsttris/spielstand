@@ -241,6 +241,32 @@ fn custom_games_add_games_and_places_to_the_manifest() {
     assert_eq!(engine.save_files("Hades"), vec![known.join("Profile2.sav")]);
 }
 
+/// A game installed while the agent runs is recognised by its install folder without a restart,
+/// so it counts as running (and nothing is loaded into it) the first time it is started.
+#[test]
+fn a_game_installed_later_has_an_install_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let steam = dir.path().join("steam");
+    std::fs::create_dir_all(steam.join("steamapps/common/Old Game")).unwrap();
+    let manifest: Manifest = serde_yaml::from_str(
+        r#"
+Old Game: { files: { <base>/save: {} }, installDir: { Old Game: {} } }
+New Game: { files: { <base>/save: {} }, installDir: { New Game: {} } }
+"#,
+    )
+    .unwrap();
+    let config = Config {
+        roots: vec![Root::new(steam.to_string_lossy().to_string(), Store::Steam)],
+        ..Config::default()
+    };
+    let engine = Ludusavi::with(config, manifest, StrictPath::from(dir.path().join("app")));
+    let games =
+        |engine: &Ludusavi| -> Vec<String> { engine.install_dirs().into_iter().map(|(g, _)| g).collect() };
+    assert_eq!(games(&engine), vec!["Old Game"]);
+    std::fs::create_dir_all(steam.join("steamapps/common/New Game")).unwrap();
+    assert_eq!(games(&engine), vec!["New Game", "Old Game"]);
+}
+
 /// While a game runs, looking through the whole manifest waits, also at the start.
 #[test]
 fn the_full_scan_waits_while_a_game_runs() {
