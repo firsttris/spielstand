@@ -1,5 +1,7 @@
 //! The rules Spielstand never breaks, as pure functions shared by server and agent.
 
+pub mod ancestry;
+pub mod compare;
 pub mod custom;
 pub mod decide;
 pub mod pack;

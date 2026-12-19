@@ -132,6 +132,7 @@ async fn stale_package_of(pc: &common::Pc, game: &str) -> spielstand_protocol::V
         files,
         prefix: None,
         title: None,
+        merged_from: None,
     };
     pc.agent.store.enqueue(&meta, &blob).await.unwrap();
     meta

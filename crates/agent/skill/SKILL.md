@@ -33,6 +33,8 @@ In `games --json` each game has:
 - `problem`: what is unclear (`noPrefix`, `severalPrefixes` with `candidates`,
   `severalEmulators` with `candidates`, `startInEmulator`, `failed` with `message`).
 - `tracked` (this PC keeps it in step) and `onServer` (the server has a state of it).
+- `conflict`: the game was played here and on another PC without a sync in between; `mine` is
+  this PC's state, `theirs` the current one (`deviceName`, `createdAt`). Both are kept.
 
 `online: false` means the server did not answer; then `onServer` is unknown.
 
@@ -95,4 +97,8 @@ spielstand-agent sync "<game>"     # sync one game now (loads only what is safe 
 spielstand-agent custom remove "<game>"   # withdraw a custom game this PC proposed
 ```
 
-Versions, conflicts and loading an older state are in the web UI; send the user there.
+Versions, conflicts and loading an older state are in the web UI; send the user there. The web
+UI compares both states of a conflict file by file and can keep both. Only if the user has
+decided which state to continue with, answer it here:
+`spielstand-agent conflict "<game>" mine` (this PC's state wins) or `theirs` (load the other PC's;
+refused while the game runs). Never choose for them.

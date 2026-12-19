@@ -10,6 +10,10 @@ versions, loads new ones from the server and asks when two PCs disagree.
   [modes](how-it-works.md#modes-sync-or-back-up-only) and also while the game runs. It watches
   the folder of each save file, not the folders below it, so a game whose saves lie far apart
   does not have it watch the whole disk; a save in a folder that is new is seen within 10 minutes.
+- **When a game starts** without the launch option (seen within 5 seconds) nothing can be loaded
+  any more; it says so if another PC is playing it, if the server has a newer state that is not
+  loaded here, or if a conflict is open. Quitting without saving loses nothing: the newer state
+  is loaded once the game is closed. The game itself is never touched.
 - **After a game ends** (seen within 5 seconds, native and Proton) it syncs the game.
 - **When another PC uploads**, the server tells it over a live connection; if the game is not
   running and the saves on this PC are unchanged since the last sync, it loads the new state.
@@ -38,6 +42,32 @@ required safety backup fails. The launch command lets the game start with local 
 synchronization fails.
 
 Backing up a running game cannot guarantee consistency across its save files.
+
+## The tray icon
+
+While the service runs, the agent shows an icon in the panel's tray (system tray, notification
+area), a shield in the colour of its state:
+
+| Icon | |
+|---|---|
+| green with a check | connected to the server, nothing to do |
+| grey with a dash | offline: the server is not reachable, new versions wait in the outbox |
+| blue with an arrow | uploading or loading a game's saves |
+| orange with `!` | a conflict: this PC's state of a game is a branch the web UI asks about |
+| red with `!` | a problem: a game cannot be loaded here (no or several Wine prefixes, a failed load, …) |
+
+A conflict or a problem stays at the icon until it is resolved, and the panel is asked to draw
+attention to it; the tooltip says which game and why. The menu opens the web UI, starts a sync of
+every game now (the same as the catch-up: games that are running are left alone, games that are
+only backed up are not written to), lists the games synced lately and what waits for upload, and
+shows the agent's version.
+
+The icon uses the StatusNotifierItem protocol over D-Bus and is part of the program. KDE Plasma
+shows it; GNOME needs the AppIndicator extension (Ubuntu has it switched on; elsewhere it is one
+extension to install). The Steam Deck shows it in desktop mode, not in gaming mode. Without a panel
+that shows it the agent works as before, and the icon appears as soon as one starts, also after the
+panel restarts. To leave it out, set `Environment=SPIELSTAND_TRAY=0` with
+`systemctl --user edit spielstand-agent` and restart the service.
 
 ## Where it looks for saves
 
@@ -69,14 +99,16 @@ what is unclear; the game's page shows it.
 | `spielstand-agent custom list` / `add` / `remove` | [custom games](custom-games.md): list, try out (`--dry-run`) and propose, withdraw |
 | `spielstand-agent choose GAME PATH` | the game's Wine prefix (or emulator save folder) on this PC, when several fit |
 | `spielstand-agent backup-only GAME` | back a game up only, on every PC |
+| `spielstand-agent conflict GAME mine\|theirs` | answer this PC's open [conflict](how-it-works.md#conflicts): keep its state, or load the current one (not while the game runs) |
 | `spielstand-agent skill install` | the skill for [Claude Code](custom-games.md#with-claude-code) |
 | `spielstand-agent sync [game]` | sync one game, or all, now |
 | `spielstand-agent launch [--game NAME] %command%` | Steam launch option: load before, back up after |
 | `spielstand-agent pair --server URL --code CODE [--name NAME]` | pair (the install script does this); pairing again keeps this PC the same device |
-| `spielstand-agent run` | the background service itself |
+| `spielstand-agent run` | the background service itself, with the [tray icon](#the-tray-icon) |
 
 `status`, `scan`, `games`, `explain` and `custom list` and `custom add` print JSON with `--json`, for
-scripts and assistants.
+scripts and assistants. `games` and `explain` show an open conflict of this PC (`conflict`: this
+PC's state and the server's current one, with the PC it came from).
 
 The service: `systemctl --user status spielstand-agent`, logs with
 `journalctl --user -u spielstand-agent`.

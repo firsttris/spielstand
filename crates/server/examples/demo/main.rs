@@ -6,6 +6,7 @@
 
 mod covers;
 mod reports;
+mod versions;
 
 /// The demo's Switch game: keyed by its title id, named as the emulator knows it.
 const ZELDA: &str = "Switch 0100F2C0115B6000";
@@ -13,14 +14,10 @@ const ZELDA_NAME: &str = "The Legend of Zelda: Tears of the Kingdom";
 /// The demo's custom game, proposed by the Steam Deck.
 const PIXEL_QUEST: &str = "Pixel Quest";
 
-use std::path::Path;
-
 use chrono::{DateTime, Duration, Utc};
 use futures::SinkExt;
 use spielstand_core::pack::{self, Source};
-use spielstand_protocol::{
-    BaseReport, PairRequest, PairResponse, PresenceReport, Trigger, VersionMeta, paths,
-};
+use spielstand_protocol::{BaseReport, PairRequest, PairResponse, PresenceReport, VersionMeta, paths};
 use spielstand_server::{Settings, framing};
 use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest};
 
@@ -132,15 +129,37 @@ impl Demo {
         self.base(&deck, "Hades II", &hades).await?;
         self.presence(&deck, Some("Hades II")).await?;
 
-        // Stardew Valley: played on two PCs without a sync in between.
+        // Stardew Valley: played on two PCs without a sync in between, each on its own farm (the
+        // game keeps one folder per farm), so both can be kept.
         let farm = self
-            .upload(&office, "Stardew Valley", "farm-0", None, h(80), 30)
+            .upload_files(
+                &office,
+                "Stardew Valley",
+                versions::stardew("spring 3", "spring 1"),
+                None,
+                h(80),
+                30,
+            )
             .await?;
         self.base(&living, "Stardew Valley", &farm).await?;
-        self.upload(&office, "Stardew Valley", "farm-office", Some(&farm), h(6), 45)
-            .await?;
-        self.upload(&living, "Stardew Valley", "farm-living", Some(&farm), h(2), 65)
-            .await?;
+        self.upload_files(
+            &office,
+            "Stardew Valley",
+            versions::stardew("summer 12", "spring 1"),
+            Some(&farm),
+            h(6),
+            45,
+        )
+        .await?;
+        self.upload_files(
+            &living,
+            "Stardew Valley",
+            versions::stardew("spring 3", "spring 28"),
+            Some(&farm),
+            h(2),
+            65,
+        )
+        .await?;
 
         // Two games everyone agrees on.
         let hk = self
@@ -261,7 +280,28 @@ impl Demo {
         at: DateTime<Utc>,
         minutes: u64,
     ) -> anyhow::Result<String> {
-        let (meta, blob) = version(&self.dir, game, content, parent, at, minutes)?;
+        self.upload_files(
+            device,
+            game,
+            versions::save_and_settings(game, content),
+            parent,
+            at,
+            minutes,
+        )
+        .await
+    }
+
+    /// A version with these files (portable path, content).
+    async fn upload_files(
+        &self,
+        device: &Device,
+        game: &str,
+        files: Vec<(String, String)>,
+        parent: Option<&str>,
+        at: DateTime<Utc>,
+        minutes: u64,
+    ) -> anyhow::Result<String> {
+        let (meta, blob) = versions::version(&self.dir, game, &files, parent, at, minutes)?;
         self.send(device, meta, blob).await
     }
 
@@ -274,7 +314,14 @@ impl Demo {
         at: DateTime<Utc>,
         minutes: u64,
     ) -> anyhow::Result<String> {
-        let (mut meta, _) = version(&self.dir, ZELDA, content, None, at, minutes)?;
+        let (mut meta, _) = versions::version(
+            &self.dir,
+            ZELDA,
+            &versions::save_and_settings(ZELDA, content),
+            None,
+            at,
+            minutes,
+        )?;
         let save = self.dir.join(format!("{}.switch", meta.id));
         std::fs::write(&save, content.repeat(512))?;
         let blob = self.dir.join(format!("{}.switch.tar.zst", meta.id));
@@ -372,52 +419,6 @@ impl Demo {
         ws.send(Message::Text(hello.to_string().into())).await?;
         Ok(ws)
     }
-}
-
-fn version(
-    dir: &Path,
-    game: &str,
-    content: &str,
-    parent: Option<&str>,
-    at: DateTime<Utc>,
-    minutes: u64,
-) -> anyhow::Result<(VersionMeta, std::path::PathBuf)> {
-    let id = spielstand_core::new_version_id(at);
-    let slug = spielstand_core::slug(game);
-    let save = dir.join(format!("{id}.sav"));
-    std::fs::write(&save, content.repeat(512))?;
-    let settings = dir.join(format!("{id}.ini"));
-    std::fs::write(&settings, format!("[{game}]\nvolume=80\n"))?;
-    let blob = dir.join(format!("{id}.tar.zst"));
-    let packed = pack::pack(
-        &[
-            Source {
-                portable: format!("<root:steam>/userdata/{slug}/save.sav"),
-                path: save,
-            },
-            Source {
-                portable: format!("<home>/.config/{slug}/settings.ini"),
-                path: settings,
-            },
-        ],
-        &blob,
-    )?;
-    let meta = VersionMeta {
-        id,
-        game: game.into(),
-        parent: parent.map(str::to_string),
-        device: String::new(),
-        created_at: at,
-        trigger: Trigger::Session,
-        session_seconds: Some(minutes * 60),
-        content_hash: packed.content_hash,
-        blob_sha256: packed.blob_sha256,
-        blob_size: packed.blob_size,
-        files: packed.files,
-        prefix: None,
-        title: None,
-    };
-    Ok((meta, blob))
 }
 
 /// Ctrl-C, or SIGTERM from whatever started this (Playwright, CI).

@@ -3648,6 +3648,7 @@ dependencies = [
  "tracing-subscriber",
  "uuid",
  "walkdir",
+ "zbus",
 ]
 
 [[package]]

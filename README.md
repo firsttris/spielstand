@@ -83,6 +83,8 @@ In short per area; the details are on the linked page of the [documentation](htt
 Also: an overview with one card for what needs you, [cover art](https://firsttris.github.io/spielstand/configuration.html#cover-art) for every
 Steam game, fetched once by the server (off with one setting), a live view of which PC plays what
 right now and which PCs are behind,
+a [tray icon](https://firsttris.github.io/spielstand/agent.html#the-tray-icon) on each PC that
+shows whether the agent is connected and keeps a conflict in sight until it is resolved,
 [agent updates](https://firsttris.github.io/spielstand/installation.html#updating) from the web UI,
 [every setting](https://firsttris.github.io/spielstand/configuration.html) of server and agent,
 a [password reset](https://firsttris.github.io/spielstand/recovery.html#forgotten-password),
@@ -105,7 +107,7 @@ until you take it over in the web UI ([Custom games and Claude Code](https://fir
     <td colspan="2"><a href="docs/screenshots/overview.png?raw=true"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview-dark.png"><img src="docs/screenshots/overview.png" alt="Overview of all games with the PC they were last played on and their sync status"></picture></a><br><sub><b>Overview</b>: every game, where it was played last and whether every PC is current</sub></td>
   </tr>
   <tr>
-    <td width="50%"><a href="docs/screenshots/conflict.png?raw=true"><img src="docs/screenshots/conflict.png" alt="A game played on two PCs: both states side by side to choose from"></a><br><sub><b>Conflict</b>: played on two PCs without a sync, both states side by side, you choose</sub></td>
+    <td width="50%"><a href="docs/screenshots/conflict.png?raw=true"><img src="docs/screenshots/conflict.png" alt="A game played on two PCs: both states side by side to choose from"></a><br><sub><b>Conflict</b>: played on two PCs without a sync, both states side by side with the play time and the files each side changed, you choose</sub></td>
     <td width="50%"><a href="docs/screenshots/versions.png?raw=true"><img src="docs/screenshots/versions.png" alt="Version timeline of a game with the files that change when loading it on a PC"></a><br><sub><b>Versions</b>: the timeline of a game and the files that change when loading one</sub></td>
   </tr>
   <tr>
@@ -197,8 +199,9 @@ version in its web UI. [Coming from Ludusavi](https://firsttris.github.io/spiels
 <details>
 <summary><b>What happens if I play offline on two PCs?</b></summary>
 
-Both states are kept. The web UI shows them side by side and you pick the one to continue with; the
-other stays a version. [Conflicts](https://firsttris.github.io/spielstand/how-it-works.html#conflicts)
+Both states are kept. The web UI shows them side by side, with how long was played on each since
+they split and which files each changed, and you pick the one to continue with; the other stays a
+version. If each PC changed other files (two people, two save slots), you can also keep both. [Conflicts](https://firsttris.github.io/spielstand/how-it-works.html#conflicts)
 </details>
 
 <details>

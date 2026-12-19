@@ -9,11 +9,12 @@ use spielstand_core::{
     decide::{Decision, Local, Remote},
     plan::{self, Known, SyncMode},
 };
-use spielstand_protocol::{GameProblem, Trigger, UploadStatus};
+use spielstand_protocol::{GameProblem, HeadsResponse, Trigger, UploadStatus};
 
 use crate::{
     agent::{Agent, sync_mode},
     disk,
+    status::{self, Work},
     store::Base,
 };
 
@@ -62,6 +63,11 @@ pub enum Outcome {
     Offline,
 }
 
+/// Whose the head is, as a person reads it: the PC's name (its id from a server without names).
+pub fn head_device(head: &spielstand_protocol::HeadSummary) -> String {
+    head.device_name.clone().unwrap_or_else(|| head.device.clone())
+}
+
 impl Agent {
     /// Loads version `id` onto the disk, keeping what was there as a version first.
     pub async fn restore_version(&self, game: &str, id: &str) -> anyhow::Result<()> {
@@ -80,6 +86,7 @@ impl Agent {
                 anyhow::bail!("{game}: {problem:?}");
             }
         };
+        let _loading = self.status.busy(Work::Load(game.to_string()));
         let blob = self.blob_for(&meta).await?;
         let previous = self.fallback(game).await?;
         let (dirs, scanner, m, p) = (
@@ -140,27 +147,50 @@ impl Agent {
             self.snapshot(game, Trigger::CatchUp, None).await?;
             return Ok(Outcome::Offline);
         };
+        let base = self.store.base(game).await?;
+        let was_open = base
+            .as_ref()
+            .is_some_and(|b| heads.open_branches.contains(&b.version));
+        let outcome = self
+            .decide_and_act(game, mode, save_mode, &heads, base.as_ref())
+            .await;
+        if let Ok(outcome) = &outcome {
+            let moved = self.store.base(game).await?.map(|b| b.version) != base.map(|b| b.version);
+            self.status
+                .set_conflict(game, status::conflict_after(outcome, was_open, moved));
+        }
+        outcome
+    }
+
+    /// [`Agent::run`] once the server answered: decides and carries the decision out.
+    async fn decide_and_act(
+        &self,
+        game: &str,
+        mode: Mode,
+        save_mode: SyncMode,
+        heads: &HeadsResponse,
+        base: Option<&Base>,
+    ) -> anyhow::Result<Outcome> {
         let disk = {
             let scanner = self.scanner.clone();
             let (g, hashes) = (game.to_string(), self.hashes.clone());
             tokio::task::spawn_blocking(move || disk::read_changed(scanner.as_ref(), &g, &hashes)).await??
         };
-        let base = self.store.base(game).await?;
         let head = heads.heads.get(game);
         let changed = disk.content_hash.is_some()
-            && disk.content_hash.as_deref() != base.as_ref().map(|b| b.content_hash.as_str());
+            && disk.content_hash.as_deref() != base.map(|b| b.content_hash.as_str());
         let known = match (&disk.content_hash, changed) {
             (Some(hash), true) => self
                 .client
-                .known(game, hash, base.as_ref().map(|b| b.version.as_str()))
+                .known(game, hash, base.map(|b| b.version.as_str()))
                 .await
                 .ok()
                 .filter(|k| k.version.is_some()),
             _ => None,
         };
         let local = Local {
-            base: base.as_ref().map(|b| b.version.as_str()),
-            base_hash: base.as_ref().map(|b| b.content_hash.as_str()),
+            base: base.map(|b| b.version.as_str()),
+            base_hash: base.map(|b| b.content_hash.as_str()),
             disk_hash: disk.content_hash.as_deref(),
             base_is_open_branch: base
                 .as_ref()
@@ -233,7 +263,7 @@ impl Agent {
                         .await;
                     return Ok(Outcome::Conflict { head: head_id });
                 }
-                let other = head.map(|h| h.device.clone()).unwrap_or_default();
+                let other = head.map(head_device).unwrap_or_default();
                 let choice = self
                     .ui
                     .ask_conflict(game, &other, Duration::from_secs(self.config.question_seconds))
@@ -258,6 +288,27 @@ impl Agent {
             )
             .await?;
         self.client.report_base(game, version).await
+    }
+
+    /// Answers this PC's open conflict about `game` from outside a launch (the command line, a
+    /// tray): `Mine` keeps this PC's state as the head, `Theirs` loads the head, backing up the disk
+    /// first. `None` when this PC has no open conflict about it. The caller makes sure the game
+    /// is not running.
+    pub async fn answer_conflict(&self, game: &str, choice: Choice) -> anyhow::Result<Option<Outcome>> {
+        let _working = self.lock_game(game).await;
+        let heads = self.client.heads().await?;
+        let base = self.store.base(game).await?;
+        let (Some(base), Some(head)) = (base, heads.heads.get(game)) else {
+            return Ok(None);
+        };
+        if !heads.open_branches.contains(&base.version) {
+            return Ok(None);
+        }
+        let outcome = self.resolve(game, choice, &head.id).await?;
+        // Like a flow: the tray follows (it is open still only if the head moved meanwhile).
+        self.status
+            .set_conflict(game, status::conflict_after(&outcome, true, false));
+        Ok(Some(outcome))
     }
 
     /// Acts on the answer to a conflict question; no answer keeps the local state.
@@ -341,6 +392,7 @@ impl Agent {
             }
             Ok(results) => Ok(match results.iter().find(|(m, _)| m.game == game) {
                 Some((_, UploadStatus::Branch)) => {
+                    self.status.set_conflict(game, Some(true));
                     self.ui
                         .info(
                             &format!("{game}: auf zwei PCs gespielt"),

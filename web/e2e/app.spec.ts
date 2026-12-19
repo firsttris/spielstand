@@ -110,11 +110,41 @@ test("the language can be switched", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Einstellungen" })).toBeVisible();
 });
 
+test("the chooser compares both states from where they split", async ({ page }) => {
+  await login(page, "/games/Stardew%20Valley");
+  const chooser = page.getByRole("region", { name: "Auf zwei PCs gespielt" });
+  await expect(
+    chooser.getByText(/Beide sind aus dem Stand vom .* auf Arbeitszimmer entstanden/),
+  ).toBeVisible();
+  const office = chooser.getByRole("region", { name: "Arbeitszimmer" });
+  await expect(office.getByText("aktuell")).toBeVisible();
+  await expect(office.getByText("45 min in 1 Version")).toBeVisible();
+  await expect(
+    chooser.getByRole("region", { name: "Wohnzimmer-PC" }).getByText("1 h 05 min in 1 Version"),
+  ).toBeVisible();
+  // Each PC played its own farm; the preferences are the same on both, so they are not listed.
+  const files = chooser.getByRole("table");
+  await expect(files.getByRole("row")).toHaveCount(3);
+  await expect(files.getByRole("row", { name: /Anna_287311455/ }).getByText("geändert")).toBeVisible();
+  await expect(files.getByText("auf mehreren PCs geändert")).toBeHidden();
+  await expect(chooser.getByRole("region", { name: "Beide behalten" })).toBeVisible();
+});
+
 // Changes the data the other tests look at, so it runs last.
-test("choosing a side ends the conflict", async ({ page }) => {
+test("keeping both ends the conflict, and a choice made on the old view is refused", async ({
+  page,
+  context,
+}) => {
   await login(page, "/games/Stardew%20Valley");
   await expect(page.getByText("Auf zwei PCs gespielt")).toBeVisible();
+  // Meanwhile both are kept in another tab: this tab's choice is refused, not applied.
+  const other = await context.newPage();
+  await other.goto("/games/Stardew%20Valley");
+  await other.getByRole("button", { name: "Beide behalten" }).click();
+  await expect(other.getByText("Auf zwei PCs gespielt")).toBeHidden();
+  await expect(other.getByText("Beide Stände behalten").first()).toBeVisible();
   await page.getByRole("button", { name: "Mit diesem Stand weiterspielen" }).first().click();
+  await expect(page.getByText(/Inzwischen hat sich der Stand geändert/)).toBeVisible();
   await expect(page.getByText("Auf zwei PCs gespielt")).toBeHidden();
   await page.goto("/");
   const needs = page.getByRole("region", { name: "Braucht dich" });

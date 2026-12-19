@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc c04d0bdf50d80f65b194f2ea84a2de52bba885305db89723260620db599b262c # shrinks to (mode, n, ops) = (Backup, 2, [Play(1, Mine), Play(0, Mine), OpenChooser, Play(0, Mine), Choose(0)])

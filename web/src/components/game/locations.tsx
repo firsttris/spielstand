@@ -192,7 +192,7 @@ function LocationRow({
 /** Every device with what it holds of the game, where, and what (if anything) it needs. */
 export function Locations({ game }: { game: GameDetail }) {
   if (game.locations.length === 0) return null;
-  const branches = new Set(game.versions.filter((v) => v.isBranch).map((v) => v.meta.id));
+  const branches = new Set(game.openBranches);
   return (
     <Card>
       <CardHeader>

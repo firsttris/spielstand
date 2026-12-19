@@ -21,3 +21,9 @@ export function diffFiles(current: FileEntry[], next: FileEntry[]): FileChange[]
   const order: Record<Change, number> = { replaced: 0, added: 1, removed: 2, same: 3 };
   return changes.sort((a, b) => order[a.change] - order[b.change] || a.path.localeCompare(b.path));
 }
+
+/** `<root:steam>/steamapps/…/Game/Save/x.sav` → `Save/x.sav`: the part a person recognises. */
+export function shortPath(path: string): string {
+  const parts = path.split("/");
+  return parts.length <= 2 ? path : parts.slice(-2).join("/");
+}

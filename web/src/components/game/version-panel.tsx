@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { api } from "@/lib/api";
 import { type Change, diffFiles } from "@/lib/diff";
 import { bytes, dateTime } from "@/lib/format";
+import { seenOf, stateChanged } from "@/lib/seen";
 import { m } from "@/paraglide/messages";
 import { versionText } from "./version-label";
 
@@ -30,10 +31,12 @@ export function VersionPanel({
   game,
   row,
   onRestore,
+  onStateChanged,
 }: {
   game: GameDetail;
   row: VersionRow;
   onRestore: () => void;
+  onStateChanged: () => void;
 }) {
   const client = useQueryClient();
   const devices = useQuery({ queryKey: ["devices"], queryFn: api.devices, refetchInterval: 5_000 });
@@ -47,9 +50,10 @@ export function VersionPanel({
 
   const refresh = () => client.invalidateQueries({ queryKey: ["game", game.id] });
   const restore = useMutation({
-    mutationFn: () => api.restore(game.id, device?.id ?? "", row.meta.id),
+    mutationFn: () => api.restore(game.id, device?.id ?? "", row.meta.id, seenOf(game)),
     onMutate: onRestore,
-    onSuccess: refresh,
+    onError: (e) => stateChanged(e) && onStateChanged(),
+    onSettled: refresh,
   });
   const pin = useMutation({
     mutationFn: () => api.patchVersion(row.meta.id, { pinned: !row.pinned, label: null }),
@@ -59,7 +63,11 @@ export function VersionPanel({
     mutationFn: () => api.patchVersion(row.meta.id, { pinned: null, label }),
     onSuccess: refresh,
   });
-  const resolve = useMutation({ mutationFn: () => api.resolve(game.id, row.meta.id), onSuccess: refresh });
+  const resolve = useMutation({
+    mutationFn: () => api.resolve(game.id, row.meta.id, seenOf(game)),
+    onError: (e) => stateChanged(e) && onStateChanged(),
+    onSettled: refresh,
+  });
 
   return (
     <Card className="flex min-w-0 flex-[1_1_360px] flex-col gap-4 p-5" aria-labelledby="selected-version">
@@ -129,12 +137,21 @@ export function VersionPanel({
       {restore.isSuccess && (
         <p className="text-sm text-success">{m.restore_sent({ device: device?.name ?? "" })}</p>
       )}
-      {restore.error && <p className="text-sm text-destructive">{restore.error.message}</p>}
+      {restore.error && !stateChanged(restore.error) && (
+        <p role="alert" className="text-sm text-destructive">
+          {restore.error.message}
+        </p>
+      )}
 
-      {row.isBranch && game.conflict && (
+      {game.openBranches.includes(row.meta.id) && (
         <Button variant="secondary" disabled={resolve.isPending} onClick={() => resolve.mutate()}>
           {m.resolve_this()}
         </Button>
+      )}
+      {resolve.error && !stateChanged(resolve.error) && (
+        <p role="alert" className="text-sm text-destructive">
+          {resolve.error.message}
+        </p>
       )}
 
       <form

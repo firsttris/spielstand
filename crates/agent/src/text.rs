@@ -7,7 +7,8 @@ use crate::{
     choices,
     client::Refused,
     custom::{Preview, Refusal},
-    inspect::{Explained, FoundFile, GameView, Games},
+    inspect::{Explained, FoundFile, GameView, Games, OpenConflict},
+    sync::{Outcome, head_device},
 };
 
 /// A PC proposes only new games; more places for a known one are added in the web UI.
@@ -87,6 +88,35 @@ fn backup_reason(view: &GameView) -> Option<String> {
         .map(|f| format!("{} synchronisiert {} auch", f.tool, f.folder))
 }
 
+fn local_time(at: chrono::DateTime<chrono::Utc>) -> String {
+    at.with_timezone(&chrono::Local)
+        .format("%d.%m.%Y %H:%M")
+        .to_string()
+}
+
+/// How to answer an open conflict on this PC.
+fn conflict_command(game: &str) -> String {
+    format!("spielstand-agent conflict \"{game}\" mine|theirs")
+}
+
+fn conflict_lines(game: &str, c: &OpenConflict) -> Vec<String> {
+    let other = head_device(&c.theirs);
+    vec![
+        format!(
+            "Konflikt: Seit dem letzten Abgleich wurde hier und auf {other} gespielt. Beide Stände sind gesichert."
+        ),
+        "  mine:   der Stand dieses PCs wird der aktuelle, für alle PCs".into(),
+        format!(
+            "  theirs: der Stand von {other} vom {} wird geladen; der Stand dieses PCs bleibt als Version",
+            local_time(c.theirs.created_at)
+        ),
+        format!(
+            "Wählen mit: {} (oder in der Web-UI, die die Dateien vergleicht)",
+            conflict_command(game)
+        ),
+    ]
+}
+
 fn game_line(view: &GameView) -> String {
     let mut parts = vec![mode(view.report.effective_mode).to_string()];
     if let Some(found) = &view.report.source {
@@ -104,6 +134,13 @@ fn game_line(view: &GameView) -> String {
     }
     if let Some(p) = &view.report.problem {
         out.push_str(&format!("\n    unklar: {}", problem(p)));
+    }
+    if let Some(c) = &view.conflict {
+        out.push_str(&format!(
+            "\n    Konflikt mit {}: wählen mit {}",
+            head_device(&c.theirs),
+            conflict_command(&view.report.game)
+        ));
     }
     out
 }
@@ -155,18 +192,38 @@ pub fn explained(e: &Explained) -> String {
     if let Some(p) = &v.report.problem {
         out.push(format!("Unklar: {}", problem(p)));
     }
-    out.push(match (&e.head, &e.base) {
-        (Some(head), Some(base)) if &head.id == base => "Auf dem neuesten Stand.".into(),
-        (Some(_), Some(_)) => "Der Server hat einen neueren Stand.".into(),
-        (Some(_), None) => "Der Server hat einen Stand, dieser PC noch keinen.".into(),
-        (None, _) => "Der Server hat noch keinen Stand.".into(),
-    });
+    if let Some(c) = &v.conflict {
+        out.extend(conflict_lines(&v.report.game, c));
+    } else {
+        out.push(match (&e.head, &e.base) {
+            (Some(head), Some(base)) if &head.id == base => "Auf dem neuesten Stand.".into(),
+            (Some(_), Some(_)) => "Der Server hat einen neueren Stand.".into(),
+            (Some(_), None) => "Der Server hat einen Stand, dieser PC noch keinen.".into(),
+            (None, _) => "Der Server hat noch keinen Stand.".into(),
+        });
+    }
     if e.files.is_empty() {
         out.push("Keine Spielstand-Dateien auf diesem PC.".into());
     } else {
         out.push(format!("{}:\n{}", count(e.files.len()), files(&e.files)));
     }
     out.join("\n")
+}
+
+/// What answering a conflict on the command line did.
+pub fn answered(game: &str, outcome: &Outcome) -> String {
+    match outcome {
+        Outcome::Uploaded => {
+            format!("{game}: Der Stand dieses PCs ist jetzt der aktuelle; die anderen PCs übernehmen ihn.")
+        }
+        Outcome::Loaded(_) => format!(
+            "{game}: Der aktuelle Stand ist geladen; der bisherige Stand dieses PCs bleibt als Version."
+        ),
+        Outcome::Conflict { .. } => format!(
+            "{game}: Inzwischen gibt es einen neueren Stand auf dem Server; nichts geändert. Sieh nach mit: spielstand-agent explain \"{game}\""
+        ),
+        other => format!("{game}: {other:?}"),
+    }
 }
 
 pub fn custom_games(games: &[CustomGame], proposed: &[String]) -> String {
