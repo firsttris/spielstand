@@ -91,15 +91,24 @@ pub fn cover_urls(source: &Source, answer: &[u8]) -> anyhow::Result<BTreeMap<u32
             let assets = item.assets?;
             let format = assets.asset_url_format?;
             let file = assets.library_capsule_2x.or(assets.library_capsule)?;
-            let safe = format.starts_with(&format!("steam/apps/{app}/"))
-                && !file.contains("..")
-                && !format.contains("..");
-            safe.then(|| {
-                let path = format.replace("${FILENAME}", &file);
-                (app, format!("{}/store_item_assets/{path}", source.cdn))
-            })
+            let folder = format!("{}/store_item_assets/steam/apps/{app}/", source.cdn);
+            let url = format!(
+                "{}/store_item_assets/{}",
+                source.cdn,
+                format.replace("${FILENAME}", &file)
+            );
+            // Checked on the URL as it will be requested: `%2e%2e` is `..` to a URL parser.
+            within(&folder, &url).then_some((app, url))
         })
         .collect())
+}
+
+/// Whether `url`, once resolved, stays on the host of `folder` and below its path.
+fn within(folder: &str, url: &str) -> bool {
+    match (reqwest::Url::parse(folder), reqwest::Url::parse(url)) {
+        (Ok(folder), Ok(url)) => url.origin() == folder.origin() && url.path().starts_with(folder.path()),
+        _ => false,
+    }
 }
 
 pub fn client() -> reqwest::Client {
@@ -126,17 +135,21 @@ pub async fn locate(
     cover_urls(source, &body)
 }
 
-/// Downloads one cover; `Ok(None)` when Steam has none (404), an error when it may work later.
+/// Downloads one cover; `Ok(None)` when Steam has none that can be kept (a client error such as
+/// 404 but not 429, or an answer too large to be a cover), an error when it may work later. A
+/// lasting failure must be a miss: an error ends the round, and the same app would end every round.
 pub async fn download(http: &reqwest::Client, url: &str) -> anyhow::Result<Option<Vec<u8>>> {
     let mut res = http.get(url).send().await?;
-    if res.status() == reqwest::StatusCode::NOT_FOUND {
+    if res.status().is_client_error() && res.status() != reqwest::StatusCode::TOO_MANY_REQUESTS {
         return Ok(None);
     }
     res = res.error_for_status()?;
     let mut bytes = Vec::new();
     while let Some(chunk) = res.chunk().await? {
         bytes.extend_from_slice(&chunk);
-        anyhow::ensure!(bytes.len() <= MAX_COVER, "cover too large");
+        if bytes.len() > MAX_COVER {
+            return Ok(None);
+        }
     }
     Ok(Some(bytes))
 }
@@ -175,6 +188,22 @@ mod tests {
                 ),
             ])
         );
+    }
+
+    /// Encoded dots are dots to a URL parser: they must not lead out of the app's folder.
+    #[test]
+    fn encoded_dots_do_not_lead_out_of_the_apps_folder() {
+        let answer = r#"{"response":{"store_items":[{"appid":42,"assets":{
+            "asset_url_format":"steam/apps/42/${FILENAME}",
+            "library_capsule":"%2e%2e/%2E%2E/%2e%2e/%2e%2e/evil.jpg"}}]}}"#;
+        let urls = cover_urls(&Source::default(), answer.as_bytes()).unwrap();
+        for url in urls.values() {
+            let path = reqwest::Url::parse(url).unwrap().path().to_string();
+            assert!(
+                path.starts_with("/store_item_assets/steam/apps/42/"),
+                "{url} resolves to {path}"
+            );
+        }
     }
 
     #[test]
