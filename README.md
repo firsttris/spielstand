@@ -81,6 +81,8 @@ In short per area; the details are on the linked page of the [documentation](htt
 | 📦 [Coming from Ludusavi](https://firsttris.github.io/spielstand/ludusavi.html) | Takes over simple and differential backups, folders and ZIPs, also from Google Drive, with their date and comment |
 
 Also: a live view of which PC plays what right now and which PCs are behind,
+a [tray icon](https://firsttris.github.io/spielstand/agent.html#the-tray-icon) on each PC that
+shows whether the agent is connected and keeps a conflict in sight until it is resolved,
 [agent updates](https://firsttris.github.io/spielstand/installation.html#updating) from the web UI,
 [every setting](https://firsttris.github.io/spielstand/configuration.html) of server and agent,
 a [password reset](https://firsttris.github.io/spielstand/recovery.html#forgotten-password),

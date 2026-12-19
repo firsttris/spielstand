@@ -79,6 +79,19 @@ impl Store {
         Ok(rows.into_iter().map(|(g,)| g).collect())
     }
 
+    /// The games whose base changed last (a backup or a load), newest first, with the time.
+    pub async fn recent(&self, limit: u32) -> anyhow::Result<Vec<(String, chrono::DateTime<Utc>)>> {
+        let rows: Vec<(String, String)> =
+            sqlx::query_as("SELECT game, updated_at FROM bases ORDER BY updated_at DESC LIMIT ?")
+                .bind(limit)
+                .fetch_all(&self.pool)
+                .await?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|(game, at)| Some((game, at.parse().ok()?)))
+            .collect())
+    }
+
     pub async fn enqueue(&self, meta: &VersionMeta, blob: &std::path::Path) -> anyhow::Result<()> {
         sqlx::query(
             "INSERT OR IGNORE INTO outbox (id, game, meta_json, blob, created_at) VALUES (?, ?, ?, ?, ?)",
@@ -105,6 +118,14 @@ impl Store {
                 })
             })
             .collect()
+    }
+
+    /// The game of every version in the outbox.
+    pub async fn pending_games(&self) -> anyhow::Result<Vec<String>> {
+        let rows: Vec<(String,)> = sqlx::query_as("SELECT game FROM outbox")
+            .fetch_all(&self.pool)
+            .await?;
+        Ok(rows.into_iter().map(|(g,)| g).collect())
     }
 
     pub async fn pending_count(&self) -> anyhow::Result<i64> {
@@ -162,5 +183,33 @@ impl Store {
             .execute(&self.pool)
             .await?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn the_games_synced_last_come_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("agent.db")).await.unwrap();
+        let base = |v: &str| Base {
+            version: v.into(),
+            content_hash: format!("h{v}"),
+        };
+        for (game, version) in [("Hades", "v1"), ("Celeste", "v2"), ("Hades", "v3")] {
+            store.set_base(game, &base(version)).await.unwrap();
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        let games: Vec<String> = store
+            .recent(5)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|(g, _)| g)
+            .collect();
+        assert_eq!(games, ["Hades", "Celeste"]);
+        assert_eq!(store.recent(1).await.unwrap().len(), 1);
     }
 }

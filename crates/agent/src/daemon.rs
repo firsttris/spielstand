@@ -19,7 +19,7 @@ use crate::{
     disk, emulators,
     running::{self, Watcher},
     sync::{Mode, Outcome},
-    update,
+    tray, update,
     watch::{self, Debounce},
 };
 
@@ -178,6 +178,7 @@ async fn connect(agent: &Agent, playing: &Playing) -> anyhow::Result<()> {
     tx.send(Message::Text(serde_json::to_string(&hello)?.into()))
         .await?;
     tracing::info!("connected to {}", agent.client.server());
+    agent.status.update(|s| s.connected = true);
     let _ = agent.flush().await;
     catch_up(agent, &playing.lock().await.clone()).await;
     report(agent).await;
@@ -426,12 +427,27 @@ pub async fn run_with(agent: Agent, timings: Timings) -> anyhow::Result<()> {
         }
     });
 
+    // The tray's "sync now": the catch-up, which leaves running games alone
+    let sync_now = tray::spawn(&agent);
+    let (a, p) = (agent.clone(), playing.clone());
+    tokio::spawn(async move {
+        loop {
+            sync_now.notified().await;
+            let _ = a.flush().await;
+            // Not holding the lock while catching up: the process watcher needs it
+            let snapshot = p.lock().await.clone();
+            catch_up(&a, &snapshot).await;
+            report(&a).await;
+        }
+    });
+
     let mut backoff = timings.reconnect_min;
     loop {
         match connect(&agent, &playing).await {
             Ok(()) => backoff = timings.reconnect_min,
             Err(e) => tracing::warn!("live connection: {e:#}"),
         }
+        agent.status.update(|s| s.connected = false);
         tokio::time::sleep(backoff).await;
         backoff = (backoff * 2).min(timings.reconnect_max);
         let _ = agent.flush().await;

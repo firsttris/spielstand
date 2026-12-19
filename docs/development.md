@@ -32,6 +32,10 @@ docker/       the image: server, agent binaries, rclone
 - **The agent** (`agent/src/agent.rs`) holds what a PC knows: settings from the server, where saves
   are, which games are installed here (`games_to_follow`). `sync.rs` has the flows, `watch.rs` the
   save-folder watcher, `report.rs` what goes to the web UI, `foreign.rs` Syncthing and Stellwerk.
+  `status.rs` is what the person at the PC sees (connected, work, conflicts, problems, outbox),
+  written by the flows; `tray/` shows it as a StatusNotifierItem with a dbusmenu on zbus (`view.rs`
+  is the pure part, `icon.rs` draws the pixmaps, `watcher.rs` registers with the panel whenever it
+  appears).
   The watcher, the server's pushes and the catch-up run as separate tasks; each flow holds its
   game's lock (`lock_game`), so none decides on what another one has only half done.
 - **Switch emulators** (`agent/src/emulators/`): `yuzu.rs` and `ryujinx.rs` read each family's
@@ -72,7 +76,7 @@ cargo test -p spielstand-protocol --features ts
 |---|---|
 | `cargo test -p spielstand-core` | decision table, packing, paths, retention (with property tests) |
 | `cargo test -p spielstand-server` | API against a real server: CAS, parallel uploads, auth, mirror, import |
-| `cargo test -p spielstand-agent` | sync scenarios with two PCs, the real Ludusavi scanner, the command line as a binary |
+| `cargo test -p spielstand-agent` | sync scenarios with two PCs, the real Ludusavi scanner, the command line as a binary, the tray icon on a private session bus (needs `dbus-daemon`) |
 | `cargo test -p spielstand-agent --test simulation` | random histories of PCs, outages and restores; `SPIELSTAND_SIM_CASES` sets how many |
 | `cd web && bun run test` | unit tests (Vitest) |
 | `cd web && bun run e2e` | Playwright against the demo server, its runner on Bun (`bun --bun playwright test`) |

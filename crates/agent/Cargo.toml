@@ -39,6 +39,9 @@ walkdir = "2"
 sysinfo = "0.40"
 notify = "9"
 notify-rust = { version = "4", default-features = false, features = ["z"] }
+# The tray icon (StatusNotifierItem and dbusmenu) on the same D-Bus crate notify-rust uses; ksni,
+# which implements the same, is still on zbus 5 and would put a second copy into the binary.
+zbus = { version = "6", default-features = false, features = ["default-rt", "proxy", "service"] }
 toml = "1.0"
 dirs = "7"
 async-trait = "0.1"

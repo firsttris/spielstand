@@ -21,6 +21,7 @@ use crate::{
     hashes::Hashes,
     prefixes,
     settings::{self, Sources},
+    status::{self, Feed, Work},
     store::Store,
     sync::Ui,
 };
@@ -40,6 +41,8 @@ pub struct Agent {
     /// Poked when saves appeared in a new place (a game's first state, a load): the file
     /// watcher sets itself up again.
     pub places_changed: Arc<tokio::sync::Notify>,
+    /// What the person at the PC sees of the agent (the tray icon).
+    pub status: Feed,
     /// The hashes of save files that did not change, for the catch-up.
     pub(crate) hashes: Arc<Hashes>,
     /// One lock per game, see [`Agent::lock_game`].
@@ -74,6 +77,7 @@ impl Agent {
             sources,
             problems: Arc::default(),
             places_changed: Arc::default(),
+            status: Feed::default(),
             hashes: Arc::default(),
             games_in_work: Arc::default(),
         };
@@ -176,10 +180,17 @@ impl Agent {
     /// package the server refuses as invalid stays in the outbox, so no save is lost, but it
     /// does not hold back the ones after it.
     pub async fn flush(&self) -> anyhow::Result<Vec<(VersionMeta, UploadStatus)>> {
+        let flushed = self.upload_outbox().await;
+        self.refresh_status().await;
+        flushed
+    }
+
+    async fn upload_outbox(&self) -> anyhow::Result<Vec<(VersionMeta, UploadStatus)>> {
         let mut done = vec![];
         // Read anew after a refusal: it points the waiting versions of that game to its parent
         let mut queue = self.store.pending().await?.into_iter();
         while let Some(pending) = queue.next() {
+            let _uploading = self.status.busy(Work::Upload(pending.meta.game.clone()));
             let outcome = match self.client.upload(&pending.meta, &pending.blob).await {
                 Ok(outcome) => outcome,
                 Err(e) if is_invalid_package(&e) => {
@@ -195,6 +206,19 @@ impl Agent {
             done.push((pending.meta, outcome.status));
         }
         Ok(done)
+    }
+
+    /// Reads what the status shows from the store: the outbox and the games synced last.
+    pub async fn refresh_status(&self) {
+        let outbox = self.store.pending_games().await.unwrap_or_default();
+        let recent = self.store.recent(RECENT_GAMES).await.unwrap_or_default();
+        self.status.update(|s| {
+            s.outbox = status::outbox(outbox.iter().map(String::as_str));
+            s.recent = recent
+                .into_iter()
+                .map(|(game, at)| (game, at.with_timezone(&chrono::Local).naive_local()))
+                .collect();
+        });
     }
 
     /// The server refused a package as invalid (e.g. an older agent packed a save that changed
@@ -374,6 +398,9 @@ impl Agent {
         dirs
     }
 }
+
+/// How many games the status lists as synced lately.
+const RECENT_GAMES: u32 = 5;
 
 /// The server answered 400: this package will never be accepted as it is.
 fn is_invalid_package(e: &anyhow::Error) -> bool {

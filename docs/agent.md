@@ -39,6 +39,32 @@ synchronization fails.
 
 Backing up a running game cannot guarantee consistency across its save files.
 
+## The tray icon
+
+While the service runs, the agent shows an icon in the panel's tray (system tray, notification
+area), a shield in the colour of its state:
+
+| Icon | |
+|---|---|
+| green with a check | connected to the server, nothing to do |
+| grey with a dash | offline: the server is not reachable, new versions wait in the outbox |
+| blue with an arrow | uploading or loading a game's saves |
+| orange with `!` | a conflict: this PC's state of a game is a branch the web UI asks about |
+| red with `!` | a problem: a game cannot be loaded here (no or several Wine prefixes, a failed load, …) |
+
+A conflict or a problem stays at the icon until it is resolved, and the panel is asked to draw
+attention to it; the tooltip says which game and why. The menu opens the web UI, starts a sync of
+every game now (the same as the catch-up: games that are running are left alone, games that are
+only backed up are not written to), lists the games synced lately and what waits for upload, and
+shows the agent's version.
+
+The icon uses the StatusNotifierItem protocol over D-Bus and is part of the program. KDE Plasma
+shows it; GNOME needs the AppIndicator extension (Ubuntu has it switched on; elsewhere it is one
+extension to install). The Steam Deck shows it in desktop mode, not in gaming mode. Without a panel
+that shows it the agent works as before, and the icon appears as soon as one starts, also after the
+panel restarts. To leave it out, set `Environment=SPIELSTAND_TRAY=0` with
+`systemctl --user edit spielstand-agent` and restart the service.
+
 ## Where it looks for saves
 
 The agent uses [Ludusavi](ludusavi.md)'s scanner and its manifest of over 10,000 games. Besides
@@ -73,7 +99,7 @@ what is unclear; the game's page shows it.
 | `spielstand-agent sync [game]` | sync one game, or all, now |
 | `spielstand-agent launch [--game NAME] %command%` | Steam launch option: load before, back up after |
 | `spielstand-agent pair --server URL --code CODE [--name NAME]` | pair (the install script does this); pairing again keeps this PC the same device |
-| `spielstand-agent run` | the background service itself |
+| `spielstand-agent run` | the background service itself, with the [tray icon](#the-tray-icon) |
 
 `status`, `scan`, `games`, `explain` and `custom list` and `custom add` print JSON with `--json`, for
 scripts and assistants.
