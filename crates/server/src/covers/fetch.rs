@@ -91,15 +91,24 @@ pub fn cover_urls(source: &Source, answer: &[u8]) -> anyhow::Result<BTreeMap<u32
             let assets = item.assets?;
             let format = assets.asset_url_format?;
             let file = assets.library_capsule_2x.or(assets.library_capsule)?;
-            let safe = format.starts_with(&format!("steam/apps/{app}/"))
-                && !file.contains("..")
-                && !format.contains("..");
-            safe.then(|| {
-                let path = format.replace("${FILENAME}", &file);
-                (app, format!("{}/store_item_assets/{path}", source.cdn))
-            })
+            let folder = format!("{}/store_item_assets/steam/apps/{app}/", source.cdn);
+            let url = format!(
+                "{}/store_item_assets/{}",
+                source.cdn,
+                format.replace("${FILENAME}", &file)
+            );
+            // Checked on the URL as it will be requested: `%2e%2e` is `..` to a URL parser.
+            within(&folder, &url).then_some((app, url))
         })
         .collect())
+}
+
+/// Whether `url`, once resolved, stays on the host of `folder` and below its path.
+fn within(folder: &str, url: &str) -> bool {
+    match (reqwest::Url::parse(folder), reqwest::Url::parse(url)) {
+        (Ok(folder), Ok(url)) => url.origin() == folder.origin() && url.path().starts_with(folder.path()),
+        _ => false,
+    }
 }
 
 pub fn client() -> reqwest::Client {
