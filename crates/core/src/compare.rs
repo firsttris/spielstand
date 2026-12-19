@@ -80,8 +80,9 @@ pub enum Side {
 
 /// "Keep both": every file as the side that changed it since `ancestor`, as the head where
 /// neither did (or both made the same change); a file a side removed stays removed. `None` when
-/// a file clashes (both changed it differently) or a side changed nothing since the ancestor:
-/// then keeping both is just choosing one.
+/// a file clashes (both changed it differently), a side changed nothing since the ancestor (then
+/// keeping both is just choosing one), or no file would be left: a state is never empty (a PC
+/// never records one, and loading one writes nothing).
 pub fn merge(
     ancestor: &[FileEntry],
     head: &[FileEntry],
@@ -108,7 +109,7 @@ pub fn merge(
             out.push(((*file).clone(), side));
         }
     }
-    Some(out)
+    (!out.is_empty()).then_some(out)
 }
 
 #[cfg(test)]
@@ -202,7 +203,7 @@ mod tests {
         }
 
         /// A merge takes each file from the side that changed it and never invents content; it
-        /// exists exactly when no file clashes and both sides changed something.
+        /// exists exactly when no file clashes, both sides changed something and a file is left.
         #[test]
         fn a_merge_keeps_every_change_of_both_sides(
             states in proptest::collection::vec(proptest::collection::vec(proptest::option::of(0u8..3), 3), 3),
@@ -215,8 +216,9 @@ mod tests {
                 states[0].iter().zip(&states[1]).zip(&states[2]).map(|((a, h), b)| (*a, *h, *b)).collect();
             let clash = triples.iter().any(|(a, h, b)| h != a && b != a && h != b);
             let both_changed = triples.iter().any(|(a, h, _)| h != a) && triples.iter().any(|(a, _, b)| b != a);
+            let left = triples.iter().any(|(a, h, b)| if b != a { b.is_some() } else { h.is_some() });
             let merged = merge(&ancestor, &head, &branch);
-            prop_assert_eq!(merged.is_some(), !clash && both_changed);
+            prop_assert_eq!(merged.is_some(), !clash && both_changed && left);
             if let Some(merged) = merged {
                 for (p, (a, h, b)) in triples.iter().enumerate() {
                     let want = if b != a { *b } else { *h };

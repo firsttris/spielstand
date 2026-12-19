@@ -434,6 +434,9 @@ async fn keep_both(s: &common::Server, shown: &serde_json::Value) -> Result<(), 
             meta.parent, meta.merged_from
         ));
     }
+    if meta.files.is_empty() {
+        return Err("the merged version holds no file".into());
+    }
     let ancestor = files_of(shown, view["ancestor"]["id"].as_str().unwrap());
     let (ours, theirs) = (files_of(shown, head), files_of(shown, branch));
     let paths: std::collections::BTreeSet<&String> =
