@@ -234,3 +234,25 @@ async fn a_side_that_played_on_meets_the_merged_state_at_its_own_last_state() {
     );
     assert_eq!(view["sides"][1]["playedSeconds"], 300);
 }
+
+#[tokio::test]
+async fn keeping_both_is_not_offered_when_no_save_file_would_be_left() {
+    let s = start().await;
+    let (desktop, deck) = (s.pair("desktop").await, s.pair("deck").await);
+    let work = s.dir.path();
+    let (ancestor, blob) = version_files(work, GAME, &[("slot1.sav", "a"), ("slot2.sav", "b")], None, None);
+    s.upload_ok(&desktop, &ancestor, &blob).await;
+    // The desktop deleted slot 1, the deck slot 2: a merge would hold no file at all.
+    let (head, blob) = version_files(work, GAME, &[("slot2.sav", "b")], Some(&ancestor.id), None);
+    s.upload_ok(&desktop, &head, &blob).await;
+    let (branch, blob) = version_files(work, GAME, &[("slot1.sav", "a")], Some(&ancestor.id), None);
+    assert_eq!(
+        s.upload_ok(&deck, &branch, &blob).await.status,
+        UploadStatus::Branch
+    );
+
+    let shown = s.detail(GAME_PATH).await;
+    assert_eq!(shown["conflictView"]["canKeepBoth"], false);
+    assert_eq!(keep_both(&s, &seen(&shown)).await.status(), 400);
+    assert_eq!(s.detail(GAME_PATH).await["head"], head.id.as_str());
+}
