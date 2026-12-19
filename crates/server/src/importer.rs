@@ -176,6 +176,7 @@ fn pack_backup(
     let packed = pack::pack(&sources, &out)?;
     let meta = VersionMeta {
         title: None,
+        merged_from: None,
         id: version_id(game, backup),
         game: game.to_string(),
         parent,

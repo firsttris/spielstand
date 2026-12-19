@@ -5,13 +5,13 @@ use std::{path::PathBuf, sync::Arc};
 
 use clap::Subcommand;
 use spielstand_agent::{
-    Agent, Silent, choices,
+    Agent, Choice, Silent, choices,
     client::Refused,
     config::{AgentConfig, Dirs},
     custom,
-    emulators::{Xdg, scanner::WithEmulators},
+    emulators::{self, Xdg, scanner::WithEmulators},
     engine::{Ludusavi, Scanner},
-    inspect, settings, skill, text,
+    inspect, running, settings, skill, text,
 };
 use spielstand_protocol::CustomGame;
 
@@ -251,5 +251,49 @@ pub async fn backup_only(dirs: &Dirs, game: &str) -> anyhow::Result<()> {
     let agent = inspector(dirs).await?;
     server_said(choices::backup_only(&agent, game).await)?;
     println!("{game} wird ab jetzt auf allen PCs nur gesichert.");
+    Ok(())
+}
+
+/// The answer to a conflict.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum Keep {
+    /// This PC's state becomes the current one, for every PC.
+    Mine,
+    /// The current state is loaded here; this PC's state stays a version.
+    Theirs,
+}
+
+/// Whether `game` runs here now, as the service sees it: started through the launch option,
+/// found among the processes, or a Switch game while an emulator runs.
+fn running_now(agent: &Agent, game: &str) -> bool {
+    if running::wrapped(&agent.dirs).iter().any(|g| g == game) {
+        return true;
+    }
+    let mut watcher = running::Watcher::default();
+    let found = watcher.running(&agent.install_dirs());
+    found.contains_key(game)
+        || (emulators::title_id(game).is_some() && watcher.program(emulators::PROCESSES).is_some())
+}
+
+pub async fn conflict(dirs: &Dirs, game: &str, keep: Keep) -> anyhow::Result<()> {
+    let agent = inspector(dirs).await?;
+    // Loading writes the saves; a running game is never touched.
+    if keep == Keep::Theirs && running_now(&agent, game) {
+        refuse(&format!(
+            "{game} läuft gerade; beende es zuerst. Solange es läuft, wird nichts geladen."
+        ));
+    }
+    let choice = match keep {
+        Keep::Mine => Choice::Mine,
+        Keep::Theirs => Choice::Theirs,
+    };
+    let mut answered = None;
+    server_said(async { agent.answer_conflict(game, choice).await.map(|o| answered = o) }.await)?;
+    match answered {
+        Some(outcome) => println!("{}", text::answered(game, &outcome)),
+        None => refuse(&format!(
+            "Auf diesem PC gibt es zu „{game}“ keinen offenen Konflikt."
+        )),
+    }
     Ok(())
 }

@@ -12,6 +12,10 @@ versions, loads new ones from the server and asks when two PCs disagree.
   does not have it watch the whole disk; a save in a folder that is new is seen within 10 minutes.
   It looks at every game once when it starts, and after that only at the games whose files
   changed (or all of them if the system dropped change events).
+- **When a game starts** without the launch option (seen within 5 seconds) nothing can be loaded
+  any more; it says so if another PC is playing it, if the server has a newer state that is not
+  loaded here, or if a conflict is open. Quitting without saving loses nothing: the newer state
+  is loaded once the game is closed. The game itself is never touched.
 - **After a game ends** (seen within 5 seconds, native and Proton) it syncs the game.
 - **When another PC uploads**, the server tells it over a live connection; if the game is not
   running and the saves on this PC are unchanged since the last sync, it loads the new state.
@@ -101,6 +105,7 @@ what is unclear; the game's page shows it.
 | `spielstand-agent custom list` / `add` / `remove` | [custom games](custom-games.md): list, try out (`--dry-run`) and propose, withdraw |
 | `spielstand-agent choose GAME PATH` | the game's Wine prefix (or emulator save folder) on this PC, when several fit |
 | `spielstand-agent backup-only GAME` | back a game up only, on every PC |
+| `spielstand-agent conflict GAME mine\|theirs` | answer this PC's open [conflict](how-it-works.md#conflicts): keep its state, or load the current one (not while the game runs) |
 | `spielstand-agent skill install` | the skill for [Claude Code](custom-games.md#with-claude-code) |
 | `spielstand-agent sync [game]` | sync one game, or all, now |
 | `spielstand-agent launch [--game NAME] %command%` | Steam launch option: load before, back up after |
@@ -108,7 +113,8 @@ what is unclear; the game's page shows it.
 | `spielstand-agent run` | the background service itself, with the [tray icon](#the-tray-icon) |
 
 `status`, `scan`, `games`, `explain` and `custom list` and `custom add` print JSON with `--json`, for
-scripts and assistants.
+scripts and assistants. `games` and `explain` show an open conflict of this PC (`conflict`: this
+PC's state and the server's current one, with the PC it came from).
 
 The service: `systemctl --user status spielstand-agent`, logs with
 `journalctl --user -u spielstand-agent`.

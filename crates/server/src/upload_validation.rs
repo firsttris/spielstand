@@ -67,6 +67,7 @@ mod tests {
             files: vec![],
             prefix: None,
             title: None,
+            merged_from: None,
         };
         let received = Received {
             tmp: blob,

@@ -231,12 +231,14 @@ async fn playing_on_after_loading_a_version_in_backup_mode_is_no_conflict() {
         .await
         .unwrap();
     let device = devices[0]["id"].as_str().unwrap().to_string();
+    let shown = s.game(GAME).await;
+    let seen = serde_json::json!({ "head": shown["head"], "openBranches": shown["openBranches"] });
     let restore = || {
         s.admin(
             reqwest::Method::POST,
             &format!("/api/games/{}/restore", common::urlencode(GAME)),
         )
-        .json(&serde_json::json!({ "device": device, "version": one }))
+        .json(&serde_json::json!({ "device": device, "version": one, "seen": seen }))
         .send()
     };
     eventually("the web UI loads v1", || async {

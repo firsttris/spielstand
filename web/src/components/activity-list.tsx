@@ -12,6 +12,7 @@ const eventText: Record<EventKind, () => string> = {
   branched: m.event_branched,
   keptOwn: m.event_kept_own,
   resolved: m.event_resolved,
+  keptBoth: m.event_kept_both,
   restoreRequested: m.event_restore_requested,
   started: m.event_started,
   stopped: m.event_stopped,

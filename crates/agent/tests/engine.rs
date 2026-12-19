@@ -175,6 +175,7 @@ fn a_version_is_written_into_a_folder_ludusavi_scans_as_a_whole() {
         files: packed.files,
         prefix: None,
         title: None,
+        merged_from: None,
     };
     let dirs = spielstand_agent::config::Dirs::under(&dir.path().join("agent"));
     spielstand_agent::disk::write(&dirs, &engine, &meta, &blob, Some(&prefix)).unwrap();

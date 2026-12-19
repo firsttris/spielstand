@@ -301,6 +301,9 @@ async fn watch_processes(agent: &Agent, playing: &Playing, every: Duration) {
                 tracing::info!("{game} started");
                 if emulators::title_id(game).is_none() {
                     let _ = agent.client.presence(Some(game)).await;
+                    // Started without the launch option: say what it is played on top of.
+                    let (a, g) = (agent.clone(), game.clone());
+                    tokio::spawn(async move { a.game_started(&g).await });
                 }
                 state.insert(game.clone(), (*pid, Instant::now()));
             }

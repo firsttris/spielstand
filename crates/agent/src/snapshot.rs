@@ -182,6 +182,7 @@ async fn record(request: &Request<'_>, base: Option<Base>, capture: Captured) ->
         files: packed.files,
         prefix: prefix_hint,
         title: request.scanner.title(request.game),
+        merged_from: None,
     };
     let target = request.dirs.outbox().join(format!("{id}.tar.zst"));
     blob.persist(&target)?;

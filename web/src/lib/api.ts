@@ -9,6 +9,7 @@ import type { ImportReport } from "@/bindings/ImportReport";
 import type { Overview } from "@/bindings/Overview";
 import type { PairCode } from "@/bindings/PairCode";
 import type { SaveMode } from "@/bindings/SaveMode";
+import type { SeenState } from "@/bindings/SeenState";
 import type { ServerSettings } from "@/bindings/ServerSettings";
 import type { SessionInfo } from "@/bindings/SessionInfo";
 import type { VersionPatch } from "@/bindings/VersionPatch";
@@ -57,10 +58,13 @@ export const api = {
   overview: () => call<Overview>("GET", "/api/overview"),
   games: () => call<GameSummary[]>("GET", "/api/games"),
   game: (id: string) => call<GameDetail>("GET", `/api/games/${enc(id)}`),
-  restore: (game: string, device: string, version: string) =>
-    call<void>("POST", `/api/games/${enc(game)}/restore`, { device, version }),
-  resolve: (game: string, version: string) =>
-    call<void>("POST", `/api/games/${enc(game)}/resolve`, { version }),
+  /** `seen`: the state the page showed; the server refuses if the head moved since. */
+  restore: (game: string, device: string, version: string, seen: SeenState) =>
+    call<void>("POST", `/api/games/${enc(game)}/restore`, { device, version, seen }),
+  resolve: (game: string, version: string, seen: SeenState) =>
+    call<void>("POST", `/api/games/${enc(game)}/resolve`, { version, seen }),
+  keepBoth: (game: string, seen: SeenState) =>
+    call<void>("POST", `/api/games/${enc(game)}/keep-both`, { seen }),
   backUp: (game: string, device: string) => call<void>("POST", `/api/games/${enc(game)}/backup`, { device }),
   patchVersion: (id: string, patch: VersionPatch) => call<void>("PATCH", `/api/versions/${enc(id)}`, patch),
   downloadUrl: (id: string) => `/api/versions/${enc(id)}/download`,

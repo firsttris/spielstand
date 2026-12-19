@@ -26,6 +26,7 @@ pub mod running;
 pub mod settings;
 pub mod skill;
 mod snapshot;
+pub mod started;
 pub mod status;
 pub mod store;
 pub mod sync;
