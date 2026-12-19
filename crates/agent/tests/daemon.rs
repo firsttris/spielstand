@@ -253,10 +253,14 @@ async fn playing_on_after_loading_a_version_in_backup_mode_is_no_conflict() {
                 .any(|v| v["meta"]["id"] == one.as_str() && v["onDevices"][0] == "desktop")
     })
     .await;
+    // Stopped, with all it started: a save watcher left running would record the sessions
+    // below before `after_session` does (a flaky CI failure). Waiting past the quiet time shows it.
     daemon.abort();
+    let _ = daemon.await;
 
     for session in ["three", "four"] {
         desktop.write_save(session);
+        tokio::time::sleep(fast().quiet * 3).await;
         let outcome = desktop.agent.after_session(GAME, 60).await.unwrap();
         assert_eq!(outcome, Outcome::Uploaded, "{session}");
     }
