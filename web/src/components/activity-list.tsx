@@ -34,15 +34,26 @@ function dayLabel(group: DayGroup<Activity>): string {
 }
 
 /** Events, newest first, under one heading per day; a time stands only where it changes. */
-export function ActivityList({ items, className }: { items: Activity[]; className?: string }) {
+export function ActivityList({
+  items,
+  heading: Heading = "h3",
+  className,
+}: {
+  items: Activity[];
+  /** h2 where the list is the page's content, h3 inside a card with its own title. */
+  heading?: "h2" | "h3";
+  className?: string;
+}) {
   const games = useQuery({ queryKey: ["games"], queryFn: api.games });
   const byId = new Map((games.data ?? []).map((g) => [g.id, g]));
   const name = namesById(games.data);
   return (
     <div className={cn("flex flex-col gap-4", className)}>
       {groupByDay(items).map((group) => (
-        <section key={group.day} aria-label={dayLabel(group)} className="flex flex-col">
-          <h3 className="pb-1 text-xs font-medium text-muted-foreground">{dayLabel(group)}</h3>
+        <section key={group.day} aria-labelledby={`day-${group.day}`} className="flex flex-col">
+          <Heading id={`day-${group.day}`} className="pb-1 text-xs font-medium text-muted-foreground">
+            {dayLabel(group)}
+          </Heading>
           <ol className="flex flex-col">
             {group.items.map(({ item: a, showTime }) => {
               const game = a.game ? byId.get(a.game) : undefined;

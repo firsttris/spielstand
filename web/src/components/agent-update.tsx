@@ -3,14 +3,14 @@ import type { Device } from "@/bindings/Device";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
-import { useCopy } from "@/lib/use-copy";
+import { copyLabel, useCopy } from "@/lib/use-copy";
 import { m } from "@/paraglide/messages";
 
 /** Tells that a device's agent is older than the server and updates it, or shows how to. */
 export function AgentUpdate({ device }: { device: Device }) {
   const overview = useQuery({ queryKey: ["overview"], queryFn: api.overview, refetchInterval: 10_000 });
   const update = useMutation({ mutationFn: () => api.updateDevice(device.id) });
-  const { copied, copy } = useCopy();
+  const { state: copyState, copy } = useCopy();
   if (!device.outdated) return null;
   const command = overview.data?.updateCommand ?? "…";
   const status = () => {
@@ -47,7 +47,7 @@ export function AgentUpdate({ device }: { device: Device }) {
               {command}
             </code>
             <Button variant="outline" size="sm" onClick={() => copy(command)}>
-              {copied ? m.copied() : m.copy()}
+              {copyLabel(copyState)}
             </Button>
           </div>
         </div>

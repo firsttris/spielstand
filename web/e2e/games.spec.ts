@@ -192,3 +192,34 @@ test("long paths are shortened in the middle and can be copied whole", async ({ 
   await expect(deck.getByRole("button", { name: "Kopiert" }).first()).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(full);
 });
+
+test("a phone never scrolls sideways, also on game pages with long paths", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await login(page);
+  for (const path of [
+    "/",
+    "/games/ELDEN%20RING",
+    "/games/Hades%20II",
+    "/games/Stardew%20Valley",
+    "/devices",
+    "/activity",
+  ]) {
+    await page.goto(path);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    const [scroll, inner] = await page.evaluate(() => [
+      document.documentElement.scrollWidth,
+      window.innerWidth,
+    ]);
+    expect(scroll, path).toBeLessThanOrEqual(inner);
+  }
+});
+
+test("the focused game in the table is visible", async ({ page }) => {
+  await login(page, "/games");
+  const link = page.getByRole("link", { name: "Hollow Knight" });
+  await link.focus();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Shift+Tab");
+  const ring = await link.evaluate((el) => getComputedStyle(el, "::after").boxShadow);
+  expect(ring).not.toBe("none");
+});

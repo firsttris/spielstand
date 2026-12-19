@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardTitle } from "@/components/ui/card";
 import { PageHeader, Skeleton } from "@/components/ui/misc";
 import { api } from "@/lib/api";
-import { useCopy } from "@/lib/use-copy";
+import { copyLabel, useCopy } from "@/lib/use-copy";
 import { m } from "@/paraglide/messages";
 
 export const Route = createFileRoute("/devices")({ component: Devices });
@@ -21,7 +21,7 @@ function Devices() {
     queryFn: () => api.activity(8),
     refetchInterval: 5_000,
   });
-  const { copied, copy } = useCopy();
+  const { state: copyState, copy } = useCopy();
 
   return (
     <>
@@ -52,7 +52,7 @@ function Devices() {
           {LAUNCH_OPTION}
         </code>
         <Button variant="outline" size="sm" onClick={() => copy(LAUNCH_OPTION)}>
-          {copied ? m.copied() : m.copy()}
+          {copyLabel(copyState)}
         </Button>
       </Card>
 

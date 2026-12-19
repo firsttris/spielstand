@@ -35,7 +35,7 @@ export function GameTable({ games }: { games: GameSummary[] }) {
                     <Link
                       to="/games/$gameId"
                       params={{ gameId: g.id }}
-                      className="truncate font-medium after:absolute after:inset-0 focus-visible:outline-none"
+                      className="truncate font-medium after:absolute after:inset-0 after:rounded-md focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
                     >
                       {gameName(g)}
                     </Link>

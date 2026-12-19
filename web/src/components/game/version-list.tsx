@@ -121,6 +121,11 @@ function Row({
                 {m.timeline_ancestor()}
               </Badge>
             )}
+            {row.onDevices.map((d) => (
+              <Badge key={d} variant="outline" className="h-5 shrink-0 px-1.5 text-[11px]">
+                {m.on_devices({ devices: d })}
+              </Badge>
+            ))}
             {row.pinned && (
               <Badge variant="outline" className="h-5 shrink-0 px-1.5 text-[11px]">
                 {m.badge_pinned()}
@@ -141,7 +146,6 @@ function Row({
               {played ? "· " : ""}
               {row.label ? `${row.label} · ` : ""}
               {versionReason(row)}
-              {row.onDevices.length > 0 && ` · ${m.on_devices({ devices: row.onDevices.join(", ") })}`}
             </span>
           </span>
         </span>

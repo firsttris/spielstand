@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { CheckIcon, MonitorUpIcon } from "lucide-react";
+import { CheckIcon, CloudOffIcon, MonitorUpIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { GameCover } from "@/components/ui/game-cover";
@@ -12,6 +12,19 @@ const actionClass =
   "border-warning-border bg-warning-muted text-warning hover:bg-warning-muted/70 hover:text-warning";
 
 function NeedRow({ need, serverVersion }: { need: Need; serverVersion: string }) {
+  if (need.kind === "mirror") {
+    return (
+      <li className="flex flex-wrap items-center gap-3 border-t py-3 first:border-0">
+        <span className="flex h-12 w-8 shrink-0 items-center justify-center rounded-md bg-raised text-muted-foreground">
+          <CloudOffIcon className="size-4" />
+        </span>
+        <p className="min-w-48 flex-1 text-sm">{m.needs_mirror({ error: need.error })}</p>
+        <Button size="sm" variant="outline" className={actionClass} asChild>
+          <Link to="/settings">{m.needs_mirror_action()}</Link>
+        </Button>
+      </li>
+    );
+  }
   if (need.kind === "update") {
     const d = need.device;
     return (
@@ -69,7 +82,13 @@ export function NeedsCard({ needs, serverVersion }: { needs: Need[]; serverVersi
         <ul>
           {needs.map((n) => (
             <NeedRow
-              key={n.kind === "update" ? `update-${n.device.id}` : `${n.kind}-${n.game.id}`}
+              key={
+                n.kind === "update"
+                  ? `update-${n.device.id}`
+                  : n.kind === "mirror"
+                    ? "mirror"
+                    : `${n.kind}-${n.game.id}`
+              }
               need={n}
               serverVersion={serverVersion}
             />

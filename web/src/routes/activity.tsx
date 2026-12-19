@@ -24,7 +24,7 @@ function ActivityPage() {
           ) : activity.data.length === 0 ? (
             <p className="text-center text-sm text-muted-foreground">{m.activity_empty()}</p>
           ) : (
-            <ActivityList items={activity.data} />
+            <ActivityList items={activity.data} heading="h2" />
           )}
         </CardContent>
       </Card>

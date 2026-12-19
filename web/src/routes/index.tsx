@@ -30,7 +30,7 @@ function Overview() {
       </PageHeader>
 
       {o && games.data && devices.data ? (
-        <NeedsCard needs={needs(games.data, devices.data)} serverVersion={o.version} />
+        <NeedsCard needs={needs(games.data, devices.data, o.mirror)} serverVersion={o.version} />
       ) : (
         <Skeleton className="h-24" />
       )}
