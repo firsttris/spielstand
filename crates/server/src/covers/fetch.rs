@@ -135,17 +135,21 @@ pub async fn locate(
     cover_urls(source, &body)
 }
 
-/// Downloads one cover; `Ok(None)` when Steam has none (404), an error when it may work later.
+/// Downloads one cover; `Ok(None)` when Steam has none that can be kept (a client error such as
+/// 404 but not 429, or an answer too large to be a cover), an error when it may work later. A
+/// lasting failure must be a miss: an error ends the round, and the same app would end every round.
 pub async fn download(http: &reqwest::Client, url: &str) -> anyhow::Result<Option<Vec<u8>>> {
     let mut res = http.get(url).send().await?;
-    if res.status() == reqwest::StatusCode::NOT_FOUND {
+    if res.status().is_client_error() && res.status() != reqwest::StatusCode::TOO_MANY_REQUESTS {
         return Ok(None);
     }
     res = res.error_for_status()?;
     let mut bytes = Vec::new();
     while let Some(chunk) = res.chunk().await? {
         bytes.extend_from_slice(&chunk);
-        anyhow::ensure!(bytes.len() <= MAX_COVER, "cover too large");
+        if bytes.len() > MAX_COVER {
+            return Ok(None);
+        }
     }
     Ok(Some(bytes))
 }

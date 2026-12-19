@@ -139,22 +139,24 @@ async fn a_cover_that_can_never_be_stored_does_not_block_the_others() {
     let app = Router::new()
         .route(
             "/IStoreBrowseService/GetItems/v1/",
-            get(|Query(q): Query<std::collections::HashMap<String, String>>| async move {
-                let input: serde_json::Value = serde_json::from_str(&q["input_json"]).unwrap();
-                let items: Vec<_> = input["ids"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .map(|id| {
-                        let app = id["appid"].as_u64().unwrap();
-                        serde_json::json!({ "appid": app, "assets": {
-                            "asset_url_format": format!("steam/apps/{app}/${{FILENAME}}"),
-                            "library_capsule_2x": "cover.jpg",
-                        }})
-                    })
-                    .collect();
-                axum::Json(serde_json::json!({ "response": { "store_items": items } }))
-            }),
+            get(
+                |Query(q): Query<std::collections::HashMap<String, String>>| async move {
+                    let input: serde_json::Value = serde_json::from_str(&q["input_json"]).unwrap();
+                    let items: Vec<_> = input["ids"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|id| {
+                            let app = id["appid"].as_u64().unwrap();
+                            serde_json::json!({ "appid": app, "assets": {
+                                "asset_url_format": format!("steam/apps/{app}/${{FILENAME}}"),
+                                "library_capsule_2x": "cover.jpg",
+                            }})
+                        })
+                        .collect();
+                    axum::Json(serde_json::json!({ "response": { "store_items": items } }))
+                },
+            ),
         )
         .route(
             "/store_item_assets/steam/apps/100/cover.jpg",
