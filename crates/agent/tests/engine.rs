@@ -341,3 +341,49 @@ fn install_folders_and_the_full_scan_do_not_wait_for_each_other() {
         }
     }
 }
+
+/// A game that runs while the whole manifest is looked through makes its save folders then: once
+/// the scan goes on, it looks at the disk as it is, not as it was before it waited, as Ludusavi's
+/// own lookup would.
+#[test]
+fn saves_made_while_the_full_scan_waits_are_found() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let prefix = dir.path().join("Games/wine");
+    let roaming = prefix.join("drive_c/users/steamuser/AppData/Roaming");
+    std::fs::create_dir_all(&roaming).unwrap();
+    let manifest: Manifest = serde_yaml::from_str(
+        r#"
+A: { files: { <home>/Dev/A: {}, <winAppData>/Dev/A: {} } }
+B: { files: { <home>/Dev/B: {} } }
+C: { files: { <winAppData>/Dev/C: {} } }
+"#,
+    )
+    .unwrap();
+    let config = Config {
+        roots: vec![
+            Root::new(home.to_string_lossy().to_string(), Store::OtherHome),
+            Root::new(prefix.to_string_lossy().to_string(), Store::OtherWine),
+        ],
+        ..Config::default()
+    };
+    let engine = std::sync::Arc::new(Ludusavi::with(
+        config,
+        manifest,
+        StrictPath::from(dir.path().join("app")),
+    ));
+    engine.pause(true);
+    let scanning = {
+        let engine = engine.clone();
+        std::thread::spawn(move || engine.games_with_saves())
+    };
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    assert!(!scanning.is_finished(), "the scan waits while a game runs");
+    for save in [home.join("Dev/B"), roaming.join("Dev/C")] {
+        std::fs::create_dir_all(&save).unwrap();
+        std::fs::write(save.join("save"), "1").unwrap();
+    }
+    engine.pause(false);
+    assert_eq!(scanning.join().unwrap(), vec!["B", "C"]);
+}
