@@ -26,6 +26,8 @@ pub struct Start<'a> {
     pub mode: SaveMode,
     /// A Steam Cloud game that is not loaded automatically.
     pub steam_cloud_skipped: bool,
+    /// `base` is this PC's own state still waiting in the outbox: the PC is ahead, not behind.
+    pub base_unsent: bool,
 }
 
 pub fn notice(game: &str, start: &Start<'_>) -> Option<Notice> {
@@ -42,7 +44,7 @@ pub fn notice(game: &str, start: &Start<'_>) -> Option<Notice> {
     {
         return Some(Notice::OpenConflict { device });
     }
-    let behind = start.base != Some(head.id.as_str());
+    let behind = start.base != Some(head.id.as_str()) && !start.base_unsent;
     (behind && start.mode == SaveMode::Sync && !start.steam_cloud_skipped)
         .then_some(Notice::NotLoaded { device })
 }
@@ -54,7 +56,11 @@ impl Agent {
             return;
         };
         let base = self.store.base(game).await.ok().flatten();
+        let pending = self.store.pending().await.unwrap_or_default();
         let start = Start {
+            base_unsent: base
+                .as_ref()
+                .is_some_and(|b| pending.iter().any(|p| p.meta.id == b.version)),
             heads: &heads,
             base: base.as_ref().map(|b| b.version.as_str()),
             mode: self.effective_mode(game).0,
@@ -111,6 +117,7 @@ mod tests {
             base,
             mode,
             steam_cloud_skipped: false,
+            base_unsent: false,
         }
     }
 
