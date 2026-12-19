@@ -80,7 +80,9 @@ In short per area; the details are on the linked page of the [documentation](htt
 | ☁️ [Backup and recovery](https://firsttris.github.io/spielstand/recovery.html) | Mirror of every version to Google Drive, any rclone remote or a folder; a lost server is rebuilt from it with one command |
 | 📦 [Coming from Ludusavi](https://firsttris.github.io/spielstand/ludusavi.html) | Takes over simple and differential backups, folders and ZIPs, also from Google Drive, with their date and comment |
 
-Also: a live view of which PC plays what right now and which PCs are behind,
+Also: [cover art](https://firsttris.github.io/spielstand/configuration.html#cover-art) for every
+Steam game, fetched once by the server (off with one setting), a live view of which PC plays what
+right now and which PCs are behind,
 [agent updates](https://firsttris.github.io/spielstand/installation.html#updating) from the web UI,
 [every setting](https://firsttris.github.io/spielstand/configuration.html) of server and agent,
 a [password reset](https://firsttris.github.io/spielstand/recovery.html#forgotten-password),

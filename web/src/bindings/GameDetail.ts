@@ -8,4 +8,8 @@ export type GameDetail = { id: string, title: string | null, head: string | null
 /**
  * The mode is the server's default, not set for this game.
  */
-modeIsDefault: boolean, locations: Array<GameLocation>, alerts: Array<Alert>, };
+modeIsDefault: boolean, locations: Array<GameLocation>, alerts: Array<Alert>, 
+/**
+ * The server has a cover picture for the game (`/api/games/{id}/cover`).
+ */
+cover: boolean, };

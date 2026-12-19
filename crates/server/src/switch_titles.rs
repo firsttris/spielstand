@@ -77,7 +77,7 @@ pub async fn run(state: AppState) {
         *state.switch_titles.write().unwrap() = titles;
     }
     loop {
-        if !is_fresh(&cache).await {
+        if !is_fresh(&cache, MAX_AGE).await {
             match refresh(&state).await {
                 Ok(n) => tracing::info!("switch titles: {n} names"),
                 Err(e) => tracing::warn!("switch titles: {e:#}"),
@@ -91,13 +91,13 @@ async fn read_cache(path: &Path) -> anyhow::Result<BTreeMap<String, String>> {
     Ok(serde_json::from_slice(&tokio::fs::read(path).await?)?)
 }
 
-async fn is_fresh(path: &Path) -> bool {
+pub(crate) async fn is_fresh(path: &Path, max_age: Duration) -> bool {
     tokio::fs::metadata(path)
         .await
         .and_then(|m| m.modified())
         .ok()
         .and_then(|t| t.elapsed().ok())
-        .is_some_and(|age| age < MAX_AGE)
+        .is_some_and(|age| age < max_age)
 }
 
 /// Fetches the list from `SPIELSTAND_SWITCH_TITLES`, keeps it as the cache and in memory.
@@ -118,7 +118,7 @@ pub async fn refresh(state: &AppState) -> anyhow::Result<usize> {
 }
 
 /// A URL is downloaded; anything else is a file (offline use, tests).
-async fn fetch(source: &str, to: &Path) -> anyhow::Result<()> {
+pub(crate) async fn fetch(source: &str, to: &Path) -> anyhow::Result<()> {
     if !(source.starts_with("https://") || source.starts_with("http://")) {
         tokio::fs::copy(source, to).await?;
         return Ok(());

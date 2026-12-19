@@ -15,8 +15,22 @@ Every setting is an environment variable (or the matching command-line flag, e.g
 | `SPIELSTAND_AGENT_DIR` | `/usr/share/spielstand/agent` | agent binaries served at `/download/agent/<arch>` |
 | `SPIELSTAND_SECURE_COOKIES` | `false` | set `true` behind HTTPS |
 | `SPIELSTAND_SWITCH_TITLES` | titledb's `US.en.json` | names of Switch titles the emulator did not give: a URL or a file, loaded weekly; empty turns it off |
+| `SPIELSTAND_COVERS` | `true` | fetch each game's [cover](#cover-art) from Steam once; `false` contacts neither Steam nor GitHub for covers |
+| `SPIELSTAND_STEAM_IDS` | Ludusavi's `manifest.yaml` | which Steam app a game is: the Ludusavi manifest as a URL or a file, loaded weekly |
 | `RCLONE_CONFIG` | `/data/rclone/rclone.conf` | in the image |
 | `RUST_LOG` | `info` | log level |
+
+### Cover art
+
+The web UI shows each game's portrait cover. The server takes the game's Steam id from the
+[Ludusavi manifest](https://github.com/mtkennerly/ludusavi-manifest), asks Steam where the cover
+is and downloads it once into `<data>/covers`; the browser loads it only from the server, never from
+Steam. At most one picture a second and 100 games per round; a game Steam has no cover for is asked
+again after 30 days. Games without one (Switch, custom games, a server without internet) keep a
+coloured tile with their initials. The pictures belong to their publishers and are only shown to
+you. With `SPIELSTAND_COVERS=false` nothing is downloaded; covers already fetched are still shown.
+They are not part of the [mirror](recovery.md#what-the-mirror-holds): a rebuilt server fetches them
+again.
 
 ### Commands
 

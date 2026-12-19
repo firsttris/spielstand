@@ -5,7 +5,15 @@ use spielstand_protocol::MirrorStatus;
 use tokio::sync::{Notify, Semaphore};
 use tower_http::trace::TraceLayer;
 
-use crate::{db::Db, hub::Hub, routes, settings::Settings, switch_titles::SwitchTitles, throttle::Throttle};
+use crate::{
+    covers::{self, Covers},
+    db::Db,
+    hub::Hub,
+    routes,
+    settings::Settings,
+    switch_titles::SwitchTitles,
+    throttle::Throttle,
+};
 
 /// Packages above this size are refused (saves are small; this guards the disk).
 pub const MAX_PACKAGE: u64 = 4 * 1024 * 1024 * 1024;
@@ -21,6 +29,7 @@ pub struct AppState {
     pub logins: Throttle,
     pub pairings: Throttle,
     pub switch_titles: SwitchTitles,
+    pub covers: Covers,
     pub(crate) upload_validation: Arc<Semaphore>,
 }
 
@@ -36,6 +45,9 @@ impl AppState {
             last_ok: None,
             last_error: None,
         };
+        let covers = Covers::new(std::sync::RwLock::new(
+            covers::store::load(&settings.data_dir).await,
+        ));
         Ok(Self {
             db,
             settings: Arc::new(settings),
@@ -45,6 +57,7 @@ impl AppState {
             logins: Throttle::new(10, std::time::Duration::from_secs(60)),
             pairings: Throttle::new(20, std::time::Duration::from_secs(60)),
             switch_titles: SwitchTitles::default(),
+            covers,
             upload_validation: Arc::new(Semaphore::new(2)),
         })
     }

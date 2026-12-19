@@ -60,6 +60,9 @@ shared! {
         /// An open alert: a newer save was replaced by an older one on some device.
         pub overwritten: bool,
         pub mode: SaveMode,
+        /// The server has a cover picture for the game (`/api/games/{id}/cover`).
+        #[serde(default)]
+        pub cover: bool,
     }
 
     #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -89,6 +92,9 @@ shared! {
         pub mode_is_default: bool,
         pub locations: Vec<GameLocation>,
         pub alerts: Vec<Alert>,
+        /// The server has a cover picture for the game (`/api/games/{id}/cover`).
+        #[serde(default)]
+        pub cover: bool,
     }
 
     #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
