@@ -111,3 +111,36 @@ async fn keeping_this_pcs_state_makes_it_the_current_one() {
         "the deck follows"
     );
 }
+
+#[tokio::test]
+async fn an_answer_given_in_the_service_clears_the_trays_conflict() {
+    let s = common::server().await;
+    let desktop = common::pc(&s, "desktop", false).await;
+    let laptop = common::pc(&s, "laptop", false).await;
+    desktop.write_save("day 1");
+    desktop.agent.after_session(common::GAME, 60).await.unwrap();
+    laptop
+        .agent
+        .sync_game(common::GAME, Mode::Background)
+        .await
+        .unwrap();
+    laptop.write_save("laptop, day 2");
+    laptop.offline().after_session(common::GAME, 60).await.unwrap();
+    desktop.write_save("desktop, day 2");
+    desktop.agent.after_session(common::GAME, 60).await.unwrap();
+    laptop
+        .agent
+        .sync_game(common::GAME, Mode::Background)
+        .await
+        .unwrap();
+    let tray = laptop.agent.status.subscribe();
+    assert!(tray.borrow().conflicts.contains(common::GAME));
+
+    let answered = laptop
+        .agent
+        .answer_conflict(common::GAME, spielstand_agent::Choice::Mine)
+        .await
+        .unwrap();
+    assert_eq!(answered, Some(spielstand_agent::Outcome::Uploaded));
+    assert!(tray.borrow().conflicts.is_empty());
+}

@@ -304,7 +304,11 @@ impl Agent {
         if !heads.open_branches.contains(&base.version) {
             return Ok(None);
         }
-        self.resolve(game, choice, &head.id).await.map(Some)
+        let outcome = self.resolve(game, choice, &head.id).await?;
+        // Like a flow: the tray follows (it is open still only if the head moved meanwhile).
+        self.status
+            .set_conflict(game, status::conflict_after(&outcome, true, false));
+        Ok(Some(outcome))
     }
 
     /// Acts on the answer to a conflict question; no answer keeps the local state.
