@@ -332,6 +332,16 @@ impl Ludusavi {
 }
 
 impl Ludusavi {
+    /// Waits while a game runs; whether it waited.
+    fn wait_while_paused(&self) -> bool {
+        let mut waited = false;
+        while self.paused.load(Ordering::Relaxed) {
+            std::thread::sleep(PAUSED_CHECK);
+            waited = true;
+        }
+        waited
+    }
+
     fn files_of(&self, game: &str, shared: bool) -> Vec<PathBuf> {
         let known = self.known();
         let Some(entry) = known.manifest.0.get(game) else {
@@ -396,27 +406,32 @@ impl Scanner for Ludusavi {
             let mut pace = self.pool.as_ref().map(|_| Pace::percent(BACKGROUND_PERCENT));
             let known = self.known();
             let games: Vec<&Game> = known.manifest.0.values().collect();
-            self.look(&games, Some(&Listings::default()), false, |lookup| {
-                let mut found: Vec<String> = vec![];
-                for (name, game) in &known.manifest.0 {
-                    let mut any = false;
-                    lookup.visit(name, game, |_| {
-                        any = true;
-                        std::ops::ControlFlow::Break(())
-                    });
-                    if any {
-                        found.push(name.clone());
+            let mut rest = known.manifest.0.iter().peekable();
+            let mut found: Vec<String> = vec![];
+            // After a wait the rest is looked through anew: the game that ran may have made
+            // folders that the listings and the Wine prefixes' index taken before do not show.
+            while rest.peek().is_some() {
+                self.look(&games, Some(&Listings::default()), false, |lookup| {
+                    for (name, game) in rest.by_ref() {
+                        let mut any = false;
+                        lookup.visit(name, game, |_| {
+                            any = true;
+                            std::ops::ControlFlow::Break(())
+                        });
+                        if any {
+                            found.push(name.clone());
+                        }
+                        if let Some(pace) = &mut pace {
+                            pace.breathe();
+                        }
+                        if self.wait_while_paused() {
+                            break;
+                        }
                     }
-                    if let Some(pace) = &mut pace {
-                        pace.breathe();
-                    }
-                    while self.paused.load(Ordering::Relaxed) {
-                        std::thread::sleep(PAUSED_CHECK);
-                    }
-                }
-                found.sort();
-                found
-            })
+                });
+            }
+            found.sort();
+            found
         };
         self.in_pool(all)
     }

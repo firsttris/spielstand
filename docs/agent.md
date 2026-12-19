@@ -25,7 +25,7 @@ versions, loads new ones from the server and asks when two PCs disagree.
 It stays in the background: the service runs at low CPU and disk priority, and the service file the
 install script writes holds it to one core. An update from the web UI keeps the service file; running
 the install script again writes a new one. The scan for games takes a tenth of a core, however long that takes, and waits while a game
-runs. It lists every folder at most once and tries a game's paths only where the folders they name
+runs (then it goes on with the disk as it is, saves the game made meanwhile included). It lists every folder at most once and tries a game's paths only where the folders they name
 exist (a Steam game only where its id is in `compatdata` and `userdata`, a Wine game only in the
 prefixes that have its first folder), and never in fewer places than Ludusavi itself would. It runs
 at most every 6 hours, also across restarts and updates, not at the 6 hours while a game it knows
