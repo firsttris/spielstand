@@ -69,3 +69,22 @@ async fn in_back_up_only_mode_nothing_is_behind() {
         "nothing is ever loaded here, so nothing was missed"
     );
 }
+
+#[tokio::test]
+async fn a_pc_whose_own_newer_state_waits_to_be_uploaded_is_not_behind() {
+    let s = server().await;
+    let desktop = pc(&s, "desktop", false).await;
+    desktop.write_save("day 1");
+    desktop.agent.after_session(GAME, 60).await.unwrap();
+    // Played offline: day 2 waits in the outbox, the server still has day 1 from this PC.
+    desktop.write_save("day 2");
+    desktop.offline().after_session(GAME, 60).await.unwrap();
+
+    // Back online, the service sees the game start before the outbox went up.
+    desktop.agent.game_started(GAME).await;
+    assert!(
+        desktop.ui.notices.lock().unwrap().is_empty(),
+        "nothing newer is on the server: {:?}",
+        desktop.ui.notices.lock().unwrap()
+    );
+}
