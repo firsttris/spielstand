@@ -27,4 +27,9 @@ prefix?: string | null,
  * The game's name when its id is not one (`Switch 0100F2C0115B6000`), as the device's
  * emulator knows it.
  */
-title?: string | null, };
+title?: string | null, 
+/**
+ * The second state this one grew from, for a version that keeps both sides of a
+ * conflict ("keep both" in the web UI): `parent` is the head it replaced, this the branch.
+ */
+mergedFrom?: string | null, };

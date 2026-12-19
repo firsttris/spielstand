@@ -68,6 +68,17 @@ impl TestServer {
             .header("x-spielstand-csrf", "1")
     }
 
+    /// The web UI's view of a game (`/api/games/…`, the name encoded in `path`).
+    pub async fn detail(&self, path: &str) -> serde_json::Value {
+        self.admin(reqwest::Method::GET, path)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap()
+    }
+
     pub async fn pair(&self, name: &str) -> TestAgent {
         self.pair_again(name, None).await
     }
@@ -133,6 +144,11 @@ impl TestServer {
     }
 }
 
+/// What the web UI showed of a game: the head and the open branches, as it sends them back.
+pub fn seen(detail: &serde_json::Value) -> serde_json::Value {
+    serde_json::json!({ "head": detail["head"], "openBranches": detail["openBranches"] })
+}
+
 /// Packs one save file with the given content into a version of `game`.
 pub fn version(
     dir: &Path,
@@ -140,18 +156,33 @@ pub fn version(
     content: &str,
     parent: Option<&str>,
 ) -> (VersionMeta, std::path::PathBuf) {
+    version_files(dir, game, &[("save.dat", content)], parent, Some(60))
+}
+
+/// Packs save files (name, content) under `<home>/.local/share/G/` into a version of `game`.
+pub fn version_files(
+    dir: &Path,
+    game: &str,
+    files: &[(&str, &str)],
+    parent: Option<&str>,
+    session_seconds: Option<u64>,
+) -> (VersionMeta, std::path::PathBuf) {
     let id = spielstand_core::new_version_id(Utc::now());
-    let file = dir.join(format!("{id}.sav"));
-    std::fs::write(&file, content).unwrap();
+    let work = dir.join(&id);
+    std::fs::create_dir_all(&work).unwrap();
+    let sources: Vec<Source> = files
+        .iter()
+        .map(|(name, content)| {
+            let path = work.join(name);
+            std::fs::write(&path, content).unwrap();
+            Source {
+                portable: format!("<home>/.local/share/G/{name}"),
+                path,
+            }
+        })
+        .collect();
     let blob = dir.join(format!("{id}.tar.zst"));
-    let packed = pack::pack(
-        &[Source {
-            portable: "<home>/.local/share/G/save.dat".into(),
-            path: file,
-        }],
-        &blob,
-    )
-    .unwrap();
+    let packed = pack::pack(&sources, &blob).unwrap();
     let meta = VersionMeta {
         id,
         game: game.into(),
@@ -159,13 +190,14 @@ pub fn version(
         device: String::new(),
         created_at: Utc::now(),
         trigger: Trigger::Session,
-        session_seconds: Some(60),
+        session_seconds,
         content_hash: packed.content_hash,
         blob_sha256: packed.blob_sha256,
         blob_size: packed.blob_size,
         files: packed.files,
         prefix: None,
         title: None,
+        merged_from: None,
     };
     (meta, blob)
 }

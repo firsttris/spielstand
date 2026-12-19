@@ -1,18 +1,23 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { HistoryIcon } from "lucide-react";
 import type { Alert } from "@/bindings/Alert";
+import type { SeenState } from "@/bindings/SeenState";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { dateTime } from "@/lib/format";
+import { stateChanged } from "@/lib/seen";
 import { m } from "@/paraglide/messages";
 
 /** A newer save another program replaced with an older one, and the way back. */
-function AlertRow({ alert }: { alert: Alert }) {
+type Props = { seen: SeenState; onStateChanged: () => void };
+
+function AlertRow({ alert, seen, onStateChanged }: Props & { alert: Alert }) {
   const client = useQueryClient();
   const refresh = () => client.invalidateQueries({ queryKey: ["game", alert.game] });
   const restore = useMutation({
-    mutationFn: () => api.restore(alert.game, alert.deviceId, alert.lostVersion),
-    onSuccess: refresh,
+    mutationFn: () => api.restore(alert.game, alert.deviceId, alert.lostVersion, seen),
+    onError: (e) => stateChanged(e) && onStateChanged(),
+    onSettled: refresh,
   });
   const dismiss = useMutation({ mutationFn: () => api.dismissAlert(alert.id), onSuccess: refresh });
   return (
@@ -43,17 +48,20 @@ function AlertRow({ alert }: { alert: Alert }) {
         {restore.isSuccess && (
           <span className="text-[13px] text-success">{m.alert_sent({ device: alert.deviceName })}</span>
         )}
-        {restore.error && <span className="text-[13px] text-destructive">{restore.error.message}</span>}
+        {restore.error && !stateChanged(restore.error) && (
+          <span className="text-[13px] text-destructive">{restore.error.message}</span>
+        )}
       </div>
     </section>
   );
 }
 
-export function OverwriteAlerts({ alerts }: { alerts: Alert[] }) {
+/** `seen`: the game's state the page shows, which loading the lost state starts from. */
+export function OverwriteAlerts({ alerts, ...props }: Props & { alerts: Alert[] }) {
   return (
     <>
       {alerts.map((a) => (
-        <AlertRow key={a.id} alert={a} />
+        <AlertRow key={a.id} alert={a} {...props} />
       ))}
     </>
   );
