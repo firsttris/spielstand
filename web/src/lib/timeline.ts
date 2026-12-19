@@ -19,11 +19,32 @@ export type Edge = { from: { row: number; lane: number }; to: { row: number; lan
 
 export type Timeline<T extends Node> = { nodes: Placed<T>[]; edges: Edge[]; lanes: number };
 
+/** Newest first, but never a parent above one of its children: a version's time comes from its
+ * device's clock, and two devices' clocks may disagree. */
+function order<T extends Node>(versions: readonly T[]): T[] {
+  const rest = [...versions].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const unplacedChildren = new Map<string, number>();
+  for (const v of rest)
+    if (v.parent) unplacedChildren.set(v.parent, (unplacedChildren.get(v.parent) ?? 0) + 1);
+  const ordered: T[] = [];
+  while (rest.length > 0) {
+    // A cycle cannot happen, but must not hang the page either: then the newest goes first.
+    const i = Math.max(
+      0,
+      rest.findIndex((v) => !unplacedChildren.get(v.id)),
+    );
+    const next = rest.splice(i, 1)[0] as T;
+    ordered.push(next);
+    if (next.parent) unplacedChildren.set(next.parent, (unplacedChildren.get(next.parent) ?? 1) - 1);
+  }
+  return ordered;
+}
+
 /** Each lane remembers the version it waits for (the parent of the dot above it). A version
  * takes the lane that waits for it, or the first free one; lane 0 waits for the current state from
  * the start, so its line of descent is the straight one. Pure: the same versions give the same picture. */
 export function layout<T extends Node>(versions: readonly T[]): Timeline<T> {
-  const sorted = [...versions].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const sorted = order(versions);
   const known = new Set(sorted.map((v) => v.id));
   const children = new Map<string, number>();
   for (const v of sorted) {
