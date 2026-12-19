@@ -279,7 +279,7 @@ impl Agent {
             self.places_changed.notify_one();
         }
         let scanner = self.scanner.clone();
-        disk::snapshot(
+        let made = disk::snapshot(
             &self.dirs,
             &self.store,
             scanner.as_ref(),
@@ -288,7 +288,12 @@ impl Agent {
             trigger,
             seconds,
         )
-        .await
+        .await;
+        // A new version waits in the outbox: offline no flush follows to show it
+        if matches!(made, Ok(Some(_))) {
+            self.refresh_status().await;
+        }
+        made
     }
 
     /// The state to put back if writing fails: a fresh snapshot, or the base it equals.
