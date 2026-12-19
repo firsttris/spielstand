@@ -1,0 +1,55 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { SettingsIcon, Trash2Icon } from "lucide-react";
+import { useState } from "react";
+import type { Device } from "@/bindings/Device";
+import { GameFolders } from "@/components/game-folders";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Separator } from "@/components/ui/misc";
+import { api } from "@/lib/api";
+import { m } from "@/paraglide/messages";
+
+/** What is changed about a device rarely: its game folders, and removing it (with a question). */
+export function DeviceManage({ device }: { device: Device }) {
+  const [open, setOpen] = useState(false);
+  const client = useQueryClient();
+  const remove = useMutation({
+    mutationFn: () => api.removeDevice(device.id),
+    onSuccess: () => {
+      setOpen(false);
+      return client.invalidateQueries({ queryKey: ["devices"] });
+    },
+  });
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button variant="ghost" size="sm" className="self-start text-muted-foreground">
+          <SettingsIcon /> {m.device_manage()}
+        </Button>
+      </DialogTrigger>
+      <DialogContent>
+        <div className="flex flex-col gap-1 pr-6">
+          <DialogTitle>{m.device_manage_title({ device: device.name })}</DialogTitle>
+          <DialogDescription>{m.device_manage_text()}</DialogDescription>
+        </div>
+        <GameFolders device={device} />
+        <Separator />
+        <div className="flex flex-col gap-2">
+          <p className="text-[13px] text-muted-foreground">{m.device_remove_text()}</p>
+          <Button
+            variant="outline"
+            size="sm"
+            className="self-start border-destructive/50 text-destructive hover:bg-destructive-muted hover:text-destructive"
+            disabled={remove.isPending}
+            onClick={() =>
+              window.confirm(m.device_remove_confirm({ device: device.name })) && remove.mutate()
+            }
+          >
+            <Trash2Icon /> {m.device_remove()}
+          </Button>
+          {remove.error && <p className="text-[13px] text-destructive">{remove.error.message}</p>}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

@@ -80,21 +80,27 @@ test("game folders are set per device", async ({ page }) => {
   await login(page, "/devices");
   const living = page.getByRole("region", { name: "Wohnzimmer-PC" });
   await expect(living.getByText("Stellwerk")).toBeVisible();
-  const folders = living.getByLabel("Spiele-Ordner");
+  await expect(living.getByLabel("Spiele-Ordner")).toHaveCount(0);
+  await living.getByRole("button", { name: "Verwalten" }).click();
+  const dialog = page.getByRole("dialog", { name: "Wohnzimmer-PC verwalten" });
+  const folders = dialog.getByLabel("Spiele-Ordner");
   await expect(folders).toHaveValue("~/Games");
   await folders.fill("~/Games\n/mnt/spiele");
-  await living.getByRole("button", { name: "Ordner speichern" }).click();
-  await expect(living.getByText("Gespeichert. Das Gerät sucht jetzt dort.")).toBeVisible();
+  await dialog.getByRole("button", { name: "Ordner speichern" }).click();
+  await expect(dialog.getByText("Gespeichert. Das Gerät sucht jetzt dort.")).toBeVisible();
   await page.reload();
-  await expect(page.getByRole("region", { name: "Wohnzimmer-PC" }).getByLabel("Spiele-Ordner")).toHaveValue(
-    "~/Games\n/mnt/spiele",
-  );
+  await page
+    .getByRole("region", { name: "Wohnzimmer-PC" })
+    .getByRole("button", { name: "Verwalten" })
+    .click();
+  await expect(page.getByRole("dialog").getByLabel("Spiele-Ordner")).toHaveValue("~/Games\n/mnt/spiele");
 });
 
 // Changes what the overview shows, so it runs last.
 test("an overwritten save is shown, can be brought back and dismissed", async ({ page }) => {
   await login(page);
-  await expect(page.getByText("1 Spielstand/Spielstände durch ältere ersetzt")).toBeVisible();
+  const needs = page.getByRole("region", { name: "Braucht dich" });
+  await expect(needs.getByText(/Bei Baldur's Gate 3 hat ein anderes Programm/)).toBeVisible();
   await page.getByRole("link", { name: "Baldur's Gate 3" }).first().click();
   const alert = page.getByRole("alert", { name: "Älterer Spielstand eingespielt" });
   await expect(
@@ -106,7 +112,9 @@ test("an overwritten save is shown, can be brought back and dismissed", async ({
   await alert.getByRole("button", { name: "Ausblenden" }).click();
   await expect(alert).toBeHidden();
   await page.goto("/");
-  await expect(page.getByText("1 Spielstand/Spielstände durch ältere ersetzt")).toBeHidden();
+  await expect(page.getByRole("region", { name: "Braucht dich" }).getByText(/Baldur's Gate 3/)).toHaveCount(
+    0,
+  );
 });
 
 test("games show their cover from this server, others keep the tile with initials", async ({ page }) => {
@@ -126,4 +134,61 @@ test("games show their cover from this server, others keep the tile with initial
   await page.getByRole("link", { name: "Hades II" }).click();
   await expect(page.locator("header [data-cover=image]")).toBeVisible();
   expect(outside).toEqual([]);
+});
+
+test("the versions are a graph: a conflict forks from the common ancestor", async ({ page }) => {
+  await login(page, "/games/Stardew%20Valley");
+  const versions = page.getByRole("list", { name: "Versionen" });
+  await expect(versions.getByRole("button")).not.toHaveCount(0);
+  const ancestor = versions.getByRole("button").filter({ hasText: "Gemeinsamer Ursprung" });
+  await expect(ancestor).toHaveCount(1);
+  await expect(ancestor).toContainText("Arbeitszimmer");
+  // Device and play time per version (the Wohnzimmer-PC's side of the fork).
+  await expect(
+    versions
+      .getByRole("button")
+      .filter({ hasText: "Wohnzimmer-PC" })
+      .filter({ hasText: "1 h 05 min gespielt" }),
+  ).toHaveCount(1);
+  // Selecting a version still fills the panel next to it.
+  await ancestor.click();
+  await expect(ancestor).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("region", { name: /· Arbeitszimmer$/ })).toBeVisible();
+});
+
+test("a device is removed only from its dialog and after a question", async ({ page }) => {
+  await login(page, "/devices");
+  const office = page.getByRole("region", { name: "Arbeitszimmer" });
+  await expect(office.getByRole("button", { name: "Gerät entfernen" })).toHaveCount(0);
+  await office.getByRole("button", { name: "Verwalten" }).click();
+  const dialog = page.getByRole("dialog", { name: "Arbeitszimmer verwalten" });
+  page.once("dialog", (d) => {
+    expect(d.message()).toContain("Arbeitszimmer entfernen?");
+    d.dismiss();
+  });
+  await dialog.getByRole("button", { name: "Gerät entfernen" }).click();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("region", { name: "Arbeitszimmer" })).toBeVisible();
+});
+
+test("activity is grouped by day, a burst of events carries one time", async ({ page }) => {
+  await login(page, "/activity");
+  const today = page.getByRole("region", { name: "Heute" });
+  await expect(today).toBeVisible();
+  const times = today.locator("time:not(.invisible)");
+  const all = today.locator("time");
+  expect(await times.count()).toBeLessThan(await all.count());
+});
+
+test("long paths are shortened in the middle and can be copied whole", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await login(page, "/games/Hades%20II");
+  const deck = devices(page).getByRole("listitem", { name: "Steam Deck" });
+  const path = deck.locator("code[title]").first();
+  const full = await path.getAttribute("title");
+  expect(full).toContain("/run/media/deck/SD/Games/Hades II/prefix");
+  await deck.getByRole("button", { name: "Pfad kopieren" }).first().click();
+  await expect(deck.getByRole("button", { name: "Kopiert" }).first()).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(full);
 });

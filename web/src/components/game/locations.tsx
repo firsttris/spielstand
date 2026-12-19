@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Dot } from "@/components/ui/misc";
+import { PathText } from "@/components/ui/path-text";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api } from "@/lib/api";
 import { type Need, type Standing, viewLocation } from "@/lib/locations";
@@ -179,12 +180,7 @@ function LocationRow({
         </span>
       </div>
       {location.report?.location && (
-        <code
-          className="truncate pl-6 font-mono text-xs text-muted-foreground"
-          title={location.report.location}
-        >
-          {location.report.location}
-        </code>
+        <PathText path={location.report.location} className="pl-6 text-muted-foreground" />
       )}
       <div className="pl-6 empty:hidden">
         <NeedNote game={game} location={location} need={view.need} />

@@ -35,7 +35,15 @@ function Games() {
       </PageHeader>
       <Card>
         <CardContent className="px-3 pt-3">
-          {games.data ? <GameTable games={shown} /> : <Skeleton className="h-64" />}
+          {!games.data ? (
+            <Skeleton className="h-64" />
+          ) : shown.length === 0 && games.data.length > 0 ? (
+            <p className="px-3 py-6 text-center text-sm text-muted-foreground">
+              {m.games_no_match({ query: query.trim() })}
+            </p>
+          ) : (
+            <GameTable games={shown} />
+          )}
         </CardContent>
       </Card>
     </>

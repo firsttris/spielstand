@@ -8,10 +8,11 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/input";
 import { Separator } from "@/components/ui/misc";
+import { PathText } from "@/components/ui/path-text";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api } from "@/lib/api";
-import { type Change, diffFiles, shortPath } from "@/lib/diff";
-import { dateTime } from "@/lib/format";
+import { type Change, diffFiles } from "@/lib/diff";
+import { bytes, dateTime } from "@/lib/format";
 import { m } from "@/paraglide/messages";
 import { versionText } from "./version-label";
 
@@ -79,8 +80,7 @@ export function VersionPanel({
           {changes.map((c) => (
             <li
               key={c.path}
-              className="flex items-center gap-2.5 border-b border-border/50 px-3 py-2 last:border-0"
-              title={c.path}
+              className="flex items-center gap-2.5 border-b border-border/50 px-3 py-1.5 last:border-0"
             >
               <Badge
                 variant={changeBadge[c.change].variant}
@@ -88,7 +88,8 @@ export function VersionPanel({
               >
                 {changeBadge[c.change].text()}
               </Badge>
-              <span className="min-w-0 truncate font-mono text-xs">{shortPath(c.path)}</span>
+              <PathText path={c.path} max={40} className="min-w-0 flex-1" />
+              <span className="shrink-0 font-mono text-xs text-muted-foreground">{bytes(c.size)}</span>
             </li>
           ))}
         </ul>

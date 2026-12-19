@@ -4,7 +4,6 @@ import { ActivityList } from "@/components/activity-list";
 import { Card, CardContent } from "@/components/ui/card";
 import { NarrowPage, PageHeader, Skeleton } from "@/components/ui/misc";
 import { api } from "@/lib/api";
-import { dateTime } from "@/lib/format";
 import { m } from "@/paraglide/messages";
 
 export const Route = createFileRoute("/activity")({ component: ActivityPage });
@@ -25,7 +24,7 @@ function ActivityPage() {
           ) : activity.data.length === 0 ? (
             <p className="text-center text-sm text-muted-foreground">{m.activity_empty()}</p>
           ) : (
-            <ActivityList items={activity.data} when={dateTime} />
+            <ActivityList items={activity.data} />
           )}
         </CardContent>
       </Card>

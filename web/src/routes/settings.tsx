@@ -7,7 +7,7 @@ import { modeText } from "@/components/mode-label";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/input";
-import { NarrowPage, PageHeader } from "@/components/ui/misc";
+import { NarrowPage, PageHeader, Skeleton } from "@/components/ui/misc";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api } from "@/lib/api";
 import { relative } from "@/lib/format";
@@ -48,7 +48,9 @@ function Settings() {
             {m.default_mode_text()} {settings.data && modeText(settings.data.defaultMode)}
           </CardDescription>
         </div>
-        {settings.data && (
+        {!settings.data ? (
+          <Skeleton className="h-10 w-48" />
+        ) : (
           <Select
             value={settings.data.defaultMode}
             onValueChange={(v) => defaultMode.mutate(v as SaveMode)}

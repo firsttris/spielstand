@@ -5,6 +5,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, Label, Textarea } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/misc";
+import { PathText } from "@/components/ui/path-text";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api } from "@/lib/api";
 import { type CustomGameForm, emptyForm, toCustomGame, toForm } from "@/lib/custom-games";
@@ -48,9 +50,11 @@ function CustomGameItem({ row, onEdit }: { row: CustomGameRow; onEdit: () => voi
           </Button>
         </span>
       </div>
-      <ul className="flex flex-col gap-0.5 font-mono text-xs text-muted-foreground">
+      <ul className="flex flex-col text-muted-foreground">
         {row.game.files.map((f) => (
-          <li key={f}>{f}</li>
+          <li key={f} className="flex min-w-0">
+            <PathText path={f} />
+          </li>
         ))}
       </ul>
       {error && <p className="text-[13px] text-destructive">{error.message}</p>}
@@ -137,6 +141,7 @@ export function CustomGames() {
         </div>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
+        {!games.data && <Skeleton className="h-16" />}
         {games.data?.length === 0 && <p className="text-sm text-muted-foreground">{m.custom_empty()}</p>}
         {games.data && games.data.length > 0 && (
           <ul aria-label={m.custom_title()}>

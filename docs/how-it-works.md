@@ -68,7 +68,7 @@ one. The agent notices when a PC's saves become a version the server already kno
 descended from what the PC last had. It then:
 
 - records the change as a version, so nothing is lost,
-- raises an alert on the overview and the game's page: *on PC X the state from … was replaced by an
+- raises an alert on the game's page and a row in *Needs you* on the overview: *on PC X the state from … was replaced by an
   older one*,
 - in *Synchronize* mode, does not upload the older state as the current one; the PC catches up with
   the current state again.
@@ -121,7 +121,9 @@ folder:
 A conflict happens when a game was played on two PCs without a sync in between, for example on the
 Steam Deck in the garden without Wi-Fi. Both states are stored. The web UI shows them side by side
 with time, PC and play time; choosing one makes it the current state. The other one stays a version
-you can load any time.
+you can load any time. The overview lists every open conflict under *Needs you*, and the game's
+versions show it as a fork: two lines that grow from their *common ancestor*, the last state both PCs
+had.
 
 ![Choosing between two states of a game](screenshots/conflict.png)
 

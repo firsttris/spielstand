@@ -3,13 +3,13 @@
   "activity_empty": "Noch nichts passiert.",
   "activity_subtitle": "Was zwischen den Geräten passiert ist",
   "activity_title": "Letzte Aktivität",
+  "activity_today": "Heute",
+  "activity_yesterday": "Gestern",
   "alert_dismiss": "Ausblenden",
   "alert_restore": "Neueren Stand auf {device} zurückholen",
   "alert_sent": "An {device} geschickt.",
   "alert_text": "Auf {device} wurde der Stand vom {when} durch einen älteren ersetzt, vermutlich von einem anderen Programm. Der neuere ist gesichert.",
   "alert_title": "Älterer Spielstand eingespielt",
-  "alerts_text": "Die neueren sind gesichert und lassen sich auf der Seite des Spiels zurückholen.",
-  "alerts_title": "{n} Spielstand/Spielstände durch ältere ersetzt",
   "badge_branch": "Zweig",
   "badge_head": "Aktueller Stand",
   "badge_pinned": "Behalten",
@@ -29,8 +29,6 @@
   "conflict_title": "Auf zwei PCs gespielt",
   "conflict_when": "Gesichert",
   "conflict_why": "Anlass",
-  "conflicts_text": "Beide Stände sind gesichert. Wähle beim Spiel, mit welchem es weitergeht.",
-  "conflicts_title": "{n} Spiel(e) wurden auf zwei PCs gespielt",
   "copied": "Kopiert",
   "copy": "Kopieren",
   "custom_edit": "Bearbeiten",
@@ -52,19 +50,29 @@
   "default_mode_title": "Standardmodus",
   "detected_prefixr": "Prefixr",
   "detected_stellwerk": "Stellwerk",
-  "detected_title": "Gefunden auf dem Gerät",
-  "device_conflicts": "Offene Zweige",
-  "device_connected": "verbunden",
-  "device_idle": "nichts",
+  "device_branches": [
+    {
+      "declarations": ["input n", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "{n} offener Zweig",
+        "nPlural=other": "{n} offene Zweige"
+      }
+    }
+  ],
+  "device_idle_online": "Verbunden, spielt nichts",
+  "device_last_seen": "Zuletzt gesehen {when}",
+  "device_manage": "Verwalten",
+  "device_manage_text": "Spiele-Ordner und Entfernen. Was das Gerät gerade tut, steht auf der Karte.",
+  "device_manage_title": "{device} verwalten",
   "device_meta": "Agent {version} · {os}",
-  "device_now": "Spielt gerade",
   "device_offline": "Offline",
   "device_online": "Online",
   "device_playing": "Spielt",
   "device_playing_since": "{game} · seit {since}",
   "device_remove": "Gerät entfernen",
   "device_remove_confirm": "{device} entfernen? Der Verlauf bleibt, das Gerät muss neu gekoppelt werden.",
-  "device_seen": "Zuletzt gesehen",
+  "device_remove_text": "Entfernt das Gerät vom Server. Seine Versionen bleiben erhalten; um es wieder zu nutzen, wird es neu gekoppelt.",
   "devices_add": "Gerät hinzufügen",
   "devices_empty": "Noch kein Gerät gekoppelt. Über „Gerät hinzufügen“ bekommst du den Befehl für den ersten PC.",
   "devices_subtitle": "Alle PCs mit Agent, verbunden mit diesem Server",
@@ -84,7 +92,16 @@
   "event_started": "Spiel gestartet",
   "event_stopped": "Spiel beendet",
   "event_uploaded": "Neue Version hochgeladen",
-  "files_count": "{n} Datei(en)",
+  "files_count": [
+    {
+      "declarations": ["input n", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "{n} Datei",
+        "nPlural=other": "{n} Dateien"
+      }
+    }
+  ],
   "foreign_stellwerk": "Stellwerk synchronisiert diesen Spielstand noch mit. Die Ausnahme wird gerade eingetragen; bis Stellwerk sie übernommen hat, sichert Spielstand hier nur.",
   "foreign_syncthing": "Syncthing synchronisiert diesen Spielstand mit (Ordner {folder}). Solange er dort nicht ausgenommen ist, sichert Spielstand hier nur. Stelle das Spiel auf „Nur sichern“, wenn Syncthing ihn weiter verschieben soll.",
   "game_folders_save": "Ordner speichern",
@@ -93,9 +110,36 @@
   "game_folders_title": "Spiele-Ordner",
   "game_missing": "Dieses Spiel gibt es (noch) nicht.",
   "games_empty": "Noch keine Spiele. Sobald ein Agent läuft, erscheinen sie hier.",
+  "games_no_match": "Kein Spiel passt zu „{query}“.",
   "games_subtitle": "Jedes Spiel mit Spielständen auf einem deiner PCs",
-  "head_on": "Aktueller Stand auf {n} Gerät(en)",
-  "import_done": "{games} Spiel(e) mit {versions} Version(en) übernommen, {skipped} übersprungen.",
+  "head_on": [
+    {
+      "declarations": ["input n", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "Aktueller Stand auf {n} Gerät",
+        "nPlural=other": "Aktueller Stand auf {n} Geräten"
+      }
+    }
+  ],
+  "import_done": [
+    {
+      "declarations": [
+        "input games",
+        "input versions",
+        "input skipped",
+        "local gamesPlural = games: plural",
+        "local versionsPlural = versions: plural"
+      ],
+      "selectors": ["gamesPlural", "versionsPlural"],
+      "match": {
+        "gamesPlural=one, versionsPlural=one": "{games} Spiel mit {versions} Version übernommen, {skipped} übersprungen.",
+        "gamesPlural=one, versionsPlural=*": "{games} Spiel mit {versions} Versionen übernommen, {skipped} übersprungen.",
+        "gamesPlural=*, versionsPlural=one": "{games} Spiele mit {versions} Version übernommen, {skipped} übersprungen.",
+        "gamesPlural=*, versionsPlural=*": "{games} Spiele mit {versions} Versionen übernommen, {skipped} übersprungen."
+      }
+    }
+  ],
   "import_running": "Übernehme …",
   "import_source": "Ludusavi-Backup-Ordner oder rclone-Ziel",
   "import_start": "Übernehmen",
@@ -127,8 +171,16 @@
   "mirror_error": "Fehler",
   "mirror_how": "Kein Spiegel eingerichtet. Setze SPIELSTAND_MIRROR, z. B. auf ein rclone-Ziel wie gdrive:Spielstand.",
   "mirror_last": "Zuletzt abgeglichen",
-  "mirror_off": "aus",
-  "mirror_pending": "{n} warten",
+  "mirror_pending": [
+    {
+      "declarations": ["input n", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "{n} wartet",
+        "nPlural=other": "{n} warten"
+      }
+    }
+  ],
   "mirror_target": "Ziel",
   "mirror_text": "Jede Version wird zusätzlich außer Haus kopiert. Daraus lässt sich ein verlorener Server wiederherstellen.",
   "mirror_title": "Offsite-Spiegel",
@@ -141,7 +193,16 @@
   "mode_sync_text": "Spielstand lädt auf jedem PC den neuesten Stand, vor dem Start und im Hintergrund.",
   "mode_title": "Wer verschiebt die Spielstände?",
   "nav_activity": "Aktivität",
-  "nav_agents_online": "{online} von {total} Agenten online",
+  "nav_agents_online": [
+    {
+      "declarations": ["input total", "input online", "local totalPlural = total: plural"],
+      "selectors": ["totalPlural"],
+      "match": {
+        "totalPlural=one": "{online} von {total} Agent online",
+        "totalPlural=other": "{online} von {total} Agenten online"
+      }
+    }
+  ],
   "nav_devices": "Geräte",
   "nav_games": "Spiele",
   "nav_label": "Hauptnavigation",
@@ -151,12 +212,16 @@
   "nav_server_status": "Server",
   "nav_settings": "Einstellungen",
   "nav_version": "Version {version}",
+  "needs_conflict": "{game} wurde auf zwei PCs gespielt. Beide Stände sind gesichert; wähle, mit welchem es weitergeht.",
+  "needs_conflict_action": "Stand wählen",
+  "needs_overwritten": "Bei {game} hat ein anderes Programm einen älteren Stand über einen neueren gelegt. Der neuere ist gesichert.",
+  "needs_overwritten_action": "Ansehen",
+  "needs_title": "Braucht dich",
+  "needs_update": "{device} hat Agent {from}, der Server {to}.",
+  "needs_update_action": "Zum Gerät",
   "on_devices": "auf {devices}",
-  "overview_conflicts": "{n} Spiel(e) brauchen deine Wahl",
-  "overview_last": "{games} Spiele · letzte Version {when} auf {device} ({game})",
-  "overview_none": "Noch keine Version. Koppel einen PC, dann geht es los.",
-  "overview_subtitle": "Deine Spielstände auf allen Geräten",
   "overview_synced": "Alles synchron",
+  "overview_synced_text": "Nichts braucht dich gerade.",
   "pair_done": "{device} ist gekoppelt.",
   "pair_step1": "Lädt den Agent nach ~/.local/bin und richtet den systemd-User-Dienst ein",
   "pair_step2": "Koppelt den PC mit diesem Server und fragt nach seinem Namen",
@@ -165,6 +230,7 @@
   "pair_title": "Neues Gerät koppeln",
   "pair_update": "Schon gekoppelt? Zum Aktualisieren des Agents reicht der Befehl ohne Code, der PC bleibt dasselbe Gerät:",
   "pair_waiting": "Warte auf das neue Gerät …",
+  "path_copy": "Pfad kopieren",
   "pin": "Behalten",
   "prefix_placeholder": "~/Games/Spiel/prefix",
   "prefix_save": "Prefix übernehmen",
@@ -200,17 +266,46 @@
   "source_wine": "Wine-Prefix",
   "status_behind": "Hinterher: {devices}",
   "status_conflict": "Zwei Stände",
+  "status_devices": [
+    {
+      "declarations": ["input total", "input online", "local totalPlural = total: plural"],
+      "selectors": ["totalPlural"],
+      "match": {
+        "totalPlural=one": "{online} von {total} Gerät online",
+        "totalPlural=other": "{online} von {total} Geräten online"
+      }
+    }
+  ],
   "status_imported": "Nur importiert",
+  "status_mirror_current": "Spiegel aktuell",
+  "status_mirror_error": "Spiegel: Fehler",
+  "status_mirror_off": "Kein Spiegel",
+  "status_mirror_pending": [
+    {
+      "declarations": ["input n", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "Spiegel: {n} Version wartet",
+        "nPlural=other": "Spiegel: {n} Versionen warten"
+      }
+    }
+  ],
   "status_overwritten": "Älterer Stand eingespielt",
   "status_playing": "Läuft auf {device}",
   "status_synced": "Synchron",
+  "status_versions": [
+    {
+      "declarations": ["input n", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "{n} Version",
+        "nPlural=other": "{n} Versionen"
+      }
+    }
+  ],
   "target_device": "Ziel-PC",
-  "tile_devices": "Geräte",
-  "tile_devices_value": "{online} von {total} online",
-  "tile_mirror": "Drive-Spiegel",
-  "tile_rule": "Regel",
-  "tile_rule_value": "Erst sichern, dann schreiben",
-  "tile_versions": "Versionen",
+  "timeline_ancestor": "Gemeinsamer Ursprung",
+  "timeline_played": "{duration} gespielt",
   "trigger_before_restore": "Vor dem Laden gesichert",
   "trigger_catch_up": "Nachgeholt",
   "trigger_import": "Aus Ludusavi übernommen",
@@ -228,7 +323,16 @@
   "update_sent": "Wird aktualisiert … der PC meldet sich gleich mit der neuen Version.",
   "update_versions": "Agent {from} → {to}",
   "version_text": "Spielstand {version}",
-  "versions_count": "{n} Version(en)",
+  "versions_count": [
+    {
+      "declarations": ["input n", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "{n} Version",
+        "nPlural=other": "{n} Versionen"
+      }
+    }
+  ],
   "versions_text": "Von allen Geräten · nichts wird überschrieben",
   "versions_title": "Versionen",
   "what_happens": "Was beim Laden passiert",

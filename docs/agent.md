@@ -44,7 +44,7 @@ Backing up a running game cannot guarantee consistency across its save files.
 The agent uses [Ludusavi](ludusavi.md)'s scanner and its manifest of over 10,000 games. Besides
 Steam, Heroic, Lutris and the default Wine prefix, it looks in:
 
-- **Game folders** set per PC on the *Devices* page (e.g. `~/Games`): Wine prefixes up to three
+- **Game folders** set per PC on the *Devices* page under *Manage* (e.g. `~/Games`): Wine prefixes up to three
   folders deep, and the games installed there.
 - **Prefixr**: every prefix and game in Prefixr's library (`~/.config/com.tristan.prefixr/config.json`).
   A game found there counts as installed on this PC, so a new PC loads its saves before the first

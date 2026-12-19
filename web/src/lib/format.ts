@@ -29,6 +29,18 @@ export function dateTime(iso: string): string {
   }).format(new Date(iso));
 }
 
+/** "19:44" / "7:44 PM". */
+export function clockTime(iso: string): string {
+  return new Intl.DateTimeFormat(getLocale(), { hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
+}
+
+/** "Mo., 14. Dez." / "Mon, Dec 14". */
+export function dayName(iso: string): string {
+  return new Intl.DateTimeFormat(getLocale(), { weekday: "short", day: "numeric", month: "short" }).format(
+    new Date(iso),
+  );
+}
+
 export function bytes(n: number): string {
   const fmt = new Intl.NumberFormat(getLocale(), { maximumFractionDigits: 1 });
   if (n < 1024) return `${n} B`;

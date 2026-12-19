@@ -39,8 +39,9 @@ where you stopped. Every version kept, nothing ever overwritten, one web UI for 
 
 ## Every game, on every PC, at a glance
 
-Where each game was played last and whether every PC is current; a live view of which PC plays what
-right now and which ones are behind.
+Where each game was played last and whether every PC is current; one card with what needs you (a
+choice between two states, an older save put back, an agent to update), a live view of which PC
+plays what right now and which ones are behind.
 
 [How syncing works](how-it-works.md)
 </div>
@@ -56,7 +57,8 @@ right now and which ones are behind.
 
 ## Every save you ever had
 
-A timeline per game with PC, play time and reason. Name, keep and download versions, and load any
+A timeline per game with PC, play time and reason, drawn as a graph: a conflict is a fork from the
+common ancestor. Name, keep and download versions, and load any
 of them on any PC with a preview of the files that change.
 
 [Versions](how-it-works.md#versions)

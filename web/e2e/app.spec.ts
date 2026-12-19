@@ -12,7 +12,14 @@ test("a wrong password is refused", async ({ page }) => {
 test("the overview shows the games and the open conflict", async ({ page }) => {
   await login(page);
   await expect(page.getByRole("heading", { name: "Übersicht" })).toBeVisible();
-  await expect(page.getByText("1 Spiel(e) wurden auf zwei PCs gespielt")).toBeVisible();
+  await expect(page.getByText("2 von 3 Geräten online · 13 Versionen")).toBeVisible();
+  const needs = page.getByRole("region", { name: "Braucht dich" });
+  await expect(needs.getByText(/Stardew Valley wurde auf zwei PCs gespielt/)).toBeVisible();
+  await expect(needs.getByRole("link", { name: "Stand wählen" })).toHaveAttribute(
+    "href",
+    "/games/Stardew%20Valley",
+  );
+  await expect(needs.getByText("Arbeitszimmer hat Agent 0.1.0", { exact: false })).toBeVisible();
   const games = page.getByRole("table", { name: "Spiele" });
   for (const game of ["ELDEN RING", "Hades II", "Stardew Valley", "Hollow Knight", "Baldur's Gate 3"]) {
     await expect(games.getByRole("link", { name: game, exact: true })).toBeVisible();
@@ -77,7 +84,7 @@ test("pairing shows a one-line install command and the update without a code", a
 test("an older version can be loaded on a connected PC", async ({ page }) => {
   await login(page, "/games/ELDEN%20RING");
   await expect(page.getByRole("heading", { name: "ELDEN RING", level: 1 })).toBeVisible();
-  await expect(page.getByText("4 Version(en)", { exact: false })).toBeVisible();
+  await expect(page.getByText("4 Versionen", { exact: false })).toBeVisible();
   await expect(page.getByText(/Alle PCs spielen danach mit diesem Stand weiter/)).toBeVisible();
   await page.getByRole("button", { name: "Diese Version laden" }).click();
   await expect(page.getByText(/An .+ geschickt/)).toBeVisible();
@@ -110,5 +117,6 @@ test("choosing a side ends the conflict", async ({ page }) => {
   await page.getByRole("button", { name: "Mit diesem Stand weiterspielen" }).first().click();
   await expect(page.getByText("Auf zwei PCs gespielt")).toBeHidden();
   await page.goto("/");
-  await expect(page.getByText("Alles synchron")).toBeVisible();
+  const needs = page.getByRole("region", { name: "Braucht dich" });
+  await expect(needs.getByText(/wurde auf zwei PCs gespielt/)).toHaveCount(0);
 });
