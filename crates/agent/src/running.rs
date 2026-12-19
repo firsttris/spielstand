@@ -2,7 +2,7 @@
 //! recognised by a process whose path or command line lies in the game's install folder.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     path::{Path, PathBuf},
 };
 
@@ -63,8 +63,58 @@ fn normalize(s: &str) -> String {
     s.strip_prefix("z:").map(str::to_string).unwrap_or(s)
 }
 
+/// An install folder as a process's command line shows it: normalized, with a trailing `/`.
+type Folders = Vec<(String, String)>;
+
+/// Which games each process was found to run, by PID and start time: a process's command line
+/// and executable do not change, and a PID used again belongs to a process started later.
+#[derive(Default)]
+struct Seen {
+    dirs: Folders,
+    processes: HashMap<u32, (u64, Vec<String>)>,
+}
+
+/// The games among `dirs` whose folder one of `texts` (command line, executable) lies in.
+fn games_of(texts: &[String], dirs: &Folders) -> Vec<String> {
+    dirs.iter()
+        .filter(|(_, dir)| texts.iter().any(|t| t.contains(dir.as_str())))
+        .map(|(game, _)| game.clone())
+        .collect()
+}
+
+impl Seen {
+    /// The games each of `processes` (PID, start time, its texts when needed) runs; only a
+    /// process not seen before is examined, and every one again when the folders changed.
+    fn recognise<T>(
+        &mut self,
+        dirs: Folders,
+        processes: impl Iterator<Item = (u32, u64, T)>,
+        texts: impl Fn(&T) -> Vec<String>,
+    ) -> BTreeMap<String, u32> {
+        if dirs != self.dirs {
+            self.processes.clear();
+            self.dirs = dirs;
+        }
+        let mut now = HashMap::new();
+        let mut found = BTreeMap::new();
+        for (pid, start, process) in processes {
+            let games = match self.processes.remove(&pid) {
+                Some((then, games)) if then == start => games,
+                _ => games_of(&texts(&process), &self.dirs),
+            };
+            for game in &games {
+                found.entry(game.clone()).or_insert(pid);
+            }
+            now.insert(pid, (start, games));
+        }
+        self.processes = now;
+        found
+    }
+}
+
 pub struct Watcher {
     system: System,
+    seen: Seen,
 }
 
 impl Default for Watcher {
@@ -72,8 +122,22 @@ impl Default for Watcher {
         Self {
             // sysinfo 0.40 returns a Result; on Linux it is always Ok
             system: System::new_with_specifics(RefreshKind::nothing()).expect("sysinfo reads the processes"),
+            seen: Seen::default(),
         }
     }
+}
+
+/// What a process shows of where it runs from: its command line and executable, normalized.
+fn texts_of(process: &sysinfo::Process) -> Vec<String> {
+    let mut texts: Vec<String> = process
+        .cmd()
+        .iter()
+        .map(|c| normalize(&c.to_string_lossy()))
+        .collect();
+    if let Some(exe) = process.exe() {
+        texts.push(normalize(&exe.to_string_lossy()));
+    }
+    texts
 }
 
 impl Watcher {
@@ -89,28 +153,17 @@ impl Watcher {
                 .with_exe(UpdateKind::OnlyIfNotSet)
                 .without_tasks(),
         );
-        let dirs: Vec<(String, String)> = installs
+        let dirs: Folders = installs
             .iter()
             .filter(|(_, dir)| dir.components().count() > 3)
             .map(|(game, dir)| (game.clone(), format!("{}/", normalize(&dir.to_string_lossy()))))
             .collect();
-        let mut found = BTreeMap::new();
-        for (pid, process) in self.system.processes() {
-            let mut texts: Vec<String> = process
-                .cmd()
-                .iter()
-                .map(|c| normalize(&c.to_string_lossy()))
-                .collect();
-            if let Some(exe) = process.exe() {
-                texts.push(normalize(&exe.to_string_lossy()));
-            }
-            for (game, dir) in &dirs {
-                if texts.iter().any(|t| t.contains(dir.as_str())) {
-                    found.entry(game.clone()).or_insert(pid.as_u32());
-                }
-            }
-        }
-        found
+        let processes = self
+            .system
+            .processes()
+            .iter()
+            .map(|(pid, process)| (pid.as_u32(), process.start_time(), process));
+        self.seen.recognise(dirs, processes, |p| texts_of(p))
     }
 }
 
@@ -148,6 +201,37 @@ mod tests {
         assert!(is_process_name("Ryujinx.Headles", "Ryujinx.Headless.SDL2"));
         assert!(!is_process_name("edenx", "eden"));
         assert!(!is_process_name("Ryujinx.Headles", "Ryujinx"));
+    }
+
+    #[test]
+    fn a_process_is_examined_once_unless_its_pid_is_used_again_or_the_folders_change() {
+        let dirs = |games: &[&str]| -> Folders {
+            games
+                .iter()
+                .map(|g| (g.to_string(), format!("/games/{}/", g.to_lowercase())))
+                .collect()
+        };
+        let examined = std::cell::Cell::new(0);
+        let texts = |cmd: &&str| {
+            examined.set(examined.get() + 1);
+            vec![normalize(cmd)]
+        };
+        let mut seen = Seen::default();
+        let a = (10, 100, "/games/a/a.exe");
+        let shell = (11, 100, "/bin/sh");
+        let found = seen.recognise(dirs(&["A"]), [a, shell].into_iter(), texts);
+        assert_eq!(found, BTreeMap::from([("A".to_string(), 10)]));
+        assert_eq!(examined.get(), 2);
+        seen.recognise(dirs(&["A"]), [a, shell].into_iter(), texts);
+        assert_eq!(examined.get(), 2, "nothing new");
+        // PID 10 used again by a process started later.
+        let found = seen.recognise(dirs(&["A"]), [(10, 200, "/bin/ls"), shell].into_iter(), texts);
+        assert!(found.is_empty());
+        assert_eq!(examined.get(), 3);
+        // A game installed since: every process is examined again.
+        let found = seen.recognise(dirs(&["A", "B"]), [(12, 300, "/games/b/b")].into_iter(), texts);
+        assert_eq!(found, BTreeMap::from([("B".to_string(), 12)]));
+        assert_eq!(examined.get(), 4);
     }
 
     #[test]
