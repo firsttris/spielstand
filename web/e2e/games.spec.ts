@@ -108,3 +108,22 @@ test("an overwritten save is shown, can be brought back and dismissed", async ({
   await page.goto("/");
   await expect(page.getByText("1 Spielstand/Spielstände durch ältere ersetzt")).toBeHidden();
 });
+
+test("games show their cover from this server, others keep the tile with initials", async ({ page }) => {
+  const outside: string[] = [];
+  page.on("request", (r) => {
+    if (!r.url().startsWith("http://127.0.0.1")) outside.push(r.url());
+  });
+  await login(page, "/games");
+  const row = (name: string) => page.getByRole("row").filter({ has: page.getByRole("link", { name }) });
+  const cover = row("Hades II").locator("[data-cover=image] img");
+  await expect(cover).toHaveAttribute("src", "/api/games/Hades%20II/cover");
+  await expect.poll(() => cover.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  await expect(row("Pixel Quest").locator("[data-cover=initials]")).toHaveText("PQ");
+  await expect(
+    row("The Legend of Zelda: Tears of the Kingdom").locator("[data-cover=initials]"),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Hades II" }).click();
+  await expect(page.locator("header [data-cover=image]")).toBeVisible();
+  expect(outside).toEqual([]);
+});

@@ -21,8 +21,9 @@ export default defineConfig({
     tanstackRouter({ target: "react", autoCodeSplitting: true }),
     react(),
     // The code keeps importing from "react"; Redact (a smaller runtime with the React 19 API)
-    // takes those imports over at build time, so the UI ships less JavaScript
-    redact(),
+    // takes those imports over at build time, so the UI ships less JavaScript. Component tests
+    // render with Testing Library, which brings react-dom, so they keep React itself.
+    process.env.VITEST ? [] : redact(),
     tailwindcss(),
   ],
   resolve: { alias: { "@": "/src" } },

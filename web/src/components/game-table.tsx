@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { MonitorIcon } from "lucide-react";
 import type { GameSummary } from "@/bindings/GameSummary";
 import { GameStatus } from "@/components/status";
-import { GameTile } from "@/components/ui/misc";
+import { GameCover } from "@/components/ui/game-cover";
 import { relative } from "@/lib/format";
 import { gameName } from "@/lib/game-name";
 import { m } from "@/paraglide/messages";
@@ -30,7 +30,7 @@ export function GameTable({ games }: { games: GameSummary[] }) {
             <tr key={g.id} className="relative border-b border-border/50 last:border-0 hover:bg-accent/50">
               <td className={cell}>
                 <span className="flex min-w-0 items-center gap-3">
-                  <GameTile title={gameName(g)} />
+                  <GameCover game={g} title={gameName(g)} />
                   <span className="flex min-w-0 flex-col">
                     <Link
                       to="/games/$gameId"

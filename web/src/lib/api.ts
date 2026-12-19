@@ -63,6 +63,8 @@ export const api = {
     call<void>("POST", `/api/games/${enc(game)}/resolve`, { version }),
   backUp: (game: string, device: string) => call<void>("POST", `/api/games/${enc(game)}/backup`, { device }),
   patchVersion: (id: string, patch: VersionPatch) => call<void>("PATCH", `/api/versions/${enc(id)}`, patch),
+  /** Served by this server from its own cache; the browser never loads a picture elsewhere. */
+  coverUrl: (game: string) => `/api/games/${enc(game)}/cover`,
   downloadUrl: (id: string) => `/api/versions/${enc(id)}/download`,
   devices: () => call<Device[]>("GET", "/api/devices"),
   removeDevice: (id: string) => call<void>("DELETE", `/api/devices/${enc(id)}`),

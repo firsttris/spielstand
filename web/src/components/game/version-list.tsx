@@ -40,12 +40,12 @@ export function VersionList({
                   className={cn(
                     "size-2 shrink-0 rounded-full",
                     row.isHead
-                      ? "bg-emerald-400"
+                      ? "bg-success"
                       : row.isBranch
-                        ? "bg-amber-400"
+                        ? "bg-warning"
                         : on
                           ? "bg-foreground"
-                          : "bg-zinc-500",
+                          : "bg-border-strong",
                   )}
                 />
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">

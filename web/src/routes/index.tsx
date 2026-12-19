@@ -90,7 +90,7 @@ function Overview() {
       {conflicts.length > 0 && (
         <section
           role="alert"
-          className="flex flex-col gap-3 rounded-lg border border-amber-500/35 bg-warning-muted px-4 py-3.5"
+          className="flex flex-col gap-3 rounded-lg border border-warning-border bg-warning-muted px-4 py-3.5"
         >
           <div className="flex gap-3">
             <TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-warning" />
@@ -116,7 +116,7 @@ function Overview() {
       {overwritten.length > 0 && (
         <section
           role="alert"
-          className="flex flex-col gap-3 rounded-lg border border-amber-500/35 bg-warning-muted px-4 py-3.5"
+          className="flex flex-col gap-3 rounded-lg border border-warning-border bg-warning-muted px-4 py-3.5"
         >
           <div className="flex gap-3">
             <HistoryIcon className="mt-0.5 size-4 shrink-0 text-warning" />

@@ -168,7 +168,7 @@ function LocationRow({
       <div className="flex flex-wrap items-center gap-2">
         <MonitorIcon className="size-4 text-muted-foreground" />
         <span className="font-medium">{location.deviceName}</span>
-        <Dot className={`size-1.5 ${location.online ? "bg-emerald-400" : "bg-muted-foreground/40"}`} />
+        <Dot className={`size-1.5 ${location.online ? "bg-success" : "bg-muted-foreground/40"}`} />
         {!location.online && <span className="text-xs text-muted-foreground">{m.loc_offline()}</span>}
         <span className="ml-auto flex flex-wrap items-center gap-1.5">
           {source && <Badge variant="outline">{(sources[source] ?? (() => source))()}</Badge>}

@@ -27,7 +27,7 @@ function DeviceCard({ device }: { device: Device }) {
   });
   return (
     <Card
-      className={`flex flex-col gap-3.5 p-5 ${device.playing ? "border-blue-500/40" : ""}`}
+      className={`flex flex-col gap-3.5 p-5 ${device.playing ? "border-primary/40" : ""}`}
       aria-labelledby={`dev-${device.id}`}
     >
       <div className="flex items-start gap-3">
@@ -44,11 +44,11 @@ function DeviceCard({ device }: { device: Device }) {
         </div>
         {device.playing ? (
           <Badge variant="info">
-            <Dot className="size-1.5 bg-blue-400" /> {m.device_playing()}
+            <Dot className="size-1.5 bg-primary" /> {m.device_playing()}
           </Badge>
         ) : device.online ? (
           <Badge variant="success">
-            <Dot className="size-1.5 bg-emerald-400" /> {m.device_online()}
+            <Dot className="size-1.5 bg-success" /> {m.device_online()}
           </Badge>
         ) : (
           <Badge variant="outline">{m.device_offline()}</Badge>

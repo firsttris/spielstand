@@ -8,7 +8,8 @@ import { ModeSelect } from "@/components/game/mode-select";
 import { VersionList } from "@/components/game/version-list";
 import { VersionPanel } from "@/components/game/version-panel";
 import { Badge } from "@/components/ui/badge";
-import { GameTile, Skeleton } from "@/components/ui/misc";
+import { GameCover } from "@/components/ui/game-cover";
+import { Skeleton } from "@/components/ui/misc";
 import { api } from "@/lib/api";
 import { bytes } from "@/lib/format";
 import { gameName } from "@/lib/game-name";
@@ -49,7 +50,7 @@ function Game() {
       </nav>
 
       <header className="flex flex-wrap items-center gap-4">
-        <GameTile title={gameName(g)} size={56} />
+        <GameCover game={g} title={gameName(g)} size="lg" />
         <div className="flex min-w-72 flex-1 flex-col gap-1.5">
           <h1 className="text-2xl font-semibold tracking-tight">{gameName(g)}</h1>
           <div className="flex flex-wrap items-center gap-1.5">
