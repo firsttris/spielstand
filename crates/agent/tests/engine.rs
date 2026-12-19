@@ -240,3 +240,32 @@ fn custom_games_add_games_and_places_to_the_manifest() {
     assert!(engine.save_files("Indie").is_empty());
     assert_eq!(engine.save_files("Hades"), vec![known.join("Profile2.sav")]);
 }
+
+/// While a game runs, looking through the whole manifest waits, also at the start.
+#[test]
+fn the_full_scan_waits_while_a_game_runs() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(home.join("A")).unwrap();
+    std::fs::write(home.join("A/save"), "1").unwrap();
+    let manifest: Manifest =
+        serde_yaml::from_str("A: { files: { <home>/A: {} } }\nB: { files: { <home>/B: {} } }").unwrap();
+    let config = Config {
+        roots: vec![Root::new(home.to_string_lossy().to_string(), Store::OtherHome)],
+        ..Config::default()
+    };
+    let engine = std::sync::Arc::new(Ludusavi::with(
+        config,
+        manifest,
+        StrictPath::from(dir.path().join("app")),
+    ));
+    engine.pause(true);
+    let scanning = {
+        let engine = engine.clone();
+        std::thread::spawn(move || engine.games_with_saves())
+    };
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    assert!(!scanning.is_finished(), "the scan waits while a game runs");
+    engine.pause(false);
+    assert_eq!(scanning.join().unwrap(), vec!["A"]);
+}

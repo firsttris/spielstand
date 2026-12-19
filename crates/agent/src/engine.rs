@@ -4,7 +4,10 @@
 use std::{
     collections::{BTreeMap, HashMap},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, RwLock},
+    sync::{
+        Arc, Mutex, RwLock,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Instant,
 };
 
@@ -22,6 +25,7 @@ use spielstand_core::portable::Anchors;
 use spielstand_protocol::CustomGame;
 
 use crate::{
+    listings::Listings,
     lookup::{Lookup, Wine, is_bare_prefix},
     pace::Pace,
     places::Places,
@@ -38,6 +42,8 @@ pub trait Scanner: Send + Sync {
     }
     /// Every game that has saves on this disk.
     fn games_with_saves(&self) -> Vec<String>;
+    /// While a game runs, `games_with_saves` waits between games (the service sets it).
+    fn pause(&self, _paused: bool) {}
     /// Steam Cloud syncs this game's saves on its own.
     fn steam_cloud(&self, game: &str) -> bool;
     fn game_for_steam_app(&self, app_id: u32) -> Option<String>;
@@ -140,7 +146,12 @@ pub struct Ludusavi {
     /// Where the whole manifest is looked through for the service (see `in_background`); a
     /// command uses every core.
     pool: Option<rayon::ThreadPool>,
+    /// A game runs: looking through the whole manifest waits.
+    paused: AtomicBool,
 }
+
+/// How often a paused scan looks whether it may go on.
+const PAUSED_CHECK: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// How much of one core the service looks through the whole manifest with, whatever else runs.
 const BACKGROUND_PERCENT: u32 = 10;
@@ -211,6 +222,7 @@ impl Ludusavi {
             game_folders: RwLock::default(),
             own_prefixes: RwLock::default(),
             pool: None,
+            paused: AtomicBool::new(false),
         }
     }
 
@@ -248,22 +260,27 @@ impl Ludusavi {
         self.known.read().unwrap().clone()
     }
 
+    /// Runs `work` where the service looks through the disk (see `in_background`).
+    fn in_pool<T: Send>(&self, work: impl FnOnce() -> T + Send) -> T {
+        match &self.pool {
+            Some(pool) => pool.install(work),
+            None => work(),
+        }
+    }
+
     fn launchers(&self) -> Arc<Launchers> {
         let mut cached = self.launchers.lock().unwrap();
-        cached
-            .get_or_insert_with(|| {
-                let known = self.known();
-                let games: Vec<String> = known.manifest.0.keys().cloned().collect();
-                let roots = self.launcher_roots();
-                Arc::new(Launchers::scan(
-                    &roots,
-                    &known.manifest,
-                    &games,
-                    &known.title_finder,
-                    None,
-                ))
-            })
-            .clone()
+        if let Some(launchers) = cached.as_ref() {
+            return launchers.clone();
+        }
+        let roots = self.launcher_roots();
+        let known = self.known();
+        let games: Vec<String> = known.manifest.0.keys().cloned().collect();
+        let launchers = Arc::new(
+            self.in_pool(|| Launchers::scan(&roots, &known.manifest, &games, &known.title_finder, None)),
+        );
+        *cached = Some(launchers.clone());
+        launchers
     }
 
     /// Forget the launcher scan, e.g. after games were installed, and the places found with it.
@@ -273,7 +290,12 @@ impl Ludusavi {
     }
 
     /// Runs `with` on a lookup of the disk as it is now, for `games`.
-    fn look<T>(&self, games: &[&Game], with: impl FnOnce(&Lookup<'_>) -> T) -> T {
+    fn look<T>(
+        &self,
+        games: &[&Game],
+        listings: Option<&Listings>,
+        with: impl FnOnce(&Lookup<'_>) -> T,
+    ) -> T {
         let roots = self.roots();
         with(&Lookup {
             roots: &roots,
@@ -283,6 +305,7 @@ impl Ludusavi {
             ignored: &self.config.backup.toggled_paths,
             steam_shortcuts: &self.steam_shortcuts,
             wine: &Wine::of(&roots, games.iter().copied()),
+            listings,
         })
     }
 }
@@ -313,7 +336,7 @@ impl Scanner for Ludusavi {
         let Some(entry) = known.manifest.0.get(game) else {
             return vec![];
         };
-        let files = self.look(&[entry], |lookup| lookup.files(game, entry));
+        let files = self.look(&[entry], None, |lookup| lookup.files(game, entry));
         self.places.remember(game, &files, Instant::now());
         files
     }
@@ -329,7 +352,7 @@ impl Scanner for Ludusavi {
             let mut pace = self.pool.as_ref().map(|_| Pace::percent(BACKGROUND_PERCENT));
             let known = self.known();
             let games: Vec<&Game> = known.manifest.0.values().collect();
-            self.look(&games, |lookup| {
+            self.look(&games, Some(&Listings::default()), |lookup| {
                 let mut found: Vec<String> = vec![];
                 for (name, game) in &known.manifest.0 {
                     let mut any = false;
@@ -343,15 +366,19 @@ impl Scanner for Ludusavi {
                     if let Some(pace) = &mut pace {
                         pace.breathe();
                     }
+                    while self.paused.load(Ordering::Relaxed) {
+                        std::thread::sleep(PAUSED_CHECK);
+                    }
                 }
                 found.sort();
                 found
             })
         };
-        match &self.pool {
-            Some(pool) => pool.install(all),
-            None => all(),
-        }
+        self.in_pool(all)
+    }
+
+    fn pause(&self, paused: bool) {
+        self.paused.store(paused, Ordering::Relaxed);
     }
 
     fn steam_cloud(&self, game: &str) -> bool {

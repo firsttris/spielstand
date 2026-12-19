@@ -21,7 +21,10 @@ use ludusavi::{
     scan::{Launchers, SteamShortcuts, parse_paths},
 };
 
-use crate::wine_index::{Where, WineIndex};
+use crate::{
+    listings::Listings,
+    wine_index::{Where, WineIndex},
+};
 
 /// What a lookup needs besides the game.
 pub struct Lookup<'a> {
@@ -32,6 +35,8 @@ pub struct Lookup<'a> {
     pub ignored: &'a ToggledPaths,
     pub steam_shortcuts: &'a SteamShortcuts,
     pub wine: &'a Wine,
+    /// For looking through many games at once: the folders listed so far (see `listings`).
+    pub listings: Option<&'a Listings>,
 }
 
 /// Folders every Wine prefix may have, whatever is installed in it (Wine, Proton, umu).
@@ -86,6 +91,11 @@ impl Lookup<'_> {
     pub fn visit(&self, name: &str, game: &Game, mut found: impl FnMut(PathBuf) -> ControlFlow<()>) {
         for (path, case_sensitive) in self.candidates(name, game) {
             if self.filter.is_path_ignored(&path) {
+                continue;
+            }
+            if let Some(listings) = self.listings
+                && !listings.may_match(&path.render())
+            {
                 continue;
             }
             let matches = match case_sensitive {

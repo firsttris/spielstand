@@ -257,17 +257,24 @@ async fn discover(agent: &Agent, playing: &BTreeMap<String, (u32, Instant)>) {
     }
 }
 
+/// How often the install folders are read again (a game installed since).
+const INSTALLS_EVERY: Duration = Duration::from_secs(600);
+
 async fn watch_processes(agent: &Agent, playing: &Playing, every: Duration) {
     let mut watcher = Watcher::default();
     let mut installs = vec![];
-    let mut installs_at = Instant::now() - Duration::from_secs(3600);
+    let mut installs_at = Instant::now() - INSTALLS_EVERY;
+    let mut reading: Option<tokio::task::JoinHandle<Vec<(String, PathBuf)>>> = None;
     loop {
-        if installs_at.elapsed() > Duration::from_secs(600) {
+        // Read beside the polling, not awaited: the launcher scan runs where the full scan
+        // runs, which waits while a game runs, and only this loop says when that ends.
+        if reading.is_none() && installs_at.elapsed() > INSTALLS_EVERY {
             let a = agent.clone();
-            installs = tokio::task::spawn_blocking(move || a.install_dirs())
-                .await
-                .unwrap_or_default();
+            reading = Some(tokio::task::spawn_blocking(move || a.install_dirs()));
             installs_at = Instant::now();
+        }
+        if let Some(done) = reading.take_if(|r| r.is_finished()) {
+            installs = done.await.unwrap_or_default();
         }
         let wrapped = running::wrapped(&agent.dirs);
         let mut now_running: BTreeMap<String, u32> = watcher
@@ -282,6 +289,10 @@ async fn watch_processes(agent: &Agent, playing: &Playing, every: Duration) {
                 now_running.entry(game).or_insert(pid);
             }
         }
+        // Looking through the whole manifest waits while a game runs.
+        agent
+            .scanner
+            .pause(!now_running.is_empty() || !wrapped.is_empty());
         let mut state = playing.lock().await;
         for (game, pid) in &now_running {
             if !state.contains_key(game) {
