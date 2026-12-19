@@ -8,7 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use notify::{RecursiveMode, Watcher};
+use notify::RecursiveMode;
 use tokio::sync::mpsc;
 
 /// Which game a changed path belongs to: the game of the deepest watched folder containing it.
@@ -86,29 +86,95 @@ pub fn save_folders(files: &[PathBuf]) -> BTreeSet<PathBuf> {
         .collect()
 }
 
-/// Watches `folders`, each without the folders below it: a save folder may be the home folder,
-/// and the folders below hold their own saves only if they are in `folders` too. A save in a
-/// folder that appears later is seen at the next rewatch. Changed paths arrive on the receiver;
-/// the watcher stops when it is dropped.
-pub fn watch(
-    folders: &[PathBuf],
-) -> anyhow::Result<(notify::RecommendedWatcher, mpsc::UnboundedReceiver<PathBuf>)> {
+/// What the watcher reports.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Change {
+    /// Something changed at this path.
+    At(PathBuf),
+    /// This path was removed; if it is a watched folder, its watch ended with it.
+    Removed(PathBuf),
+    /// Events were lost (the kernel's queue overflowed): any watched game may have changed.
+    Lost,
+}
+
+/// A watcher without folders yet; changes arrive on the receiver, and it stops when dropped.
+pub fn watcher() -> anyhow::Result<(notify::RecommendedWatcher, mpsc::UnboundedReceiver<Change>)> {
     let (tx, rx) = mpsc::unbounded_channel();
-    let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-        if let Ok(event) = event
-            && !matches!(event.kind, notify::EventKind::Access(_))
-        {
+    let watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| match event {
+        Ok(event) if event.need_rescan() => {
+            let _ = tx.send(Change::Lost);
+        }
+        Ok(event) if !matches!(event.kind, notify::EventKind::Access(_)) => {
+            let removed = matches!(event.kind, notify::EventKind::Remove(_));
             for path in event.paths {
-                let _ = tx.send(path);
+                let _ = tx.send(if removed {
+                    Change::Removed(path)
+                } else {
+                    Change::At(path)
+                });
             }
         }
-    })?;
-    for folder in folders {
-        if let Err(e) = watcher.watch(folder, RecursiveMode::NonRecursive) {
-            tracing::warn!("cannot watch {}: {e}", folder.display());
+        Ok(_) => {}
+        Err(_) => {
+            let _ = tx.send(Change::Lost);
         }
-    }
+    })?;
     Ok((watcher, rx))
+}
+
+/// Which folder is there: a folder deleted and made again is another one, and its watch ended
+/// with the old one.
+type Identity = Option<(u64, u64)>;
+
+fn identity(folder: &Path) -> Identity {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::metadata(folder).ok().map(|m| (m.dev(), m.ino()))
+}
+
+/// The folders being watched, and which folder each was when its watch began.
+pub type Watched = BTreeMap<PathBuf, Identity>;
+
+/// A watched folder was removed: it is watched anew at the next `rewatch` if it is there again.
+pub fn removed(watched: &mut Watched, path: &Path) {
+    watched.remove(path);
+}
+
+/// Watches `wanted`, each without the folders below it: a save folder may be the home folder, and
+/// the folders below hold their own saves only if they are in `wanted` too. Only the difference
+/// to `watched` is changed. Returns the folders watched from now on that were not before (new,
+/// or made again since): a save written there before has sent no event.
+pub fn rewatch(
+    watcher: &mut impl notify::Watcher,
+    watched: &mut Watched,
+    wanted: &BTreeSet<PathBuf>,
+) -> BTreeSet<PathBuf> {
+    let gone: Vec<PathBuf> = watched.keys().filter(|f| !wanted.contains(*f)).cloned().collect();
+    for folder in gone {
+        watched.remove(&folder);
+        let _ = watcher.unwatch(&folder);
+    }
+    let mut new = BTreeSet::new();
+    for folder in wanted {
+        let now = identity(folder);
+        if watched
+            .get(folder)
+            .is_some_and(|then| *then == now && now.is_some())
+        {
+            continue;
+        }
+        let _ = watcher.unwatch(folder);
+        match watcher.watch(folder, RecursiveMode::NonRecursive) {
+            Ok(()) => {
+                watched.insert(folder.clone(), now);
+            }
+            Err(e) => {
+                watched.remove(folder);
+                tracing::warn!("cannot watch {}: {e}", folder.display());
+            }
+        }
+        new.insert(folder.clone());
+    }
+    new
 }
 
 #[cfg(test)]
@@ -172,13 +238,14 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().join("saves");
         std::fs::create_dir_all(&dir).unwrap();
-        let (_watcher, mut rx) = watch(std::slice::from_ref(&dir)).unwrap();
+        let (mut watcher, mut rx) = watcher().unwrap();
+        rewatch(&mut watcher, &mut Watched::new(), &BTreeSet::from([dir.clone()]));
         std::fs::write(dir.join("a.sav"), "1").unwrap();
-        let path = tokio::time::timeout(Duration::from_secs(5), rx.recv())
+        let change = tokio::time::timeout(Duration::from_secs(5), rx.recv())
             .await
             .unwrap()
             .unwrap();
-        assert!(path.starts_with(&dir));
+        assert!(matches!(change, Change::At(path) if path.starts_with(&dir)));
     }
 
     #[test]
@@ -204,13 +271,46 @@ mod tests {
         let dir = tmp.path().join("home");
         let below = dir.join("big").join("tree");
         std::fs::create_dir_all(&below).unwrap();
-        let (_watcher, mut rx) = watch(std::slice::from_ref(&dir)).unwrap();
+        let (mut watcher, mut rx) = watcher().unwrap();
+        rewatch(&mut watcher, &mut Watched::new(), &BTreeSet::from([dir.clone()]));
         std::fs::write(below.join("other.dat"), "1").unwrap();
         std::fs::write(dir.join("game.sav"), "1").unwrap();
-        let path = tokio::time::timeout(Duration::from_secs(5), rx.recv())
+        let change = tokio::time::timeout(Duration::from_secs(5), rx.recv())
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(path, dir.join("game.sav"));
+        assert_eq!(change, Change::At(dir.join("game.sav")));
+    }
+
+    #[tokio::test]
+    async fn only_the_difference_is_watched_anew_and_a_folder_made_again_counts_as_new() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (a, b) = (tmp.path().join("a"), tmp.path().join("b"));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        let (mut watcher, mut rx) = watcher().unwrap();
+        let mut watched = Watched::new();
+        let both = BTreeSet::from([a.clone(), b.clone()]);
+        assert_eq!(rewatch(&mut watcher, &mut watched, &both), both);
+        assert!(rewatch(&mut watcher, &mut watched, &both).is_empty());
+        // `b` is no longer wanted: its changes no longer arrive.
+        let only_a = BTreeSet::from([a.clone()]);
+        assert!(rewatch(&mut watcher, &mut watched, &only_a).is_empty());
+        std::fs::write(b.join("x"), "1").unwrap();
+        // `a` deleted and made again: the old watch ended with it.
+        std::fs::remove_dir(&a).unwrap();
+        std::fs::create_dir(&a).unwrap();
+        while let Ok(Some(change)) = tokio::time::timeout(Duration::from_millis(300), rx.recv()).await {
+            if let Change::Removed(path) = change {
+                removed(&mut watched, &path);
+            }
+        }
+        assert_eq!(rewatch(&mut watcher, &mut watched, &only_a), only_a);
+        std::fs::write(a.join("save"), "1").unwrap();
+        let change = tokio::time::timeout(Duration::from_secs(5), rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(change, Change::At(a.join("save")));
     }
 }

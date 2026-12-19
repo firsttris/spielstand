@@ -14,6 +14,7 @@ use spielstand_protocol::{GameProblem, HeadsResponse, Trigger, UploadStatus};
 use crate::{
     agent::{Agent, sync_mode},
     disk,
+    pass::Pass,
     status::{self, Work},
     store::Base,
 };
@@ -124,19 +125,50 @@ impl Agent {
 
     /// Brings one game in line with the server, in the mode in effect for it.
     pub async fn sync_game(&self, game: &str, mode: Mode) -> anyhow::Result<Outcome> {
-        let (save_mode, _) = self.effective_mode(game);
-        self.run(game, mode, sync_mode(save_mode)).await
+        self.sync_in(game, mode, None).await
+    }
+
+    /// [`Agent::sync_game`] as part of a pass over many games.
+    pub async fn sync_in(&self, game: &str, mode: Mode, pass: Option<&Pass>) -> anyhow::Result<Outcome> {
+        self.run(game, mode, None, pass).await
     }
 
     /// A save file changed: record it, never write (the game may be running right now).
     pub async fn observe(&self, game: &str) -> anyhow::Result<Outcome> {
-        self.run(game, Mode::Background, SyncMode::Backup).await
+        self.observe_in(game, None).await
     }
 
-    async fn run(&self, game: &str, mode: Mode, save_mode: SyncMode) -> anyhow::Result<Outcome> {
+    /// [`Agent::observe`] as part of a pass over many games.
+    pub async fn observe_in(&self, game: &str, pass: Option<&Pass>) -> anyhow::Result<Outcome> {
+        self.run(game, Mode::Background, Some(SyncMode::Backup), pass)
+            .await
+    }
+
+    /// `save_mode` is the mode in effect when not given, judged by the saves found.
+    async fn run(
+        &self,
+        game: &str,
+        mode: Mode,
+        save_mode: Option<SyncMode>,
+        pass: Option<&Pass>,
+    ) -> anyhow::Result<Outcome> {
+        let outcome = self.run_once(game, mode, save_mode, pass).await;
+        if let (Err(_) | Ok(Outcome::Offline), Some(pass)) = (&outcome, pass) {
+            pass.forget_heads().await;
+        }
+        outcome
+    }
+
+    async fn run_once(
+        &self,
+        game: &str,
+        mode: Mode,
+        save_mode: Option<SyncMode>,
+        pass: Option<&Pass>,
+    ) -> anyhow::Result<Outcome> {
         let _working = self.lock_game(game).await;
         let _ = self.flush().await;
-        let Ok(heads) = self.client.heads().await else {
+        let Ok(heads) = self.heads_in(pass).await else {
             // Without the server nothing is decided, but a changed disk is kept right away:
             // the game may overwrite it the moment it starts.
             self.snapshot(game, Trigger::CatchUp, None).await?;
@@ -162,15 +194,21 @@ impl Agent {
         &self,
         game: &str,
         mode: Mode,
-        save_mode: SyncMode,
+        save_mode: Option<SyncMode>,
         heads: &HeadsResponse,
         base: Option<&Base>,
     ) -> anyhow::Result<Outcome> {
-        let disk = {
+        // One lookup, off the runtime's threads, for both the mode and the state.
+        let (disk, files) = {
             let scanner = self.scanner.clone();
             let (g, hashes) = (game.to_string(), self.hashes.clone());
-            tokio::task::spawn_blocking(move || disk::read_changed(scanner.as_ref(), &g, &hashes)).await??
+            tokio::task::spawn_blocking(move || {
+                let files = scanner.save_files_for_deciding(&g);
+                disk::read_changed(scanner.as_ref(), &g, files.clone(), &hashes).map(|d| (d, files))
+            })
+            .await??
         };
+        let save_mode = save_mode.unwrap_or_else(|| sync_mode(self.mode_with(game, &files).0));
         let head = heads.heads.get(game);
         let changed = disk.content_hash.is_some()
             && disk.content_hash.as_deref() != base.map(|b| b.content_hash.as_str());

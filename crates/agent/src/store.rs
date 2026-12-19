@@ -1,7 +1,15 @@
 //! The agent's memory: per game the version the disk holds (`base`), and the outbox of
 //! versions that are packed but not yet confirmed by the server.
 
-use std::{path::PathBuf, str::FromStr, time::Duration};
+use std::{
+    path::PathBuf,
+    str::FromStr,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::Duration,
+};
 
 use chrono::{SecondsFormat, Utc};
 use spielstand_protocol::VersionMeta;
@@ -10,6 +18,9 @@ use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePo
 #[derive(Clone)]
 pub struct Store {
     pool: SqlitePool,
+    /// Counts the changes to bases and the outbox, each after it is done: what was read from the
+    /// server before may no longer fit (see `pass`).
+    changes: Arc<AtomicU64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -29,6 +40,15 @@ fn now() -> String {
 }
 
 impl Store {
+    /// How many bases and outbox entries were changed so far.
+    pub fn changes(&self) -> u64 {
+        self.changes.load(Ordering::SeqCst)
+    }
+
+    fn changed(&self) {
+        self.changes.fetch_add(1, Ordering::SeqCst);
+    }
+
     pub async fn open(path: &std::path::Path) -> anyhow::Result<Self> {
         if let Some(dir) = path.parent() {
             tokio::fs::create_dir_all(dir).await?;
@@ -42,7 +62,10 @@ impl Store {
             .connect_with(options)
             .await?;
         sqlx::migrate!("./migrations").run(&pool).await?;
-        Ok(Self { pool })
+        Ok(Self {
+            pool,
+            changes: Arc::default(),
+        })
     }
 
     pub async fn base(&self, game: &str) -> anyhow::Result<Option<Base>> {
@@ -69,6 +92,7 @@ impl Store {
         .bind(now())
         .execute(&self.pool)
         .await?;
+        self.changed();
         Ok(())
     }
 
@@ -103,6 +127,7 @@ impl Store {
         .bind(now())
         .execute(&self.pool)
         .await?;
+        self.changed();
         Ok(())
     }
 
@@ -174,6 +199,7 @@ impl Store {
                 .await?;
         }
         tx.commit().await?;
+        self.changed();
         Ok(())
     }
 
@@ -182,6 +208,7 @@ impl Store {
             .bind(id)
             .execute(&self.pool)
             .await?;
+        self.changed();
         Ok(())
     }
 }

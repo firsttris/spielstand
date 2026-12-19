@@ -41,6 +41,16 @@ pub trait Scanner: Send + Sync {
     fn save_places(&self, game: &str) -> Vec<PathBuf> {
         self.save_files(game)
     }
+    /// The save files of `game` for deciding what to do, not for what gets packed or written:
+    /// during a pass (see `ScanPass`) the folders of the Wine prefixes are listed once for all
+    /// games, so a save in a folder made since may be missed until the next pass.
+    fn save_files_for_deciding(&self, game: &str) -> Vec<PathBuf> {
+        self.save_files(game)
+    }
+    /// A pass over many games begins (see `ScanPass`).
+    fn begin_pass(&self) {}
+    /// A pass ends; with the last one, what it shared is forgotten.
+    fn end_pass(&self) {}
     /// Every game that has saves on this disk.
     fn games_with_saves(&self) -> Vec<String>;
     /// While a game runs, `games_with_saves` waits between games (the service sets it).
@@ -87,6 +97,35 @@ pub trait Scanner: Send + Sync {
     fn set_custom_games(&self, _games: &[CustomGame]) {}
     /// The manifest itself (without custom games) has a game of this name.
     fn in_manifest(&self, game: &str) -> bool;
+}
+
+/// While it lives, lookups for deciding share one listing of the Wine prefixes: with 185 bare
+/// prefixes, listing them took ~5 ms per lookup, and a pass over all games makes two or three per
+/// game. Snapshots and writes always look afresh.
+pub struct ScanPass(Arc<dyn Scanner>);
+
+impl ScanPass {
+    pub fn new(scanner: Arc<dyn Scanner>) -> Self {
+        scanner.begin_pass();
+        Self(scanner)
+    }
+}
+
+impl Drop for ScanPass {
+    fn drop(&mut self) {
+        self.0.end_pass();
+    }
+}
+
+/// How long a pass's listing of the Wine prefixes is used at most, however long the pass runs.
+const SHARED_FOR: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// The passes open now, and the listing of the Wine prefixes they share: when it was made and
+/// for which roots.
+#[derive(Default)]
+struct Passes {
+    open: usize,
+    wine: Option<(Instant, Vec<String>, Arc<Wine>)>,
 }
 
 /// Lower-case letters and digits only: how titles from different programs are compared when
@@ -150,6 +189,7 @@ pub struct Ludusavi {
     pool: Option<rayon::ThreadPool>,
     /// A game runs: looking through the whole manifest waits.
     paused: AtomicBool,
+    passes: Mutex<Passes>,
 }
 
 /// How often a paused scan looks whether it may go on.
@@ -225,6 +265,7 @@ impl Ludusavi {
             own_prefixes: RwLock::default(),
             pool: None,
             paused: AtomicBool::new(false),
+            passes: Mutex::default(),
         }
     }
 
@@ -307,14 +348,38 @@ impl Ludusavi {
         self.places.forget();
     }
 
-    /// Runs `with` on a lookup of the disk as it is now, for `games`.
+    /// The open passes' listing of the Wine prefixes, if a pass is open.
+    fn shared_wine(&self, roots: &[Root]) -> Option<Arc<Wine>> {
+        let mut passes = self.passes.lock().unwrap();
+        if passes.open == 0 {
+            return None;
+        }
+        let paths: Vec<String> = roots.iter().map(|r| r.path().raw().to_string()).collect();
+        if let Some((at, then, wine)) = &passes.wine
+            && at.elapsed() < SHARED_FOR
+            && *then == paths
+        {
+            return Some(wine.clone());
+        }
+        let wine = Arc::new(Wine::of(roots, self.known().manifest.0.values()));
+        passes.wine = Some((Instant::now(), paths, wine.clone()));
+        Some(wine)
+    }
+
+    /// Runs `with` on a lookup of the disk as it is now, for `games`; `shared` lets it use the
+    /// open passes' listing of the Wine prefixes.
     fn look<T>(
         &self,
         games: &[&Game],
         listings: Option<&Listings>,
+        shared: bool,
         with: impl FnOnce(&Lookup<'_>) -> T,
     ) -> T {
         let roots = self.roots();
+        let wine = shared
+            .then(|| self.shared_wine(&roots))
+            .flatten()
+            .unwrap_or_else(|| Arc::new(Wine::of(&roots, games.iter().copied())));
         with(&Lookup {
             roots: &roots,
             app_dir: &self.app_dir,
@@ -322,9 +387,21 @@ impl Ludusavi {
             filter: &self.config.backup.filter,
             ignored: &self.config.backup.toggled_paths,
             steam_shortcuts: &self.steam_shortcuts,
-            wine: &Wine::of(&roots, games.iter().copied()),
+            wine: &wine,
             listings,
         })
+    }
+}
+
+impl Ludusavi {
+    fn files_of(&self, game: &str, shared: bool) -> Vec<PathBuf> {
+        let known = self.known();
+        let Some(entry) = known.manifest.0.get(game) else {
+            return vec![];
+        };
+        let files = self.look(&[entry], None, shared, |lookup| lookup.files(game, entry));
+        self.places.remember(game, &files, Instant::now());
+        files
     }
 }
 
@@ -350,19 +427,29 @@ impl Scanner for Ludusavi {
     }
 
     fn save_files(&self, game: &str) -> Vec<PathBuf> {
-        let known = self.known();
-        let Some(entry) = known.manifest.0.get(game) else {
-            return vec![];
-        };
-        let files = self.look(&[entry], None, |lookup| lookup.files(game, entry));
-        self.places.remember(game, &files, Instant::now());
-        files
+        self.files_of(game, false)
+    }
+
+    fn save_files_for_deciding(&self, game: &str) -> Vec<PathBuf> {
+        self.files_of(game, true)
     }
 
     fn save_places(&self, game: &str) -> Vec<PathBuf> {
         self.places
             .recall(game, Instant::now())
-            .unwrap_or_else(|| self.save_files(game))
+            .unwrap_or_else(|| self.save_files_for_deciding(game))
+    }
+
+    fn begin_pass(&self) {
+        self.passes.lock().unwrap().open += 1;
+    }
+
+    fn end_pass(&self) {
+        let mut passes = self.passes.lock().unwrap();
+        passes.open = passes.open.saturating_sub(1);
+        if passes.open == 0 {
+            passes.wine = None;
+        }
     }
 
     fn games_with_saves(&self) -> Vec<String> {
@@ -371,7 +458,7 @@ impl Scanner for Ludusavi {
             let mut pace = self.pool.as_ref().map(|_| Pace::percent(BACKGROUND_PERCENT));
             let known = self.known();
             let games: Vec<&Game> = known.manifest.0.values().collect();
-            self.look(&games, Some(&Listings::default()), |lookup| {
+            self.look(&games, Some(&Listings::default()), false, |lookup| {
                 let mut found: Vec<String> = vec![];
                 for (name, game) in &known.manifest.0 {
                     let mut any = false;

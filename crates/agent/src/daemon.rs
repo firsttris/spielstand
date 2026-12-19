@@ -2,7 +2,7 @@
 //! folders, catch-up and the reports for the web UI.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     path::PathBuf,
     sync::Arc,
     time::{Duration, Instant},
@@ -207,9 +207,10 @@ const LONGEST_REST: Duration = Duration::from_secs(2);
 /// Syncs every game to follow that is not running; uploads changes, fetches new heads.
 async fn catch_up(agent: &Agent, playing: &BTreeMap<String, (u32, Instant)>) {
     let games = agent.games_to_follow().await;
+    let pass = agent.pass();
     for game in games.iter().filter(|g| !busy(agent, g, playing)) {
         let started = Instant::now();
-        match agent.sync_game(game, Mode::Background).await {
+        match agent.sync_in(game, Mode::Background, Some(&pass)).await {
             Ok(Outcome::Offline) => return,
             Ok(_) => {}
             Err(e) => tracing::warn!("{game}: {e:#}"),
@@ -247,11 +248,12 @@ async fn discover(agent: &Agent, playing: &BTreeMap<String, (u32, Instant)>) {
         started.elapsed().as_secs()
     );
     let known = agent.store.tracked_games().await.unwrap_or_default();
+    let pass = agent.pass();
     for game in found
         .iter()
         .filter(|g| !known.contains(g) && !busy(agent, g, playing))
     {
-        if let Err(e) = agent.sync_game(game, Mode::Background).await {
+        if let Err(e) = agent.sync_in(game, Mode::Background, Some(&pass)).await {
             tracing::warn!("{game}: {e:#}");
         }
     }
@@ -330,6 +332,7 @@ async fn watched_folders(agent: &Agent) -> Vec<(PathBuf, String)> {
     let games = agent.games_here().await;
     let agent = agent.clone();
     tokio::task::spawn_blocking(move || {
+        let _pass = crate::engine::ScanPass::new(agent.scanner.clone());
         games
             .into_iter()
             .flat_map(|g| {
@@ -349,23 +352,28 @@ async fn watched_folders(agent: &Agent) -> Vec<(PathBuf, String)> {
 }
 
 /// Records a game's new state once its save files have been quiet; never writes.
+///
+/// One watcher for the whole run: every 10 minutes (and when saves appeared in a new place) the
+/// folders are worked out again and only the difference is watched or left. Every game is looked
+/// at once at the start; after that only on a change, when events were lost, or when one of its
+/// folders is watched anew (a save written there before sent no event).
 async fn watch_saves(agent: &Agent, timings: &Timings) {
+    let (mut watcher, mut changes) = loop {
+        match watch::watcher() {
+            Ok(made) => break made,
+            Err(e) => {
+                tracing::warn!("watching saves: {e:#}");
+                tokio::time::sleep(timings.rewatch).await;
+            }
+        }
+    };
+    let mut watched = watch::Watched::new();
+    let mut debounce = Debounce::new(timings.quiet);
     loop {
         let folders = watched_folders(agent).await;
-        let dirs: Vec<PathBuf> = folders
-            .iter()
-            .map(|(d, _)| d.clone())
-            .collect::<std::collections::BTreeSet<_>>()
-            .into_iter()
-            .collect();
-        let Ok((_watcher, mut changes)) = watch::watch(&dirs) else {
-            tokio::time::sleep(timings.rewatch).await;
-            continue;
-        };
-        let mut debounce = Debounce::new(timings.quiet);
-        // A change made while no watcher was set up is not lost: every watched game is looked
-        // at once after each (re)start.
-        for (_, game) in &folders {
+        let wanted: BTreeSet<PathBuf> = folders.iter().map(|(d, _)| d.clone()).collect();
+        let anew = watch::rewatch(&mut watcher, &mut watched, &wanted);
+        for (_, game) in folders.iter().filter(|(dir, _)| anew.contains(dir)) {
             debounce.touch(game, Instant::now());
         }
         let until = Instant::now() + timings.rewatch;
@@ -376,15 +384,29 @@ async fn watch_saves(agent: &Agent, timings: &Timings) {
                 .min(until.saturating_duration_since(Instant::now()));
             tokio::select! {
                 _ = agent.places_changed.notified() => break,
-                Some(path) = changes.recv() => {
-                    if let Some(game) = watch::game_for(&path, &folders) {
-                        debounce.touch(game, Instant::now());
+                Some(change) = changes.recv() => match change {
+                    watch::Change::At(path) => {
+                        if let Some(game) = watch::game_for(&path, &folders) {
+                            debounce.touch(game, Instant::now());
+                        }
                     }
-                }
+                    watch::Change::Removed(path) => {
+                        watch::removed(&mut watched, &path);
+                        if let Some(game) = watch::game_for(&path, &folders) {
+                            debounce.touch(game, Instant::now());
+                        }
+                    }
+                    watch::Change::Lost => {
+                        for (_, game) in &folders {
+                            debounce.touch(game, Instant::now());
+                        }
+                    }
+                },
                 _ = tokio::time::sleep(wait) => {
                     let due = debounce.due(Instant::now());
+                    let pass = (!due.is_empty()).then(|| agent.pass());
                     for game in &due {
-                        if let Err(e) = agent.observe(game).await {
+                        if let Err(e) = agent.observe_in(game, pass.as_ref()).await {
                             debounce.retry_if_unstable(game, &e, Instant::now());
                             tracing::warn!("{game}: {e:#}");
                         }

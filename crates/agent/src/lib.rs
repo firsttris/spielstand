@@ -18,6 +18,7 @@ pub mod installs;
 pub mod listings;
 pub mod lookup;
 pub mod pace;
+pub mod pass;
 pub mod places;
 pub mod prefixes;
 pub mod report;

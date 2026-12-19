@@ -114,9 +114,15 @@ pub fn read(scanner: &dyn Scanner, game: &str) -> anyhow::Result<DiskState> {
 }
 
 /// [`read`], without reading again what has not changed since: for comparing the disk with a known
-/// version. Not for what gets packed or was just written.
-pub fn read_changed(scanner: &dyn Scanner, game: &str, hashes: &Hashes) -> anyhow::Result<DiskState> {
-    let Found { sources, prefix } = fresh(scanner, game);
+/// version. Not for what gets packed or was just written. `files` are the game's save files as
+/// the scanner found them for deciding (`Scanner::save_files_for_deciding`).
+pub fn read_changed(
+    scanner: &dyn Scanner,
+    game: &str,
+    files: Vec<PathBuf>,
+    hashes: &Hashes,
+) -> anyhow::Result<DiskState> {
+    let Found { sources, prefix } = found(scanner, game, only_saves(scanner, game, files));
     state(sources, prefix, |s| hashes.describe(s))
 }
 

@@ -10,6 +10,8 @@ versions, loads new ones from the server and asks when two PCs disagree.
   [modes](how-it-works.md#modes-sync-or-back-up-only) and also while the game runs. It watches
   the folder of each save file, not the folders below it, so a game whose saves lie far apart
   does not have it watch the whole disk; a save in a folder that is new is seen within 10 minutes.
+  It looks at every game once when it starts, and after that only at the games whose files
+  changed (or all of them if the system dropped change events).
 - **After a game ends** (seen within 5 seconds, native and Proton) it syncs the game.
 - **When another PC uploads**, the server tells it over a live connection; if the game is not
   running and the saves on this PC are unchanged since the last sync, it loads the new state.
