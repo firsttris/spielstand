@@ -1,5 +1,5 @@
 import type * as React from "react";
-import { cn, initials, tileColor } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 
 export function Separator({ className }: { className?: string }) {
   return <hr className={cn("h-px border-0 bg-border", className)} />;
@@ -7,19 +7,6 @@ export function Separator({ className }: { className?: string }) {
 
 export function Skeleton({ className }: { className?: string }) {
   return <div className={cn("animate-pulse rounded-md bg-muted", className)} />;
-}
-
-/** The coloured square with initials that stands in for game art. */
-export function GameTile({ title, size = 36 }: { title: string; size?: number }) {
-  return (
-    <span
-      aria-hidden="true"
-      className="flex shrink-0 items-center justify-center rounded-lg font-semibold text-zinc-950"
-      style={{ width: size, height: size, background: tileColor(title), fontSize: Math.round(size / 3) }}
-    >
-      {initials(title)}
-    </span>
-  );
 }
 
 export function Dot({ className }: { className?: string }) {

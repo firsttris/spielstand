@@ -4,6 +4,7 @@
 //! (default 127.0.0.1:8467) with the admin password `spielstand-demo`. Everything lives in a
 //! temporary directory and is gone when the process ends.
 
+mod covers;
 mod reports;
 mod versions;
 
@@ -45,6 +46,7 @@ async fn main() -> anyhow::Result<()> {
     settings.listen = listen.clone();
     settings.mirror = Some(mirror.display().to_string());
     settings.public_url = Some(format!("http://{listen}"));
+    covers::write(&settings.data_dir)?;
     tokio::spawn(spielstand_server::serve(settings));
 
     let url = format!("http://{listen}");

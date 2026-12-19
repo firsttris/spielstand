@@ -60,6 +60,9 @@ shared! {
         /// An open alert: a newer save was replaced by an older one on some device.
         pub overwritten: bool,
         pub mode: SaveMode,
+        /// The server has a cover picture for the game (`/api/games/{id}/cover`).
+        #[serde(default)]
+        pub cover: bool,
     }
 
     #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -93,6 +96,9 @@ shared! {
         pub open_branches: Vec<String>,
         /// The open conflict compared from the common ancestor, for the chooser.
         pub conflict_view: Option<ConflictView>,
+        /// The server has a cover picture for the game (`/api/games/{id}/cover`).
+        #[serde(default)]
+        pub cover: bool,
     }
 
     #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

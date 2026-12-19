@@ -17,4 +17,8 @@ openBranches: Array<string>,
 /**
  * The open conflict compared from the common ancestor, for the chooser.
  */
-conflictView: ConflictView | null, };
+conflictView: ConflictView | null, 
+/**
+ * The server has a cover picture for the game (`/api/games/{id}/cover`).
+ */
+cover: boolean, };

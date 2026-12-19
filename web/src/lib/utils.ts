@@ -16,10 +16,10 @@ export function initials(title: string): string {
   return letters.toUpperCase();
 }
 
-/** A stable tile colour per game, from a small palette that reads on dark and light. */
+/** A stable tile colour per game: muted mid-tones that sit on the neutral greys in dark and light. */
 export function tileColor(title: string): string {
-  const palette = ["#fca5a5", "#fde68a", "#86efac", "#fdba74", "#93c5fd", "#c4b5fd", "#f9a8d4", "#5eead4"];
+  const palette = ["#d6a19c", "#d4bf8a", "#9cc4a2", "#d6a983", "#9ab6d2", "#b1a6cf", "#cf9fbb", "#8ec1ba"];
   let hash = 0;
   for (const c of title) hash = (hash * 31 + (c.codePointAt(0) ?? 0)) >>> 0;
-  return palette[hash % palette.length] ?? "#a1a1aa";
+  return palette[hash % palette.length] ?? "#bcc0c7";
 }

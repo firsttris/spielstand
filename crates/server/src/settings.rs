@@ -44,6 +44,23 @@ pub struct Settings {
         default_value = "https://raw.githubusercontent.com/blawar/titledb/master/US.en.json"
     )]
     pub switch_titles: String,
+
+    /// Cover art: fetch each game's cover from Steam once and keep it in the data folder. `false`
+    /// never contacts Steam or GitHub for covers; covers already fetched are still shown.
+    #[arg(long, env = "SPIELSTAND_COVERS", default_value_t = true, action = clap::ArgAction::Set)]
+    pub covers: bool,
+
+    /// Which Steam app a game is: the Ludusavi manifest as URL or path, loaded weekly.
+    #[arg(
+        long,
+        env = "SPIELSTAND_STEAM_IDS",
+        default_value = "https://raw.githubusercontent.com/mtkennerly/ludusavi-manifest/master/data/manifest.yaml"
+    )]
+    pub steam_ids: String,
+
+    /// Steam's hosts for covers; only tests change them.
+    #[arg(skip)]
+    pub steam: crate::covers::fetch::Source,
 }
 
 impl Settings {
@@ -58,6 +75,9 @@ impl Settings {
             agent_dir: PathBuf::from("/nonexistent"),
             secure_cookies: false,
             switch_titles: String::new(),
+            covers: false,
+            steam_ids: String::new(),
+            steam: Default::default(),
         }
     }
 

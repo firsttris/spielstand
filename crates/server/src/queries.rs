@@ -8,7 +8,9 @@ use spielstand_protocol::{
 };
 use sqlx::Row;
 
-use crate::{alerts, app::AppState, conflicts, db, modes, presence, reports, switch_titles, versions};
+use crate::{
+    alerts, app::AppState, conflicts, covers, db, modes, presence, reports, switch_titles, versions,
+};
 
 async fn device_names(state: &AppState) -> anyhow::Result<BTreeMap<String, String>> {
     let rows: Vec<(String, String)> = sqlx::query_as("SELECT id, name FROM devices")
@@ -151,6 +153,7 @@ pub async fn games(state: &AppState) -> anyhow::Result<Vec<GameSummary>> {
                 behind,
                 overwritten: overwritten.contains(&id),
                 mode: game_modes.get(&id).copied().unwrap_or(default_mode),
+                cover: covers::has_cover(&state.covers, &id),
                 title: titles
                     .get(&id)
                     .cloned()
@@ -230,6 +233,7 @@ pub async fn game(state: &AppState, game: &str) -> anyhow::Result<Option<GameDet
         playing_on: playing.get(game).cloned(),
         mode,
         mode_is_default,
+        cover: covers::has_cover(&state.covers, game),
     }))
 }
 

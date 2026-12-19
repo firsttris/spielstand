@@ -61,6 +61,10 @@ docker/       the image: server, agent binaries, rclone
   removes its temporary output. Failed captures do not advance the agent's base or enter its
   upload queue. See the [limits of backups while a game runs](agent.md#what-it-does-on-its-own).
 - **Writing saves** (`agent/src/disk.rs`) snapshots first, stages, verifies, renames and rolls back.
+- **Cover art** (`server/src/covers/`): `steam_ids.rs` reads the Steam ids out of the Ludusavi
+  manifest, `fetch.rs` asks Steam where a cover is, `store.rs` keeps it on disk, `catalog.rs` decides
+  what is due, `worker.rs` fetches slowly in the background. The web UI loads covers only from
+  `/api/games/{id}/cover` (`web/src/components/ui/game-cover.tsx`).
 - **Custom games** (`core/src/custom.rs` checks the paths, `server/src/custom_games.rs` stores them):
   a device's proposal goes only into that device's `AgentSettings` and is backed up only there until
   the web UI takes it over; a device proposes only names nobody knows yet (`custom_games::is_new`),

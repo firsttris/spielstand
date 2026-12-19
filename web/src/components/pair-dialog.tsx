@@ -61,11 +61,11 @@ export function PairDialog({ children }: { children: React.ReactNode }) {
         </p>
         {fresh ? (
           <p className="flex items-center gap-2 text-sm text-success">
-            <Dot className="bg-emerald-400" /> {m.pair_done({ device: fresh.name })}
+            <Dot className="bg-success" /> {m.pair_done({ device: fresh.name })}
           </p>
         ) : (
           <p className="flex items-center gap-2 text-[13px] text-muted-foreground">
-            <Dot className="animate-pulse bg-blue-400" /> {m.pair_waiting()}
+            <Dot className="animate-pulse bg-primary" /> {m.pair_waiting()}
           </p>
         )}
       </DialogContent>

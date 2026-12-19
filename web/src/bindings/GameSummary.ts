@@ -14,4 +14,8 @@ behind: Array<string>,
 /**
  * An open alert: a newer save was replaced by an older one on some device.
  */
-overwritten: boolean, mode: SaveMode, };
+overwritten: boolean, mode: SaveMode, 
+/**
+ * The server has a cover picture for the game (`/api/games/{id}/cover`).
+ */
+cover: boolean, };

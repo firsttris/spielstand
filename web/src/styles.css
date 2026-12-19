@@ -1,64 +1,80 @@
 @import "tailwindcss";
 
-/* shadcn/ui tokens (zinc), dark by default, light when the system asks for it. */
+/* Colours "D Neutral": neutral greys, exactly one accent (cyan, `primary`), semantic colours apart
+   from it. Dark by default, light when the system asks for it. shadcn/ui's names stay: `accent` is
+   its hover surface, the accent colour is `primary`. */
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
   --radius: 0.625rem;
-  --background: #ffffff;
-  --foreground: #09090b;
+  --background: #f5f6f7;
+  --foreground: #16181b;
+  --sidebar: #eef0f2;
   --card: #ffffff;
-  --card-foreground: #09090b;
+  --card-foreground: #16181b;
   --popover: #ffffff;
-  --popover-foreground: #09090b;
-  --primary: #18181b;
-  --primary-foreground: #fafafa;
-  --secondary: #f4f4f5;
-  --secondary-foreground: #18181b;
-  --muted: #f4f4f5;
-  --muted-foreground: #71717a;
-  --accent: #f4f4f5;
-  --accent-foreground: #18181b;
-  --destructive: #dc2626;
-  --border: #e4e4e7;
-  --input: #e4e4e7;
-  --ring: #a1a1aa;
-  --sidebar: #fafafa;
-  --success: #047857;
-  --success-muted: rgb(16 185 129 / 0.12);
-  --warning: #b45309;
-  --warning-muted: rgb(245 158 11 / 0.12);
-  --info: #1d4ed8;
-  --info-muted: rgb(59 130 246 / 0.12);
+  --popover-foreground: #16181b;
+  --raised: #e6e9ec;
+  --primary: #0a6a8e;
+  --primary-foreground: #ffffff;
+  --primary-muted: #dbeff7;
+  --secondary: #e6e9ec;
+  --secondary-foreground: #16181b;
+  --muted: #e6e9ec;
+  /* #646b75 of the brief reads 4.4:1 on raised surfaces; this one 4.8:1 */
+  --muted-foreground: #5f6670;
+  --subtle-foreground: #454b53;
+  --accent: #e6e9ec;
+  --accent-foreground: #16181b;
+  --destructive: #b42318;
+  --destructive-muted: #fde8e6;
+  --border: #e0e3e7;
+  --border-strong: #c2c7ce;
+  --input: #c2c7ce;
+  --ring: #0a6a8e;
+  --success: #136c45;
+  --success-muted: #dff2e7;
+  --warning: #7d5200;
+  --warning-muted: #fbf0d8;
+  --warning-border: #e2c684;
+  /* "Playing" and other news are the accent: one accent colour, no extra blue */
+  --info: #0a6a8e;
+  --info-muted: #dbeff7;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #09090b;
-    --foreground: #fafafa;
-    --card: #18181b;
-    --card-foreground: #fafafa;
-    --popover: #18181b;
-    --popover-foreground: #fafafa;
-    --primary: #e4e4e7;
-    --primary-foreground: #18181b;
-    --secondary: #27272a;
-    --secondary-foreground: #fafafa;
-    --muted: #27272a;
-    --muted-foreground: #a1a1aa;
-    --accent: #27272a;
-    --accent-foreground: #fafafa;
-    --destructive: #f87171;
-    --border: rgb(255 255 255 / 0.1);
-    --input: rgb(255 255 255 / 0.15);
-    --ring: #71717a;
-    --sidebar: #18181b;
-    --success: #6ee7b7;
-    --success-muted: rgb(16 185 129 / 0.15);
-    --warning: #fcd34d;
-    --warning-muted: rgb(245 158 11 / 0.15);
-    --info: #93c5fd;
-    --info-muted: rgb(59 130 246 / 0.15);
+    --background: #111214;
+    --foreground: #f2f3f5;
+    --sidebar: #141517;
+    --card: #1a1c1f;
+    --card-foreground: #f2f3f5;
+    --popover: #1a1c1f;
+    --popover-foreground: #f2f3f5;
+    --raised: #24272b;
+    --primary: #7fd0ee;
+    --primary-foreground: #0c1418;
+    --primary-muted: #14303a;
+    --secondary: #24272b;
+    --secondary-foreground: #f2f3f5;
+    --muted: #24272b;
+    --muted-foreground: #9399a3;
+    --subtle-foreground: #bcc0c7;
+    --accent: #24272b;
+    --accent-foreground: #f2f3f5;
+    --destructive: #f28b82;
+    --destructive-muted: #2f1715;
+    --border: #2a2d31;
+    --border-strong: #454a51;
+    --input: #454a51;
+    --ring: #7fd0ee;
+    --success: #7fd6a4;
+    --success-muted: #152a1e;
+    --warning: #f0b65a;
+    --warning-muted: #2b2212;
+    --warning-border: #5c4722;
+    --info: #7fd0ee;
+    --info-muted: #14303a;
   }
 }
 
@@ -77,6 +93,12 @@
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-primary-muted: var(--primary-muted);
+  --color-raised: var(--raised);
+  --color-subtle-foreground: var(--subtle-foreground);
+  --color-border-strong: var(--border-strong);
+  --color-destructive-muted: var(--destructive-muted);
+  --color-warning-border: var(--warning-border);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);

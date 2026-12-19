@@ -56,7 +56,7 @@ export function Sidebar() {
       {o && (
         <div className="mt-4 flex flex-col gap-1 rounded-lg border bg-background p-3 sm:mt-auto">
           <span className="flex items-center gap-2 font-medium">
-            <Dot className={cn(mirrorOk ? "bg-emerald-400" : "bg-amber-400")} /> {m.nav_server_status()}
+            <Dot className={cn(mirrorOk ? "bg-success" : "bg-warning")} /> {m.nav_server_status()}
           </span>
           <span className="text-xs text-muted-foreground">
             {m.nav_agents_online({ online: o.devicesOnline, total: o.devices })}

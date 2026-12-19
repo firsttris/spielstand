@@ -36,6 +36,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/overview", get(overview))
         .route("/api/games", get(games))
         .route("/api/games/{game}", get(game))
+        .route("/api/games/{game}/cover", get(cover))
         .route("/api/games/{game}/restore", post(restore))
         .route("/api/games/{game}/resolve", post(resolve))
         .route("/api/games/{game}/keep-both", post(keep_both))
@@ -180,6 +181,37 @@ async fn overview(
 
 async fn games(State(state): State<AppState>, _admin: Admin) -> ApiResult<Json<Vec<GameSummary>>> {
     Ok(Json(queries::games(&state).await?))
+}
+
+/// The game's cover from the server's own cache; the browser never asks a third party.
+async fn cover(
+    State(state): State<AppState>,
+    _admin: Admin,
+    Path(game): Path<String>,
+) -> ApiResult<Response> {
+    use axum::{http::header, response::IntoResponse};
+    let file = state
+        .covers
+        .read()
+        .unwrap()
+        .file_of(&game)
+        .map(str::to_string)
+        .ok_or(AppError::NotFound)?;
+    let path = crate::covers::store::covers_dir(&state.settings.data_dir).join(&file);
+    let bytes = tokio::fs::read(path).await.map_err(|_| AppError::NotFound)?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, crate::covers::store::content_type(&file)),
+            (header::CACHE_CONTROL, "private, max-age=86400"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (
+                header::CONTENT_SECURITY_POLICY,
+                "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+            ),
+        ],
+        bytes,
+    )
+        .into_response())
 }
 
 async fn game(

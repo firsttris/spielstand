@@ -12,6 +12,8 @@ Spielstand/
   _state/heads.json                            current states, labels, kept versions
 ```
 
+Cover art is not in the mirror; it is fetched again ([Cover art](configuration.md#cover-art)).
+
 The packages are plain `tar.zst` files; any version can be unpacked by hand
 (`tar --zstd -xf …`) without Spielstand.
 

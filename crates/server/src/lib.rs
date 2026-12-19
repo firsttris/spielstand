@@ -5,6 +5,7 @@ pub mod app;
 pub mod auth;
 pub mod blobs;
 pub mod conflicts;
+pub mod covers;
 pub mod custom_games;
 pub mod db;
 pub mod error;
@@ -36,6 +37,7 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     tokio::spawn(mirror::run(state.clone()));
     tokio::spawn(gc::run(state.clone()));
     tokio::spawn(switch_titles::run(state.clone()));
+    tokio::spawn(covers::run(state.clone()));
     let listener = tokio::net::TcpListener::bind(&listen).await?;
     tracing::info!("Spielstand server {} on {listen}", env!("CARGO_PKG_VERSION"));
     axum::serve(listener, router(state))
