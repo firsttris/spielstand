@@ -20,8 +20,10 @@ macro_rules! shared {
     };
 }
 
+mod conflict;
 mod settings;
 mod ui;
+pub use conflict::*;
 pub use settings::*;
 pub use ui::*;
 
@@ -82,6 +84,10 @@ shared! {
         /// emulator knows it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub title: Option<String>,
+        /// The second state this one grew from, for a version that keeps both sides of a
+        /// conflict ("keep both" in the web UI): `parent` is the head it replaced, this the branch.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub merged_from: Option<String>,
     }
 
     #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,6 +97,9 @@ shared! {
         pub content_hash: String,
         pub device: String,
         pub created_at: DateTime<Utc>,
+        /// The name of `device`, to say whose state it is (a server before 0.4 sends none).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub device_name: Option<String>,
     }
 
     #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -218,6 +227,7 @@ impl EventKind {
             Self::Branched => "branched",
             Self::KeptOwn => "keptOwn",
             Self::Resolved => "resolved",
+            Self::KeptBoth => "keptBoth",
             Self::RestoreRequested => "restoreRequested",
             Self::Started => "started",
             Self::Stopped => "stopped",

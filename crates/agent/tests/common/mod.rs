@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 
+pub mod cli;
+
 use std::{
     collections::{BTreeMap, VecDeque},
     path::{Path, PathBuf},
@@ -65,13 +67,16 @@ pub async fn server() -> Server {
 pub struct Scripted {
     pub answers: Mutex<VecDeque<Choice>>,
     pub asked: Mutex<Vec<String>>,
+    /// The other PC each question named.
+    pub asked_about: Mutex<Vec<String>>,
     pub notices: Mutex<Vec<String>>,
 }
 
 #[async_trait]
 impl Ui for Scripted {
-    async fn ask_conflict(&self, game: &str, _other: &str, _timeout: Duration) -> Choice {
+    async fn ask_conflict(&self, game: &str, other: &str, _timeout: Duration) -> Choice {
         self.asked.lock().unwrap().push(game.to_string());
+        self.asked_about.lock().unwrap().push(other.to_string());
         self.answers
             .lock()
             .unwrap()
@@ -106,6 +111,30 @@ impl Pc {
 
     pub fn read_save(&self) -> Option<String> {
         std::fs::read_to_string(self.save_file()).ok()
+    }
+
+    /// Save slot `slot` (0 is [`Pc::save_file`]), for games that keep one file per slot.
+    pub fn slot_file(&self, slot: usize) -> PathBuf {
+        self.save_file().with_file_name(format!("ER000{slot}.sl2"))
+    }
+
+    pub fn write_slot(&self, slot: usize, content: &str) {
+        let f = self.slot_file(slot);
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        std::fs::write(f, content).unwrap();
+    }
+
+    /// Every save file of the game on this PC, by name.
+    pub fn read_slots(&self) -> BTreeMap<String, String> {
+        let Ok(dir) = std::fs::read_dir(self.save_file().parent().unwrap()) else {
+            return BTreeMap::new();
+        };
+        dir.map(|e| e.unwrap().path())
+            .map(|p| {
+                let name = p.file_name().unwrap().to_string_lossy().to_string();
+                (name, std::fs::read_to_string(&p).unwrap())
+            })
+            .collect()
     }
 
     /// The same PC, but the server can't be reached.

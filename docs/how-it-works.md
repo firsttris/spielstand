@@ -33,6 +33,8 @@ its **current state** (*head*) is the newest version every PC should have.
 4. **The server moves the current state only by compare-and-swap.** An upload says which version it
    is based on; the server makes it the current state only if that is still the current state. Two
    PCs uploading at the same moment cannot overwrite each other: the second becomes a *branch*.
+   The same holds for the web UI: a choice or a load says which state the page showed, and the
+   server refuses it if a PC uploaded meanwhile; the page then shows the new state.
 5. **A running game is never touched.** The agent sees running games (also under Proton) and loads
    nothing while one runs; the web UI shows which PC is playing what.
 
@@ -56,7 +58,8 @@ UI says so on that PC's row.
 it has, then writes the version.
 
 Loading means *continue from here*: the loaded version becomes the current state, so what you
-play next builds on it.
+play next builds on it. If a PC uploaded a new state after the page was shown, nothing is loaded
+and the page says so: look at the new state first.
 
 - In *Synchronize* mode every other PC follows it, each backing up its own state first.
 - In *Back up only* mode only the chosen PC changes.
@@ -119,14 +122,47 @@ folder:
 ## Conflicts
 
 A conflict happens when a game was played on two PCs without a sync in between, for example on the
-Steam Deck in the garden without Wi-Fi. Both states are stored. The web UI shows them side by side
-with time, PC and play time; choosing one makes it the current state. The other one stays a version
-you can load any time.
+Steam Deck in the garden without Wi-Fi. Both states are stored. The web UI shows them side by side,
+measured from the state both grew from (their *common ancestor*, found by following each version's
+parent):
+
+- when and why each was saved, and on which PC,
+- how long was played on each side since the common ancestor, in how many versions,
+- which files each side changed, added or removed since then, with their sizes, and which file
+  both sides changed differently (only one of those changes can be kept).
+
+If no common ancestor is known (it was removed by [retention](#retention), the history was
+imported, or one side is a PC's first state), the states are only compared with each other.
+
+Choosing one makes it the current state. The other one stays a version you can load any time.
+
+### Keep both
+
+If each PC changed *other* files since the common ancestor (two people, each on their own save
+slot or farm), the chooser also offers **Keep both**: a new version takes every file from the PC
+that changed it, and becomes the current state; every PC then loads it, each backing up its own
+state first. Both states so far stay versions. It is offered only when no file was changed on both
+sides, both sides changed something and at least one file is left, and it happens only when you
+click it, never on its own: some games keep one file over all their slots (an index), and a state
+put together from two PCs may then not fit. If in doubt, choose one state.
+
+The new version has two parents, the current state it replaces and the other PC's state. Every
+decision by ancestry follows both, so a PC whose saves are later replaced by the kept-both state
+(by another program, say) counts as having moved forward, not back.
 
 ![Choosing between two states of a game](screenshots/conflict.png)
 
+Better still is no conflict. Started through the launch option, a game gets the newest state
+before it starts, and a notification warns if another PC is playing it right now. Started any
+other way, the service sees the game start and warns instead: another PC is playing it, the server
+has a newer state that is not loaded here, or a conflict is open. Nothing is loaded into a running
+game; quit without saving, and the newer state is loaded once it is closed.
+
 On the PC itself, the launch option asks too: a desktop notification offers *use the newest* or
 *keep mine*. Without an answer within a minute the PC keeps its own state, which is also safe.
+The question stays open: `spielstand-agent games` and `explain` show it, and
+`spielstand-agent conflict GAME mine` or `theirs` answers it later (loading waits until the game is
+closed). Comparing the files and *keep both* are in the web UI.
 
 ## Games with Steam Cloud
 

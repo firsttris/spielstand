@@ -98,6 +98,8 @@ impl Pc {
             .env("SPIELSTAND_AGENT_HOME", self.root.join("agent"))
             .env("SPIELSTAND_MANIFEST", &self.manifest)
             .env("SPIELSTAND_QUIET_SECONDS", "0.5")
+            // Two agents of one person on one desktop: no tray icons for them
+            .env("SPIELSTAND_TRAY", "0")
             .env("RUST_LOG", "info,ludusavi=warn")
             .env_remove("SPIELSTAND_PREFIXR_CONFIG")
             .env_remove("SPIELSTAND_STELLWERK_DIR");

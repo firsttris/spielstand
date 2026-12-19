@@ -15,8 +15,8 @@ use chrono::{Duration, Utc};
 use rand::RngExt;
 use spielstand_protocol::EventKind;
 use spielstand_protocol::{
-    Activity, Device, GameDetail, GameSummary, ImportReport, ImportRequest, Overview, PairCode,
-    PasswordRequest, ResolveRequest, RestoreRequest, ServerMessage, SessionInfo, VersionPatch,
+    Activity, Device, GameDetail, GameSummary, ImportReport, ImportRequest, KeepBothRequest, Overview,
+    PairCode, PasswordRequest, ResolveRequest, RestoreRequest, ServerMessage, SessionInfo, VersionPatch,
 };
 
 use crate::{
@@ -24,7 +24,7 @@ use crate::{
     auth::{self, Admin, SESSION_COOKIE, SESSION_DAYS},
     db,
     error::{ApiResult, AppError},
-    importer, queries, versions,
+    importer, keep_both, queries, versions,
 };
 
 pub fn router() -> Router<AppState> {
@@ -39,6 +39,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/games/{game}/cover", get(cover))
         .route("/api/games/{game}/restore", post(restore))
         .route("/api/games/{game}/resolve", post(resolve))
+        .route("/api/games/{game}/keep-both", post(keep_both))
         .route("/api/games/{game}/backup", post(backup))
         .route("/api/versions/{id}", patch(patch_version))
         .route("/api/versions/{id}/download", get(download))
@@ -243,8 +244,10 @@ async fn restore(
     // the device's next upload builds on it and must not turn into a conflict. In sync mode the
     // other devices follow (their states are kept as versions first); in backup mode nothing is
     // written to them, only the chosen device is touched.
+    // The head moves only from the state the page showed: a version a PC uploaded meanwhile
+    // must not be superseded unseen (the PC would load over it next).
     if versions::head_of(&state.db, &game).await?.as_deref() != Some(req.version.as_str()) {
-        versions::resolve(&state, &game, &req.version).await?;
+        versions::continue_from(&state, &game, &req.version, &req.seen).await?;
     }
     let sent = state.hub.send(
         &req.device,
@@ -272,7 +275,16 @@ async fn resolve(
     Path(game): Path<String>,
     Json(req): Json<ResolveRequest>,
 ) -> ApiResult<()> {
-    versions::resolve(&state, &game, &req.version).await
+    versions::resolve(&state, &game, &req.version, &req.seen).await
+}
+
+async fn keep_both(
+    State(state): State<AppState>,
+    _admin: Admin,
+    Path(game): Path<String>,
+    Json(req): Json<KeepBothRequest>,
+) -> ApiResult<()> {
+    keep_both::keep_both(&state, &game, &req.seen).await.map(|_| ())
 }
 
 #[derive(serde::Deserialize)]

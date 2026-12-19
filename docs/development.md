@@ -22,6 +22,13 @@ install/      install.sh, served by the server with its own address filled in
 docker/       the image: server, agent binaries, rclone
 ```
 
+- **Conflicts** (`core/src/ancestry.rs`, `core/src/compare.rs`, `server/src/conflicts.rs`): the
+  chooser's view, every side measured from the common ancestor (`parent`, never time) and compared
+  file by file by SHA-256; versions in the trash still count, ones removed for good end the walk.
+  "Keep both" (`server/src/keep_both.rs`, `compare::merge`) packs a new version from both
+  packages; it has two parents (`parent` = the head, `merged_from` = the branch), which
+  `known::ancestors` and `conflicts::parents` follow. An upload's `merged_from` is dropped: only the
+  server makes such versions, as the device `spielstand`.
 - **The decision** (`core/src/decide.rs`) is a pure function of the PC's base, the disk and the
   server's current state; everything around it only collects these and carries out the result.
 - **The plan** (`core/src/plan.rs`) turns the decision and the game's mode into what to do: adopt a
@@ -32,13 +39,19 @@ docker/       the image: server, agent binaries, rclone
 - **The agent** (`agent/src/agent.rs`) holds what a PC knows: settings from the server, where saves
   are, which games are installed here (`games_to_follow`). `sync.rs` has the flows, `watch.rs` the
   save-folder watcher, `report.rs` what goes to the web UI, `foreign.rs` Syncthing and Stellwerk.
+  `status.rs` is what the person at the PC sees (connected, work, conflicts, problems, outbox),
+  written by the flows; `tray/` shows it as a StatusNotifierItem with a dbusmenu on zbus (`view.rs`
+  is the pure part, `icon.rs` draws the pixmaps, `watcher.rs` registers with the panel whenever it
+  appears).
   The watcher, the server's pushes and the catch-up run as separate tasks; each flow holds its
   game's lock (`lock_game`), so none decides on what another one has only half done.
 - **Switch emulators** (`agent/src/emulators/`): `yuzu.rs` and `ryujinx.rs` read each family's
   layout (profiles, save folders, names), `mod.rs` finds the installs and picks a title's save
   folder, `scanner.rs` adds them to Ludusavi's scanner. Saves are stored as `<switch>/…`.
 - **Uploads** (`server/src/versions.rs`) move the current state with
-  `UPDATE games SET head = ? WHERE id = ? AND head IS ?`; anything else becomes a branch.
+  `UPDATE games SET head = ? WHERE id = ? AND head IS ?`; anything else becomes a branch. The web
+  UI's choices and loads send back what the page showed (`SeenState`: head and open branches) and
+  move the head the same way (`continue_from`); "keep mine" on a PC closes only that PC's conflicts.
   Before publication, `server/src/upload_validation.rs` checks every upload, including repeats,
   against its manifest. Validation streams file contents, caps decoder history at 64 MiB and
   runs at most two checks at once. Stored versions are not revalidated.
@@ -76,15 +89,18 @@ cargo test -p spielstand-protocol --features ts
 |---|---|
 | `cargo test -p spielstand-core` | decision table, packing, paths, retention (with property tests) |
 | `cargo test -p spielstand-server` | API against a real server: CAS, parallel uploads, auth, mirror, import |
-| `cargo test -p spielstand-agent` | sync scenarios with two PCs, the real Ludusavi scanner, the command line as a binary |
-| `cargo test -p spielstand-agent --test simulation` | random histories of PCs, outages and restores; `SPIELSTAND_SIM_CASES` sets how many |
+| `cargo test -p spielstand-agent` | sync scenarios with two PCs, the real Ludusavi scanner, the command line as a binary, the tray icon on a private session bus (needs `dbus-daemon`) |
+| `cargo test -p spielstand-agent --test simulation` | random histories of PCs, outages, restores and choices in the web UI; `SPIELSTAND_SIM_CASES` sets how many |
 | `cd web && bun run test` | unit tests (Vitest) |
 | `cd web && bun run e2e` | Playwright against the demo server, its runner on Bun (`bun --bun playwright test`) |
 | `cd web && bun run e2e:stack` | Playwright against the whole chain: a server and two real agent processes with their own homes and Wine prefixes (`cargo build -p spielstand-agent` first) |
 | `install/test.sh target/debug` | the one-line install against a fresh server (as a normal user) |
 
 The simulation checks the central promise: whatever happens, every state a game's saves were ever
-in on any PC is still a version. CI runs 64 histories, a nightly job 3000.
+in on any PC is still a version. It also clicks the web UI's conflict chooser, sometimes on a
+view that is out of date: a choice or "keep both" must go through exactly when nothing changed
+since, and "keep both" must hold each file as the side that changed it. CI runs 64 histories, a
+nightly job 3000.
 
 ## Checks
 

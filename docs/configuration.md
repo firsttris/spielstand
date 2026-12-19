@@ -94,6 +94,7 @@ Everything else is set in the web UI and sent to the agent: the default mode and
 | `SPIELSTAND_MANIFEST` | a Ludusavi manifest file to use instead of downloading it (offline, tests) |
 | `SPIELSTAND_PREFIXR_CONFIG` | Prefixr's library file, if not in `~/.config/com.tristan.prefixr/` |
 | `SPIELSTAND_STELLWERK_DIR` | Stellwerk's data folder, if not `~/.local/share/stellwerk-agent` |
+| `SPIELSTAND_TRAY` | `0` leaves out the [tray icon](agent.md#the-tray-icon) |
 
 ## Limits
 

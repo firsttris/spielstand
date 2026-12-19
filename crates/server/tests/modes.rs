@@ -399,13 +399,13 @@ async fn loading_a_version_continues_from_it_in_both_modes() {
         .as_str()
         .unwrap()
         .to_string();
-    let restore = |version: String| {
+    let restore = |version: String, head: &str| {
         s.admin(Method::POST, "/api/games/Hades/restore")
-            .json(&json!({ "device": device, "version": version }))
+            .json(&json!({ "device": device, "version": version, "seen": { "head": head, "openBranches": [] } }))
             .send()
     };
     assert_eq!(
-        restore(v1.id.clone()).await.unwrap().status(),
+        restore(v1.id.clone(), &v2.id).await.unwrap().status(),
         409,
         "the device is offline"
     );
@@ -418,7 +418,19 @@ async fn loading_a_version_continues_from_it_in_both_modes() {
     let (_ws, _) = tokio_tungstenite::connect_async(req).await.unwrap();
     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
 
-    assert!(restore(v1.id.clone()).await.unwrap().status().is_success());
+    assert_eq!(
+        restore(v1.id.clone(), &v1.id).await.unwrap().status(),
+        409,
+        "the page showed v1 as the current state, but it is v2"
+    );
+    assert_eq!(get(&s, "/api/games/Hades").await["head"], v2.id);
+    assert!(
+        restore(v1.id.clone(), &v2.id)
+            .await
+            .unwrap()
+            .status()
+            .is_success()
+    );
     assert_eq!(
         get(&s, "/api/games/Hades").await["head"],
         v1.id,
@@ -430,7 +442,13 @@ async fn loading_a_version_continues_from_it_in_both_modes() {
         .send()
         .await
         .unwrap();
-    assert!(restore(v2.id.clone()).await.unwrap().status().is_success());
+    assert!(
+        restore(v2.id.clone(), &v1.id)
+            .await
+            .unwrap()
+            .status()
+            .is_success()
+    );
     assert_eq!(
         get(&s, "/api/games/Hades").await["head"],
         v2.id,

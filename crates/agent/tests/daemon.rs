@@ -231,12 +231,14 @@ async fn playing_on_after_loading_a_version_in_backup_mode_is_no_conflict() {
         .await
         .unwrap();
     let device = devices[0]["id"].as_str().unwrap().to_string();
+    let shown = s.game(GAME).await;
+    let seen = serde_json::json!({ "head": shown["head"], "openBranches": shown["openBranches"] });
     let restore = || {
         s.admin(
             reqwest::Method::POST,
             &format!("/api/games/{}/restore", common::urlencode(GAME)),
         )
-        .json(&serde_json::json!({ "device": device, "version": one }))
+        .json(&serde_json::json!({ "device": device, "version": one, "seen": seen }))
         .send()
     };
     eventually("the web UI loads v1", || async {
@@ -253,10 +255,14 @@ async fn playing_on_after_loading_a_version_in_backup_mode_is_no_conflict() {
                 .any(|v| v["meta"]["id"] == one.as_str() && v["onDevices"][0] == "desktop")
     })
     .await;
+    // Stopped, with all it started: a save watcher left running would record the sessions
+    // below before `after_session` does (a flaky CI failure). Waiting past the quiet time shows it.
     daemon.abort();
+    let _ = daemon.await;
 
     for session in ["three", "four"] {
         desktop.write_save(session);
+        tokio::time::sleep(fast().quiet * 3).await;
         let outcome = desktop.agent.after_session(GAME, 60).await.unwrap();
         assert_eq!(outcome, Outcome::Uploaded, "{session}");
     }

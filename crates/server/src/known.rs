@@ -5,15 +5,20 @@ use spielstand_protocol::{KnownRequest, KnownResponse};
 
 use crate::app::AppState;
 
-/// Ancestors of `version`, nearest first, by following `parent`.
+/// Ancestors of `version`, nearest first, by following `parent` and, for a version that kept
+/// both sides of a conflict, `merged_from`.
 pub async fn ancestors(state: &AppState, version: &str) -> anyhow::Result<Vec<String>> {
     let rows: Vec<(String,)> = sqlx::query_as(
         "WITH RECURSIVE up(id, depth) AS (
-             SELECT parent, 1 FROM versions WHERE id = ?
-             UNION ALL
-             SELECT v.parent, up.depth + 1 FROM versions v JOIN up ON v.id = up.id WHERE up.depth < 100000
+             SELECT ?, 0
+             UNION
+             SELECT v.parent, up.depth + 1 FROM versions v JOIN up ON v.id = up.id
+                 WHERE v.parent IS NOT NULL AND up.depth < 100000
+             UNION
+             SELECT v.merged_from, up.depth + 1 FROM versions v JOIN up ON v.id = up.id
+                 WHERE v.merged_from IS NOT NULL AND up.depth < 100000
          )
-         SELECT id FROM up WHERE id IS NOT NULL ORDER BY depth",
+         SELECT id FROM up WHERE depth > 0 GROUP BY id ORDER BY MIN(depth), id",
     )
     .bind(version)
     .fetch_all(&state.db)

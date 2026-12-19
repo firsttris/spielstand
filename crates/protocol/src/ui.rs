@@ -3,7 +3,7 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::{Alert, GameLocation, HeadSummary, SaveMode, VersionMeta};
+use crate::{Alert, ConflictView, GameLocation, HeadSummary, SaveMode, VersionMeta};
 
 shared! {
 
@@ -92,6 +92,10 @@ shared! {
         pub mode_is_default: bool,
         pub locations: Vec<GameLocation>,
         pub alerts: Vec<Alert>,
+        /// Branches whose conflict is open: with the head, the states to choose from.
+        pub open_branches: Vec<String>,
+        /// The open conflict compared from the common ancestor, for the chooser.
+        pub conflict_view: Option<ConflictView>,
         /// The server has a cover picture for the game (`/api/games/{id}/cover`).
         #[serde(default)]
         pub cover: bool,
@@ -104,11 +108,21 @@ shared! {
         pub label: Option<String>,
     }
 
+    /// What the web UI showed when the person decided. The server moves the head only if this
+    /// is still the game's state, so nothing that arrived meanwhile is superseded unseen.
+    #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub struct SeenState {
+        pub head: Option<String>,
+        pub open_branches: Vec<String>,
+    }
+
     #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
     #[serde(rename_all = "camelCase")]
     pub struct RestoreRequest {
         pub device: String,
         pub version: String,
+        pub seen: SeenState,
     }
 
     /// Choose the version to continue with after a game was played on two devices.
@@ -116,6 +130,7 @@ shared! {
     #[serde(rename_all = "camelCase")]
     pub struct ResolveRequest {
         pub version: String,
+        pub seen: SeenState,
     }
 
     /// What happened, stored as its name; the web UI says it in the reader's language.
@@ -126,6 +141,8 @@ shared! {
         Branched,
         KeptOwn,
         Resolved,
+        /// Both sides of a conflict were kept in one version, chosen in the web UI.
+        KeptBoth,
         RestoreRequested,
         Started,
         Stopped,

@@ -5,6 +5,7 @@ import { OverwriteAlerts } from "@/components/game/alerts";
 import { ConflictChooser } from "@/components/game/conflict";
 import { Locations } from "@/components/game/locations";
 import { ModeSelect } from "@/components/game/mode-select";
+import { StateChanged } from "@/components/game/state-changed";
 import { VersionList } from "@/components/game/version-list";
 import { VersionPanel } from "@/components/game/version-panel";
 import { Badge } from "@/components/ui/badge";
@@ -13,6 +14,7 @@ import { Skeleton } from "@/components/ui/misc";
 import { api } from "@/lib/api";
 import { bytes } from "@/lib/format";
 import { gameName } from "@/lib/game-name";
+import { seenOf } from "@/lib/seen";
 import { m } from "@/paraglide/messages";
 
 export const Route = createFileRoute("/games/$gameId")({ component: Game });
@@ -25,6 +27,9 @@ function Game() {
     refetchInterval: 5_000,
   });
   const [selected, setSelected] = useState<string>();
+  // A choice or load was refused because the game moved on; said here, above what reloaded.
+  const [changed, setChanged] = useState(false);
+  const onStateChanged = () => setChanged(true);
 
   if (game.isError) return <p className="text-muted-foreground">{m.game_missing()}</p>;
   const g = game.data;
@@ -72,8 +77,9 @@ function Game() {
         </div>
       </header>
 
-      <OverwriteAlerts alerts={g.alerts} />
-      {g.conflict && <ConflictChooser game={g} />}
+      {changed && <StateChanged onClose={() => setChanged(false)} />}
+      <OverwriteAlerts alerts={g.alerts} seen={seenOf(g)} onStateChanged={onStateChanged} />
+      {g.conflict && <ConflictChooser game={g} onStateChanged={onStateChanged} />}
 
       <div className="flex flex-wrap items-start gap-5">
         <VersionList versions={g.versions} selected={current?.meta.id} onSelect={setSelected} />
@@ -84,6 +90,7 @@ function Game() {
             row={current}
             // Loading a version can make it the head; the panel stays on it rather than jumping.
             onRestore={() => setSelected(current.meta.id)}
+            onStateChanged={onStateChanged}
           />
         )}
       </div>
