@@ -184,6 +184,34 @@ async fn the_library_is_found_before_and_after_laufzeit_moves_prefixrs_folder() 
     );
 }
 
+/// Prefixr as an AppImage, then Laufzeit as a Flatpak (as on a Steam Deck): Laufzeit's migration
+/// moves only the folders under its own config folder, so the AppImage's `com.tristan.prefixr`
+/// stays behind. Laufzeit's own library counts, not the old one it no longer reads.
+#[test]
+fn a_prefixr_folder_left_behind_does_not_hide_laufzeits_flatpak_library() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    library(
+        home.join(".config/com.tristan.prefixr/config.json"),
+        &[("Old Game", home.join("Old/prefix"))],
+    );
+    library(
+        home.join(".var/app/io.github.firsttris.Laufzeit/config/com.tristan.laufzeit/config.json"),
+        &[(HADES, home.join("Games/Hades/prefix"))],
+    );
+    let sources = Sources {
+        laufzeit_configs: spielstand_agent::prefixes::laufzeit_configs(&home.join(".config"), home),
+        stellwerk_dir: None,
+    };
+    let names: Vec<String> = sources
+        .laufzeit_games()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|g| g.name)
+        .collect();
+    assert_eq!(names, vec![HADES.to_string()]);
+}
+
 #[tokio::test]
 async fn game_folders_from_the_web_ui_are_searched_for_prefixes() {
     let s = server().await;
