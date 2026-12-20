@@ -73,7 +73,7 @@ In short per area; the details are on the linked page of the [documentation](htt
 | 🚀 [Steam launch option](https://firsttris.github.io/spielstand/agent.html#the-steam-launch-option) | `spielstand-agent launch %command%` loads the newest state right before a game starts |
 | 🛡️ [Safety](https://firsttris.github.io/spielstand/how-it-works.html#the-safety-rules) | Backup before every write, atomic writes with verification and rollback, [conflicts](https://firsttris.github.io/spielstand/how-it-works.html#conflicts) instead of overwrites, [older saves over newer ones](https://firsttris.github.io/spielstand/how-it-works.html#older-saves-over-newer-ones) caught and undone with one click |
 | 🗂️ [Versions](https://firsttris.github.io/spielstand/how-it-works.html#versions) | Timeline per game as a graph (a conflict is a fork from the common ancestor) with PC, play time and reason; name, keep and download versions; load any version on any PC with a preview of the files that change; [retention](https://firsttris.github.io/spielstand/how-it-works.html#retention): all for 7 days, daily for 90, then weekly |
-| 🔍 [Finding saves](https://firsttris.github.io/spielstand/agent.html#where-it-looks-for-saves) | The Ludusavi manifest for thousands of games: Steam, Heroic, Lutris, [Wine prefixes](https://firsttris.github.io/spielstand/how-it-works.html#games-in-wine-prefixes) (one per game, also Prefixr and `~/Games`); each game's page says where every PC keeps the save and why one is not in step |
+| 🔍 [Finding saves](https://firsttris.github.io/spielstand/agent.html#where-it-looks-for-saves) | The Ludusavi manifest for thousands of games: Steam, Heroic, Lutris, [Wine prefixes](https://firsttris.github.io/spielstand/how-it-works.html#games-in-wine-prefixes) (one per game, also Laufzeit and `~/Games`); each game's page says where every PC keeps the save and why one is not in step |
 | 🕹️ [Switch emulators](https://firsttris.github.io/spielstand/emulators.html) | Eden, Citron, yuzu, Suyu, Sudachi and Ryujinx, one game per title across emulators and profiles: play on in Ryujinx on the Deck where Eden on the desktop stopped |
 | 🧩 [Custom games](https://firsttris.github.io/spielstand/custom-games.html) | Add what the manifest lacks in the web UI or on the command line, or let [Claude Code](#custom-games-with-claude-code) find the saves and propose it |
 | 🤝 [Other sync programs](https://firsttris.github.io/spielstand/how-it-works.html#other-sync-programs) | Notices saves Syncthing still syncs and backs them up only; tells [Stellwerk](https://github.com/firsttris/stellwerk) which folders to leave out |
@@ -210,7 +210,7 @@ version. If each PC changed other files (two people, two save slots), you can al
 <summary><b>Does it work with Proton and non-Steam games?</b></summary>
 
 Yes. Saves in Wine and Proton prefixes, Heroic and Lutris are found through the Ludusavi manifest.
-When every game has its own prefix, Spielstand finds them in your game folders or in Prefixr and
+When every game has its own prefix, Spielstand finds them in your game folders or in Laufzeit and
 loads each save into that game's prefix on every PC.
 </details>
 

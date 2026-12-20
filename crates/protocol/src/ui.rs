@@ -36,7 +36,7 @@ shared! {
         pub pending_conflicts: u64,
         pub game_folders: Vec<String>,
         pub stellwerk_agent: bool,
-        pub prefixr: bool,
+        pub laufzeit: bool,
         /// The agent is older than the server.
         pub outdated: bool,
         /// The agent can be updated from the web UI; an older one needs the update command.

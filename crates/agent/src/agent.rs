@@ -334,8 +334,8 @@ impl Agent {
             .as_deref()
             .and_then(|hint| portable::from_portable(hint, &anchors))
             .and_then(existing);
-        let prefixr = settings::prefixr_prefixes(
-            &self.sources.prefixr_games().unwrap_or_default(),
+        let laufzeit = settings::laufzeit_prefixes(
+            &self.sources.laufzeit_games().unwrap_or_default(),
             self.scanner.as_ref(),
             game,
         );
@@ -343,12 +343,12 @@ impl Agent {
             current,
             chosen,
             hinted,
-            prefixr,
+            laufzeit,
         })
         .map(Some)
     }
 
-    /// A game is here when a launcher has it installed, Prefixr has it in its library or a
+    /// A game is here when a launcher has it installed, Laufzeit has it in its library or a
     /// prefix was chosen for it: only then does a state from another PC belong on this disk.
     pub fn installed_here(&self, game: &str, installed: &std::collections::BTreeSet<String>) -> bool {
         // A Switch game is here when an emulator is: its save goes into the profile's folder
@@ -360,7 +360,7 @@ impl Agent {
             return true;
         }
         let wanted = normalize_title(game);
-        self.sources.prefixr_games().unwrap_or_default().iter().any(|g| {
+        self.sources.laufzeit_games().unwrap_or_default().iter().any(|g| {
             prefixes::is_wine_prefix(&g.prefix)
                 && (normalize_title(&g.name) == wanted
                     || self.scanner.find_title(&g.name).as_deref() == Some(game))
@@ -389,11 +389,11 @@ impl Agent {
         games
     }
 
-    /// Install folders to recognise running games: the launchers' and Prefixr's (the folder of
+    /// Install folders to recognise running games: the launchers' and Laufzeit's (the folder of
     /// each game's `.exe`, under the manifest's name for it).
     pub fn install_dirs(&self) -> Vec<(String, PathBuf)> {
         let mut dirs = self.scanner.install_dirs();
-        for game in self.sources.prefixr_games().unwrap_or_default() {
+        for game in self.sources.laufzeit_games().unwrap_or_default() {
             let Some(folder) = game.exe.parent().filter(|f| f.components().count() > 1) else {
                 continue;
             };

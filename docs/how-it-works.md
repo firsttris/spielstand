@@ -92,7 +92,7 @@ the profile `steamuser` is used, otherwise the only profile there is.
 Which prefix belongs to a game on a PC is found in this order:
 
 1. the prefix chosen for that PC on the game's page,
-2. the one [Prefixr](agent.md#where-it-looks-for-saves) game of that name,
+2. the one [Laufzeit](agent.md#where-it-looks-for-saves) game of that name,
 3. the prefix the saves are in right now,
 4. the prefix the version came from, if the same path exists here.
 
@@ -104,7 +104,7 @@ it moved out of, are left alone: they are neither backed up as the game's state 
 
 ## A new PC
 
-A new PC follows every game it has installed (found by a launcher, Prefixr or a prefix chosen in
+A new PC follows every game it has installed (found by a launcher, Laufzeit or a prefix chosen in
 the web UI), also when it has no saves for it yet: it loads the current state as soon as it knows
 where the saves go.
 

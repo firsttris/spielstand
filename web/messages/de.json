@@ -93,7 +93,7 @@
   "custom_title": "Eigene Spiele",
   "default_mode_text": "Gilt für jedes Spiel, für das du nichts anderes einstellst.",
   "default_mode_title": "Standardmodus",
-  "detected_prefixr": "Prefixr",
+  "detected_laufzeit": "Laufzeit",
   "detected_stellwerk": "Stellwerk",
   "device_branches": [
     {
@@ -313,7 +313,7 @@
   "source_heroic": "Heroic",
   "source_ludusavi": "Ludusavi",
   "source_lutris": "Lutris",
-  "source_prefixr": "Prefixr",
+  "source_laufzeit": "Laufzeit",
   "source_steam": "Steam",
   "source_wine": "Wine-Prefix",
   "state_changed": "Inzwischen hat sich der Stand geändert: Ein PC hat hochgeladen oder ein weiterer Stand ist dazugekommen. Die Seite zeigt jetzt den aktuellen Stand; sieh ihn dir an und wähle erneut.",

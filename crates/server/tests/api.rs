@@ -239,7 +239,7 @@ async fn an_older_agent_is_shown_and_updated_over_its_live_connection() {
 
     s.agent(&a, Method::POST, paths::REPORT)
         .json(
-            &serde_json::json!({ "stellwerkAgent": false, "prefixr": false, "canUpdate": true, "games": [] }),
+            &serde_json::json!({ "stellwerkAgent": false, "laufzeit": false, "canUpdate": true, "games": [] }),
         )
         .send()
         .await

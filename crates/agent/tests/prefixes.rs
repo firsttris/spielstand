@@ -1,4 +1,4 @@
-//! Games with their own Wine prefix (Prefixr, game folders): saves are found inside the prefix,
+//! Games with their own Wine prefix (Laufzeit, game folders): saves are found inside the prefix,
 //! counted once despite linked profile folders, and land in the right prefix on another PC.
 
 mod common;
@@ -13,8 +13,12 @@ use spielstand_protocol::GameProblem;
 const HADES: &str = "Hades";
 const IN_PROFILE: &str = "AppData/Roaming/Supergiant Games/Hades";
 
-fn prefixr_config(home: &Path, games: &[(&str, PathBuf)]) -> PathBuf {
-    let path = home.join(".config/com.tristan.prefixr/config.json");
+fn laufzeit_config(home: &Path, games: &[(&str, PathBuf)]) -> PathBuf {
+    library(home.join(".config/com.tristan.laufzeit/config.json"), games)
+}
+
+/// Laufzeit's `config.json` at `path`, with `games` in it.
+fn library(path: PathBuf, games: &[(&str, PathBuf)]) -> PathBuf {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     let games: Vec<serde_json::Value> = games
         .iter()
@@ -44,13 +48,13 @@ fn scanner(home: &Path) -> FakeScanner {
     }
 }
 
-/// A PC with Prefixr and Hades in `prefix` (relative to home), with the given profiles.
-async fn prefixr_pc(s: &Server, name: &str, prefix: &str, users: &[&str], stellwerk: bool) -> (Pc, PathBuf) {
+/// A PC with Laufzeit and Hades in `prefix` (relative to home), with the given profiles.
+async fn laufzeit_pc(s: &Server, name: &str, prefix: &str, users: &[&str], stellwerk: bool) -> (Pc, PathBuf) {
     let mut at = PathBuf::new();
     let pc = pc_with(s, name, |home| {
         at = home.join(prefix);
         make_prefix(&at, users);
-        let config = prefixr_config(home, &[(HADES, at.clone())]);
+        let config = laufzeit_config(home, &[(HADES, at.clone())]);
         let stellwerk_dir = home.join(".local/share/stellwerk-agent");
         if stellwerk {
             std::fs::create_dir_all(&stellwerk_dir).unwrap();
@@ -59,7 +63,7 @@ async fn prefixr_pc(s: &Server, name: &str, prefix: &str, users: &[&str], stellw
         (
             scanner(home),
             Sources {
-                prefixr_config: Some(config),
+                laufzeit_configs: vec![config],
                 stellwerk_dir: Some(stellwerk_dir),
             },
         )
@@ -91,10 +95,10 @@ fn read(prefix: &Path, user: &str) -> Option<String> {
 }
 
 #[tokio::test]
-async fn a_prefixr_game_moves_to_a_prefix_elsewhere_on_another_pc() {
+async fn a_laufzeit_game_moves_to_a_prefix_elsewhere_on_another_pc() {
     let s = server().await;
-    // Desktop: prefix in ~/Games, profile linked as Prefixr does it.
-    let (desktop, desktop_prefix) = prefixr_pc(
+    // Desktop: prefix in ~/Games, profile linked as Laufzeit does it.
+    let (desktop, desktop_prefix) = laufzeit_pc(
         &s,
         "desktop",
         "Games/Hades/prefix",
@@ -104,7 +108,7 @@ async fn a_prefixr_game_moves_to_a_prefix_elsewhere_on_another_pc() {
     .await;
     // Deck: the game on the SD card, a fresh prefix without saves yet.
     let (deck, deck_prefix) =
-        prefixr_pc(&s, "deck", "sd/Games/Hades/prefix", &["deck->steamuser"], false).await;
+        laufzeit_pc(&s, "deck", "sd/Games/Hades/prefix", &["deck->steamuser"], false).await;
 
     write(&desktop_prefix, "steamuser", "run 1");
     desktop.agent.after_session(HADES, 60).await.unwrap();
@@ -122,7 +126,7 @@ async fn a_prefixr_game_moves_to_a_prefix_elsewhere_on_another_pc() {
 
     assert!(
         deck.agent.games_to_follow().await.contains(&HADES.to_string()),
-        "installed through Prefixr, no saves yet: the deck follows it"
+        "installed through Laufzeit, no saves yet: the deck follows it"
     );
     let outcome = deck.agent.prepare_launch(HADES).await;
     assert!(matches!(outcome, Outcome::Loaded(_)), "{outcome:?}");
@@ -134,9 +138,78 @@ async fn a_prefixr_game_moves_to_a_prefix_elsewhere_on_another_pc() {
     );
     let report = deck.agent.report().await.unwrap();
     let hades = report.games.iter().find(|g| g.game == HADES).unwrap();
-    assert_eq!(hades.source.as_deref(), Some("prefixr"));
+    assert_eq!(hades.source.as_deref(), Some("laufzeit"));
     assert_eq!(hades.prefix.as_deref(), Some(deck_prefix.to_str().unwrap()));
-    assert!(report.prefixr);
+    assert!(report.laufzeit);
+}
+
+/// Prefixr was Laufzeit's name until version 0.2; Laufzeit moves its config folder to its own on
+/// the first start, also while the agent runs (laufzeit `src-tauri/src/migration.rs`).
+#[tokio::test]
+async fn the_library_is_found_before_and_after_laufzeit_moves_prefixrs_folder() {
+    let s = server().await;
+    let mut home_dir = PathBuf::new();
+    let pc = pc_with(&s, "deck", |home| {
+        home_dir = home.to_path_buf();
+        let prefix = home.join("Games/Hades/prefix");
+        make_prefix(&prefix, &["steamuser"]);
+        library(
+            home.join(".config/com.tristan.prefixr/config.json"),
+            &[(HADES, prefix)],
+        );
+        let sources = Sources {
+            laufzeit_configs: spielstand_agent::prefixes::laufzeit_configs(&home.join(".config"), home),
+            stellwerk_dir: None,
+        };
+        (scanner(home), sources)
+    })
+    .await;
+    let installed = std::collections::BTreeSet::new();
+    assert!(
+        pc.agent.report().await.unwrap().laufzeit,
+        "Prefixr's folder, not moved yet"
+    );
+    assert!(pc.agent.installed_here(HADES, &installed));
+
+    let config = home_dir.join(".config");
+    std::fs::rename(
+        config.join("com.tristan.prefixr"),
+        config.join("com.tristan.laufzeit"),
+    )
+    .unwrap();
+    assert!(pc.agent.report().await.unwrap().laufzeit, "Laufzeit's folder");
+    assert!(
+        pc.agent.installed_here(HADES, &installed),
+        "the agent that was running follows the move"
+    );
+}
+
+/// Prefixr as an AppImage, then Laufzeit as a Flatpak (as on a Steam Deck): Laufzeit's migration
+/// moves only the folders under its own config folder, so the AppImage's `com.tristan.prefixr`
+/// stays behind. Laufzeit's own library counts, not the old one it no longer reads.
+#[test]
+fn a_prefixr_folder_left_behind_does_not_hide_laufzeits_flatpak_library() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    library(
+        home.join(".config/com.tristan.prefixr/config.json"),
+        &[("Old Game", home.join("Old/prefix"))],
+    );
+    library(
+        home.join(".var/app/io.github.firsttris.Laufzeit/config/com.tristan.laufzeit/config.json"),
+        &[(HADES, home.join("Games/Hades/prefix"))],
+    );
+    let sources = Sources {
+        laufzeit_configs: spielstand_agent::prefixes::laufzeit_configs(&home.join(".config"), home),
+        stellwerk_dir: None,
+    };
+    let names: Vec<String> = sources
+        .laufzeit_games()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|g| g.name)
+        .collect();
+    assert_eq!(names, vec![HADES.to_string()]);
 }
 
 #[tokio::test]
@@ -188,8 +261,8 @@ async fn game_folders_from_the_web_ui_are_searched_for_prefixes() {
 async fn a_plain_wine_profile_named_after_the_user_lands_in_the_other_users_profile() {
     let s = server().await;
     let (desktop, desktop_prefix) =
-        prefixr_pc(&s, "desktop", "Games/Hades/prefix", &["tristan"], false).await;
-    let (deck, deck_prefix) = prefixr_pc(&s, "deck", "Games/Hades/prefix", &["deck"], false).await;
+        laufzeit_pc(&s, "desktop", "Games/Hades/prefix", &["tristan"], false).await;
+    let (deck, deck_prefix) = laufzeit_pc(&s, "deck", "Games/Hades/prefix", &["deck"], false).await;
     write(&desktop_prefix, "tristan", "from tristan");
     desktop.agent.after_session(HADES, 60).await.unwrap();
     deck.agent.sync_game(HADES, Mode::Background).await.unwrap();
@@ -201,8 +274,8 @@ async fn a_plain_wine_profile_named_after_the_user_lands_in_the_other_users_prof
 async fn without_a_prefix_nothing_is_written_and_the_web_ui_can_choose_one() {
     let s = server().await;
     let (desktop, desktop_prefix) =
-        prefixr_pc(&s, "desktop", "Games/Hades/prefix", &["steamuser"], false).await;
-    // The deck has the game in a prefix Prefixr does not know and no game folder points at.
+        laufzeit_pc(&s, "desktop", "Games/Hades/prefix", &["steamuser"], false).await;
+    // The deck has the game in a prefix Laufzeit does not know and no game folder points at.
     let deck = pc_with(&s, "deck", |home| {
         make_prefix(&home.join("Other/Hades"), &["steamuser"]);
         (scanner(home), Sources::default())
@@ -244,20 +317,20 @@ async fn without_a_prefix_nothing_is_written_and_the_web_ui_can_choose_one() {
 }
 
 #[tokio::test]
-async fn two_prefixr_games_of_the_same_title_are_a_question_not_a_guess() {
+async fn two_laufzeit_games_of_the_same_title_are_a_question_not_a_guess() {
     let s = server().await;
     let (desktop, desktop_prefix) =
-        prefixr_pc(&s, "desktop", "Games/Hades/prefix", &["steamuser"], false).await;
+        laufzeit_pc(&s, "desktop", "Games/Hades/prefix", &["steamuser"], false).await;
     let deck = pc_with(&s, "deck", |home| {
         let a = home.join("A/Hades");
         let b = home.join("B/HADES");
         make_prefix(&a, &["steamuser"]);
         make_prefix(&b, &["steamuser"]);
-        let config = prefixr_config(home, &[(HADES, a), ("HADES", b)]);
+        let config = laufzeit_config(home, &[(HADES, a), ("HADES", b)]);
         (
             scanner(home),
             Sources {
-                prefixr_config: Some(config),
+                laufzeit_configs: vec![config],
                 stellwerk_dir: None,
             },
         )
@@ -276,7 +349,7 @@ async fn two_prefixr_games_of_the_same_title_are_a_question_not_a_guess() {
 async fn stellwerk_gets_the_save_files_of_games_spielstand_syncs() {
     let s = server().await;
     let (desktop, prefix) =
-        prefixr_pc(&s, "desktop", "Games/Hades/prefix", &["tristan->steamuser"], true).await;
+        laufzeit_pc(&s, "desktop", "Games/Hades/prefix", &["tristan->steamuser"], true).await;
     syncthing_folder(&desktop.home.join("Games"), "");
     let save = write(&prefix, "steamuser", "x");
     desktop.agent.observe(HADES).await.unwrap();
@@ -301,7 +374,7 @@ async fn stellwerk_gets_the_save_files_of_games_spielstand_syncs() {
     );
 }
 
-/// Hades moved to a new prefix; the old one, still in Prefixr's library under another entry,
+/// Hades moved to a new prefix; the old one, still in Laufzeit's library under another entry,
 /// holds an old save. The game's own prefix decides, not the number or order of save files:
 /// the deck gets the current run, and the desktop's old prefix is neither backed up as Hades
 /// nor touched.
@@ -316,20 +389,20 @@ async fn an_old_prefix_with_an_old_save_does_not_win_over_the_games_own() {
         old = home.join("Games/Old/Hades/prefix");
         make_prefix(&own, &["steamuser"]);
         make_prefix(&old, &["steamuser"]);
-        let config = prefixr_config(
+        let config = laufzeit_config(
             home,
             &[(HADES, own.clone()), ("Hades (before the move)", old.clone())],
         );
         (
             scanner(home),
             Sources {
-                prefixr_config: Some(config),
+                laufzeit_configs: vec![config],
                 stellwerk_dir: None,
             },
         )
     })
     .await;
-    let (deck, deck_prefix) = prefixr_pc(&s, "deck", "sd/Games/Hades/prefix", &["steamuser"], false).await;
+    let (deck, deck_prefix) = laufzeit_pc(&s, "deck", "sd/Games/Hades/prefix", &["steamuser"], false).await;
     write(&old, "steamuser", "old run, months ago");
     write(&own, "steamuser", "current run");
 

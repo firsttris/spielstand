@@ -7,9 +7,9 @@ export type DeviceReport = {
  */
 stellwerkAgent: boolean, 
 /**
- * Prefixr's configuration was found here.
+ * Laufzeit's configuration was found here (`prefixr` from agents before Laufzeit's rename).
  */
-prefixr: boolean, 
+laufzeit: boolean, 
 /**
  * The agent can update itself when the web UI asks (older agents lack this).
  */

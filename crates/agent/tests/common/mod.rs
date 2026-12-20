@@ -307,7 +307,7 @@ pub fn urlencode(s: &str) -> String {
 }
 
 /// A Wine prefix with the given profile folders (`"tristan->steamuser"` makes a link, as
-/// Proton and Prefixr do).
+/// Proton and Laufzeit do).
 pub fn make_prefix(dir: &Path, users: &[&str]) {
     std::fs::create_dir_all(dir.join("drive_c/users")).unwrap();
     std::fs::write(dir.join("system.reg"), "WINE REGISTRY Version 2\n").unwrap();

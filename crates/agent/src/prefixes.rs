@@ -1,4 +1,4 @@
-//! Wine prefixes on this device: the ones Prefixr knows, the ones in the game folders set in the
+//! Wine prefixes on this device: the ones Laufzeit knows, the ones in the game folders set in the
 //! web UI, and the rule that picks a game's prefix when a save has to be written into it.
 
 use std::path::{Path, PathBuf};
@@ -64,9 +64,9 @@ pub fn expand_home(folder: &str, home: &Path) -> PathBuf {
     }
 }
 
-/// A game in Prefixr's library.
+/// A game in Laufzeit's library.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PrefixrGame {
+pub struct LaufzeitGame {
     pub name: String,
     pub prefix: PathBuf,
     /// The game's `.exe`; its folder tells a running game apart.
@@ -74,36 +74,67 @@ pub struct PrefixrGame {
 }
 
 #[derive(Deserialize)]
-struct PrefixrConfig {
+struct LaufzeitConfig {
     #[serde(default)]
-    games: Vec<PrefixrEntry>,
+    games: Vec<LaufzeitEntry>,
 }
 
 #[derive(Deserialize)]
-struct PrefixrEntry {
+struct LaufzeitEntry {
     name: String,
     prefix_path: PathBuf,
     #[serde(default)]
     exe_path: PathBuf,
 }
 
-/// Where Prefixr keeps its library (`com.tristan.prefixr/config.json` in the config folder).
-pub fn prefixr_config() -> Option<PathBuf> {
-    if let Ok(path) = std::env::var("SPIELSTAND_PREFIXR_CONFIG") {
-        return Some(PathBuf::from(path));
-    }
-    Some(dirs::config_dir()?.join("com.tristan.prefixr/config.json"))
+/// Laufzeit's Tauri identifier, and its name until version 0.2 (Prefixr): the folder its
+/// `config.json` is in (laufzeit `src-tauri/tauri.conf.json`, `src-tauri/src/migration.rs`).
+const IDENTIFIERS: [&str; 2] = ["com.tristan.laufzeit", "com.tristan.prefixr"];
+
+/// The Flatpak's app IDs, new and old (laufzeit `flatpak/io.github.firsttris.Laufzeit.desktop`).
+const FLATPAK_IDS: [&str; 2] = ["io.github.firsttris.Laufzeit", "io.github.firsttris.Prefixr"];
+
+/// Where Laufzeit may keep its library, the first that exists counts: every place under the new
+/// name before any under the old one, each in the native app's config folder, then the
+/// Flatpak's. Laufzeit moves Prefixr's folder on its first start, so the old place counts only
+/// until then; a Prefixr folder another install left behind (an AppImage, then the Flatpak)
+/// is never moved and must not hide Laufzeit's library.
+pub fn laufzeit_configs(config_dir: &Path, home: &Path) -> Vec<PathBuf> {
+    let bases: Vec<PathBuf> = std::iter::once(config_dir.to_path_buf())
+        .chain(
+            FLATPAK_IDS
+                .iter()
+                .map(|app| home.join(".var/app").join(app).join("config")),
+        )
+        .collect();
+    IDENTIFIERS
+        .iter()
+        .flat_map(|id| bases.iter().map(move |base| base.join(id).join("config.json")))
+        .collect()
 }
 
-/// The games of Prefixr's library; `None` when Prefixr is not set up here.
-pub fn prefixr_games(config: &Path) -> Option<Vec<PrefixrGame>> {
+/// The places of [`laufzeit_configs`] on this device, or the one file set in the environment.
+pub fn laufzeit_configs_from_env() -> Vec<PathBuf> {
+    let set =
+        std::env::var("SPIELSTAND_LAUFZEIT_CONFIG").or_else(|_| std::env::var("SPIELSTAND_PREFIXR_CONFIG"));
+    if let Ok(path) = set {
+        return vec![PathBuf::from(path)];
+    }
+    match (dirs::config_dir(), dirs::home_dir()) {
+        (Some(config), Some(home)) => laufzeit_configs(&config, &home),
+        _ => Vec::new(),
+    }
+}
+
+/// The games of Laufzeit's library; `None` when Laufzeit is not set up here.
+pub fn laufzeit_games(config: &Path) -> Option<Vec<LaufzeitGame>> {
     let text = std::fs::read_to_string(config).ok()?;
-    let parsed: PrefixrConfig = serde_json::from_str(&text).ok()?;
+    let parsed: LaufzeitConfig = serde_json::from_str(&text).ok()?;
     Some(
         parsed
             .games
             .into_iter()
-            .map(|g| PrefixrGame {
+            .map(|g| LaufzeitGame {
                 name: g.name,
                 prefix: g.prefix_path,
                 exe: g.exe_path,
@@ -121,16 +152,16 @@ pub struct Candidates {
     pub chosen: Option<PathBuf>,
     /// Where the version's own prefix would be on this device, if that folder is a prefix.
     pub hinted: Option<PathBuf>,
-    /// Prefixes of Prefixr games with the same title.
-    pub prefixr: Vec<PathBuf>,
+    /// Prefixes of Laufzeit games with the same title.
+    pub laufzeit: Vec<PathBuf>,
 }
 
-/// The prefix a game is assigned to: the choice in the web UI, else the one prefix Prefixr
+/// The prefix a game is assigned to: the choice in the web UI, else the one prefix Laufzeit
 /// has for that title. An assignment beats where saves happen to lie: an old prefix the game
 /// moved out of can still hold an old save.
-pub fn assigned(chosen: Option<PathBuf>, prefixr: &[PathBuf]) -> Option<PathBuf> {
+pub fn assigned(chosen: Option<PathBuf>, laufzeit: &[PathBuf]) -> Option<PathBuf> {
     chosen.or_else(|| {
-        let mut distinct = prefixr.to_vec();
+        let mut distinct = laufzeit.to_vec();
         distinct.sort();
         distinct.dedup();
         (distinct.len() == 1).then(|| distinct.remove(0))
@@ -138,19 +169,19 @@ pub fn assigned(chosen: Option<PathBuf>, prefixr: &[PathBuf]) -> Option<PathBuf>
 }
 
 /// Picks the prefix for a game, in the order: its assigned prefix (see [`assigned`]), where its
-/// saves are, the version's own place. More than one Prefixr candidate and nothing else to go
+/// saves are, the version's own place. More than one Laufzeit candidate and nothing else to go
 /// by is a question for the web UI, never a guess.
 pub fn choose(c: Candidates) -> Result<PathBuf, GameProblem> {
-    if let Some(p) = assigned(c.chosen, &c.prefixr).or(c.current).or(c.hinted) {
+    if let Some(p) = assigned(c.chosen, &c.laufzeit).or(c.current).or(c.hinted) {
         return Ok(p);
     }
-    let mut prefixr = c.prefixr;
-    prefixr.sort();
-    prefixr.dedup();
-    match prefixr.len() {
+    let mut laufzeit = c.laufzeit;
+    laufzeit.sort();
+    laufzeit.dedup();
+    match laufzeit.len() {
         0 => Err(GameProblem::NoPrefix),
         _ => Err(GameProblem::SeveralPrefixes {
-            candidates: prefixr.iter().map(|p| p.display().to_string()).collect(),
+            candidates: laufzeit.iter().map(|p| p.display().to_string()).collect(),
         }),
     }
 }
@@ -202,7 +233,7 @@ mod tests {
     }
 
     #[test]
-    fn reads_prefixr_library() {
+    fn reads_laufzeit_library() {
         let tmp = tempfile::tempdir().unwrap();
         let config = tmp.path().join("config.json");
         std::fs::write(
@@ -213,14 +244,32 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            prefixr_games(&config),
-            Some(vec![PrefixrGame {
+            laufzeit_games(&config),
+            Some(vec![LaufzeitGame {
                 name: "Hades".into(),
                 prefix: "/g/Hades/prefix".into(),
                 exe: "/g/Hades/Hades.exe".into(),
             }])
         );
-        assert_eq!(prefixr_games(&tmp.path().join("missing.json")), None);
+        assert_eq!(laufzeit_games(&tmp.path().join("missing.json")), None);
+    }
+
+    #[test]
+    fn laufzeit_is_looked_for_under_its_new_name_first() {
+        let configs = laufzeit_configs(Path::new("/h/.config"), Path::new("/h"));
+        let flatpak =
+            |app: &str, id: &str| PathBuf::from(format!("/h/.var/app/{app}/config/{id}/config.json"));
+        assert_eq!(
+            configs,
+            vec![
+                PathBuf::from("/h/.config/com.tristan.laufzeit/config.json"),
+                flatpak("io.github.firsttris.Laufzeit", "com.tristan.laufzeit"),
+                flatpak("io.github.firsttris.Prefixr", "com.tristan.laufzeit"),
+                PathBuf::from("/h/.config/com.tristan.prefixr/config.json"),
+                flatpak("io.github.firsttris.Laufzeit", "com.tristan.prefixr"),
+                flatpak("io.github.firsttris.Prefixr", "com.tristan.prefixr"),
+            ]
+        );
     }
 
     #[test]
@@ -230,7 +279,7 @@ mod tests {
             current: p("/current"),
             chosen: p("/chosen"),
             hinted: p("/hinted"),
-            prefixr: vec!["/prefixr".into()],
+            laufzeit: vec!["/laufzeit".into()],
         };
         assert_eq!(choose(all.clone()), Ok("/chosen".into()));
         assert_eq!(
@@ -238,30 +287,30 @@ mod tests {
                 chosen: None,
                 ..all.clone()
             }),
-            Ok("/prefixr".into()),
-            "the game's own Prefixr prefix, not an old one that still holds a save"
+            Ok("/laufzeit".into()),
+            "the game's own Laufzeit prefix, not an old one that still holds a save"
         );
         assert_eq!(
             choose(Candidates {
                 chosen: None,
-                prefixr: vec!["/a".into(), "/b".into()],
+                laufzeit: vec!["/a".into(), "/b".into()],
                 ..all.clone()
             }),
             Ok("/current".into()),
-            "Prefixr is unsure: where the saves are"
+            "Laufzeit is unsure: where the saves are"
         );
         assert_eq!(
             choose(Candidates {
                 current: None,
                 chosen: None,
-                prefixr: vec![],
+                laufzeit: vec![],
                 ..all.clone()
             }),
             Ok("/hinted".into())
         );
         assert_eq!(
             choose(Candidates {
-                prefixr: vec!["/a".into(), "/a".into()],
+                laufzeit: vec!["/a".into(), "/a".into()],
                 ..Default::default()
             }),
             Ok("/a".into())
@@ -269,7 +318,7 @@ mod tests {
         assert_eq!(choose(Candidates::default()), Err(GameProblem::NoPrefix));
         assert_eq!(
             choose(Candidates {
-                prefixr: vec!["/b".into(), "/a".into()],
+                laufzeit: vec!["/b".into(), "/a".into()],
                 ..Default::default()
             }),
             Err(GameProblem::SeveralPrefixes {

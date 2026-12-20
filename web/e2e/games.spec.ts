@@ -8,7 +8,7 @@ test("the game page says where each device keeps the save", async ({ page }) => 
   await login(page, "/games/Hades%20II");
   await expect(page.getByRole("heading", { name: "Auf deinen Geräten" })).toBeVisible();
   const living = devices(page).getByRole("listitem", { name: "Wohnzimmer-PC" });
-  await expect(living.getByText("Prefixr")).toBeVisible();
+  await expect(living.getByText("Laufzeit")).toBeVisible();
   await expect(living.getByText("Aktuell")).toBeVisible();
   await expect(living.getByText("/home/tristan/Games/Hades II/prefix", { exact: false })).toBeVisible();
   const deck = devices(page).getByRole("listitem", { name: "Steam Deck" });

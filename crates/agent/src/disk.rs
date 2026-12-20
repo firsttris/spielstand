@@ -5,7 +5,7 @@
 //! to the agent's trash, never deleted. If any step fails, the snapshot taken before is put back.
 //!
 //! Saves inside a Wine prefix are stored relative to the prefix (`<prefix>/drive_c/…`) and by
-//! their real path: Proton and Prefixr link `drive_c/users/<name>` to `steamuser`, so the same
+//! their real path: Proton and Laufzeit link `drive_c/users/<name>` to `steamuser`, so the same
 //! file can be found twice; it counts once, under `steamuser`.
 
 use std::{

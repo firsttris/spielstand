@@ -9,7 +9,7 @@ test("the deck gets the desktop's save on its own, into its own prefix", async (
   expect(await saveFile("Steam Deck")).toContain("/sd/Games/Hades/prefix/drive_c/users/steamuser/");
   await login(page, "/games/Hades");
   const deck = page.getByRole("listitem", { name: "Steam Deck" });
-  await expect(deck.getByText("Prefixr")).toBeVisible();
+  await expect(deck.getByText("Laufzeit")).toBeVisible();
   await expect(deck.getByText("Aktuell")).toBeVisible();
   await expect(deck.getByText("/sd/Games/Hades/prefix", { exact: false })).toBeVisible();
 });

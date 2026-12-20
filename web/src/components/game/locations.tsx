@@ -28,7 +28,7 @@ const standingBadge: Record<
 
 const sources: Record<string, () => string> = {
   steam: m.source_steam,
-  prefixr: m.source_prefixr,
+  laufzeit: m.source_laufzeit,
   gameFolder: m.source_gameFolder,
   heroic: m.source_heroic,
   lutris: m.source_lutris,

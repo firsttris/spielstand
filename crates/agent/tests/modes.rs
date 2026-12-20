@@ -198,7 +198,7 @@ async fn the_device_report_says_where_saves_are_and_which_mode_applies() {
         .json()
         .await
         .unwrap();
-    assert_eq!(devices[0]["prefixr"], false);
+    assert_eq!(devices[0]["laufzeit"], false);
 }
 
 #[tokio::test]

@@ -7,7 +7,7 @@ const report = (r: Partial<GameReport> = {}): GameReport => ({
   game: "Hades",
   location: "/home/deck/Games/Hades/prefix/drive_c/users/steamuser",
   prefix: "/home/deck/Games/Hades/prefix",
-  source: "prefixr",
+  source: "laufzeit",
   effectiveMode: "sync",
   foreignSync: null,
   problem: null,

@@ -65,7 +65,7 @@ pub async fn devices(state: &AppState) -> anyhow::Result<Vec<Device>> {
             Ok(Device {
                 game_folders: serde_json::from_str(&folders).unwrap_or_default(),
                 stellwerk_agent: report.as_ref().is_some_and(|r| r.stellwerk_agent),
-                prefixr: report.as_ref().is_some_and(|r| r.prefixr),
+                laufzeit: report.as_ref().is_some_and(|r| r.laufzeit),
                 can_update: report.as_ref().is_some_and(|r| r.can_update),
                 outdated: older_than_server(&r.try_get::<String, _>("agent_version")?),
                 online: state.hub.is_online(&id),

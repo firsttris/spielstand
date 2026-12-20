@@ -61,13 +61,13 @@ export function DeviceCard({ device }: { device: Device }) {
       <p className={cn("text-sm", device.playing ? "font-medium" : "text-subtle-foreground")}>
         {now(device)}
       </p>
-      {(device.stellwerkAgent || device.prefixr || device.pendingConflicts > 0) && (
+      {(device.stellwerkAgent || device.laufzeit || device.pendingConflicts > 0) && (
         <div className="flex flex-wrap gap-1.5">
           {device.pendingConflicts > 0 && (
             <Badge variant="warning">{m.device_branches({ n: device.pendingConflicts })}</Badge>
           )}
           {device.stellwerkAgent && <Badge variant="outline">{m.detected_stellwerk()}</Badge>}
-          {device.prefixr && <Badge variant="outline">{m.detected_prefixr()}</Badge>}
+          {device.laufzeit && <Badge variant="outline">{m.detected_laufzeit()}</Badge>}
         </div>
       )}
       <AgentUpdate device={device} />

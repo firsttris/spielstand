@@ -82,7 +82,10 @@ Steam, Heroic, Lutris and the default Wine prefix, it looks in:
 
 - **Game folders** set per PC on the *Devices* page under *Manage* (e.g. `~/Games`): Wine prefixes up to three
   folders deep, and the games installed there.
-- **Prefixr**: every prefix and game in Prefixr's library (`~/.config/com.tristan.prefixr/config.json`).
+- **[Laufzeit](https://github.com/firsttris/laufzeit)**: every prefix and game in Laufzeit's library
+  (`~/.config/com.tristan.laufzeit/config.json`, or the Flatpak's in
+  `~/.var/app/io.github.firsttris.Laufzeit/config/`). Until Laufzeit's first start after its rename
+  the library is still in Prefixr's folder `com.tristan.prefixr`, and the agent reads it there.
   A game found there counts as installed on this PC, so a new PC loads its saves before the first
   start. See [Games in Wine prefixes](how-it-works.md#games-in-wine-prefixes).
 - **A prefix chosen in the web UI** for a game on this PC.

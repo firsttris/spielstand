@@ -93,7 +93,7 @@
   "custom_title": "Custom games",
   "default_mode_text": "Applies to every game you set nothing else for.",
   "default_mode_title": "Default mode",
-  "detected_prefixr": "Prefixr",
+  "detected_laufzeit": "Laufzeit",
   "detected_stellwerk": "Stellwerk",
   "device_branches": [
     {
@@ -313,7 +313,7 @@
   "source_heroic": "Heroic",
   "source_ludusavi": "Ludusavi",
   "source_lutris": "Lutris",
-  "source_prefixr": "Prefixr",
+  "source_laufzeit": "Laufzeit",
   "source_steam": "Steam",
   "source_wine": "Wine prefix",
   "state_changed": "The state changed in the meantime: a PC uploaded, or another state arrived. The page now shows the current state; look at it and choose again.",
