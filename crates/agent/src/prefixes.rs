@@ -94,16 +94,23 @@ const IDENTIFIERS: [&str; 2] = ["com.tristan.laufzeit", "com.tristan.prefixr"];
 /// The Flatpak's app IDs, new and old (laufzeit `flatpak/io.github.firsttris.Laufzeit.desktop`).
 const FLATPAK_IDS: [&str; 2] = ["io.github.firsttris.Laufzeit", "io.github.firsttris.Prefixr"];
 
-/// Where Laufzeit may keep its library, the first that exists counts: the native app's config
-/// folder, then the Flatpak's, each under the new name before the old one. Laufzeit moves
-/// Prefixr's folder on its first start, so the old place counts only until then.
+/// Where Laufzeit may keep its library, the first that exists counts: every place under the new
+/// name before any under the old one, each in the native app's config folder, then the
+/// Flatpak's. Laufzeit moves Prefixr's folder on its first start, so the old place counts only
+/// until then; a Prefixr folder another install left behind (an AppImage, then the Flatpak)
+/// is never moved and must not hide Laufzeit's library.
 pub fn laufzeit_configs(config_dir: &Path, home: &Path) -> Vec<PathBuf> {
-    let native = IDENTIFIERS.iter().map(|id| config_dir.join(id));
-    let flatpak = FLATPAK_IDS.iter().flat_map(|app| {
-        let config = home.join(".var/app").join(app).join("config");
-        IDENTIFIERS.iter().map(move |id| config.join(id))
-    });
-    native.chain(flatpak).map(|dir| dir.join("config.json")).collect()
+    let bases: Vec<PathBuf> = std::iter::once(config_dir.to_path_buf())
+        .chain(
+            FLATPAK_IDS
+                .iter()
+                .map(|app| home.join(".var/app").join(app).join("config")),
+        )
+        .collect();
+    IDENTIFIERS
+        .iter()
+        .flat_map(|id| bases.iter().map(move |base| base.join(id).join("config.json")))
+        .collect()
 }
 
 /// The places of [`laufzeit_configs`] on this device, or the one file set in the environment.
@@ -256,10 +263,10 @@ mod tests {
             configs,
             vec![
                 PathBuf::from("/h/.config/com.tristan.laufzeit/config.json"),
-                PathBuf::from("/h/.config/com.tristan.prefixr/config.json"),
                 flatpak("io.github.firsttris.Laufzeit", "com.tristan.laufzeit"),
-                flatpak("io.github.firsttris.Laufzeit", "com.tristan.prefixr"),
                 flatpak("io.github.firsttris.Prefixr", "com.tristan.laufzeit"),
+                PathBuf::from("/h/.config/com.tristan.prefixr/config.json"),
+                flatpak("io.github.firsttris.Laufzeit", "com.tristan.prefixr"),
                 flatpak("io.github.firsttris.Prefixr", "com.tristan.prefixr"),
             ]
         );
