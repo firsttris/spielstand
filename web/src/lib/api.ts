@@ -1,4 +1,7 @@
 import type { Activity } from "@/bindings/Activity";
+import type { CoverChoice } from "@/bindings/CoverChoice";
+import type { CoverGameHit } from "@/bindings/CoverGameHit";
+import type { CoverOption } from "@/bindings/CoverOption";
 import type { CustomGame } from "@/bindings/CustomGame";
 import type { CustomGameRow } from "@/bindings/CustomGameRow";
 import type { Device } from "@/bindings/Device";
@@ -12,6 +15,7 @@ import type { SaveMode } from "@/bindings/SaveMode";
 import type { SeenState } from "@/bindings/SeenState";
 import type { ServerSettings } from "@/bindings/ServerSettings";
 import type { SessionInfo } from "@/bindings/SessionInfo";
+import type { SteamGridDbStatus } from "@/bindings/SteamGridDbStatus";
 import type { VersionPatch } from "@/bindings/VersionPatch";
 
 export class ApiError extends Error {
@@ -67,8 +71,18 @@ export const api = {
     call<void>("POST", `/api/games/${enc(game)}/keep-both`, { seen }),
   backUp: (game: string, device: string) => call<void>("POST", `/api/games/${enc(game)}/backup`, { device }),
   patchVersion: (id: string, patch: VersionPatch) => call<void>("PATCH", `/api/versions/${enc(id)}`, patch),
-  /** Served by this server from its own cache; the browser never loads a picture elsewhere. */
-  coverUrl: (game: string) => `/api/games/${enc(game)}/cover`,
+  /** Served by this server from its own cache; the browser never loads a picture elsewhere. `tag`
+   * changes with the picture, so a new one is not hidden behind the cached one. */
+  coverUrl: (game: string, tag: string) => `/api/games/${enc(game)}/cover?v=${enc(tag)}`,
+  setCover: (game: string, choice: CoverChoice) => call<void>("PUT", `/api/games/${enc(game)}/cover`, choice),
+  /** The picker: SteamGridDB searched through this server, thumbnails served by it. */
+  coverSearch: (name: string) => call<CoverGameHit[]>("GET", `/api/covers/search?q=${enc(name)}`),
+  coverOptions: (sgdbGame: number) => call<CoverOption[]>("GET", `/api/covers/games/${sgdbGame}/options`),
+  coverThumbUrl: (grid: number) => `/api/covers/thumbs/${grid}`,
+  steamGridDb: () => call<SteamGridDbStatus>("GET", "/api/settings/steamgriddb"),
+  /** The key is sent once and never comes back; the answer says only that one is set. */
+  setSteamGridDbKey: (key: string) => call<SteamGridDbStatus>("PUT", "/api/settings/steamgriddb", { key }),
+  removeSteamGridDbKey: () => call<SteamGridDbStatus>("DELETE", "/api/settings/steamgriddb"),
   downloadUrl: (id: string) => `/api/versions/${enc(id)}/download`,
   devices: () => call<Device[]>("GET", "/api/devices"),
   removeDevice: (id: string) => call<void>("DELETE", `/api/devices/${enc(id)}`),

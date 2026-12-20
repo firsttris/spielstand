@@ -12,7 +12,10 @@ Spielstand/
   _state/heads.json                            current states, labels, kept versions
 ```
 
-Cover art is not in the mirror; it is fetched again ([Cover art](configuration.md#cover-art)).
+Cover art is not in the mirror; it is fetched again ([Cover art](configuration.md#cover-art)). Covers
+you chose by hand are fetched automatically on a rebuilt server, so choose them again if one is
+wrong. The SteamGridDB key is not in the mirror either: it would lie there in plain text, and a new
+one takes a minute on SteamGridDB; enter it again after a rebuild.
 
 The packages are plain `tar.zst` files; any version can be unpacked by hand
 (`tar --zstd -xf …`) without Spielstand.

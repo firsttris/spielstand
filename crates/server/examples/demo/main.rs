@@ -6,6 +6,7 @@
 
 mod covers;
 mod reports;
+mod steamgriddb;
 mod versions;
 
 /// The demo's Switch game: keyed by its title id, named as the emulator knows it.
@@ -47,6 +48,11 @@ async fn main() -> anyhow::Result<()> {
     settings.mirror = Some(mirror.display().to_string());
     settings.public_url = Some(format!("http://{listen}"));
     covers::write(&settings.data_dir)?;
+    // Covers are fetched, but only from the stand-in; no SteamGridDB key until one is entered.
+    let (steam, steamgriddb) = steamgriddb::serve().await?;
+    settings.covers = true;
+    settings.steam = steam;
+    settings.steamgriddb = steamgriddb;
     tokio::spawn(spielstand_server::serve(settings));
 
     let url = format!("http://{listen}");

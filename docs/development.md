@@ -65,8 +65,13 @@ docker/       the image: server, agent binaries, rclone
 - **Writing saves** (`agent/src/disk.rs`) snapshots first, stages, verifies, renames and rolls back.
 - **Cover art** (`server/src/covers/`): `steam_ids.rs` reads the Steam ids out of the Ludusavi
   manifest, `fetch.rs` asks Steam where a cover is, `store.rs` keeps it on disk, `catalog.rs` decides
-  what is due, `worker.rs` fetches slowly in the background. The web UI loads covers only from
-  `/api/games/{id}/cover` (`web/src/components/ui/game-cover.tsx`).
+  what is due and which cover a game shows (by hand, then Steam, then SteamGridDB), `worker.rs`
+  fetches slowly in the background. SteamGridDB: `sgdb.rs` is its API, `key.rs` the person's key,
+  `matching.rs` decides whether a name is a sure match, `sgdb_worker.rs` the automatic fetch,
+  `choose.rs` the picker (`runtime.rs` remembers the grids it listed, so the browser names only
+  ids). The web UI loads covers and thumbnails only from this server (`routes/covers.rs`,
+  `web/src/components/ui/game-cover.tsx`, `web/src/components/game/cover-picker.tsx`). The demo
+  answers for Steam and SteamGridDB itself (`examples/demo/steamgriddb.rs`).
 - **Custom games** (`core/src/custom.rs` checks the paths, `server/src/custom_games.rs` stores them):
   a device's proposal goes only into that device's `AgentSettings` and is backed up only there until
   the web UI takes it over; a device proposes only names nobody knows yet (`custom_games::is_new`),

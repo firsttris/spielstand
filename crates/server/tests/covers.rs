@@ -95,9 +95,9 @@ async fn covers_are_fetched_once_kept_on_disk_and_served_by_the_server() {
         .await
         .unwrap();
     let cover = |id: &str| games.as_array().unwrap().iter().find(|g| g["id"] == id).unwrap()["cover"].clone();
-    assert_eq!(cover("Hades"), true);
-    assert_eq!(cover("Celeste"), false);
-    assert_eq!(cover("Pixel Quest"), false);
+    assert_eq!(cover("Hades"), "1145360.jpg");
+    assert_eq!(cover("Celeste"), serde_json::Value::Null);
+    assert_eq!(cover("Pixel Quest"), serde_json::Value::Null);
 
     let res = s
         .admin(Method::GET, "/api/games/Hades/cover")

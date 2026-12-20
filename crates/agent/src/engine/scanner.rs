@@ -2,6 +2,7 @@
 
 use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 
+pub use spielstand_core::normalize_title;
 use spielstand_core::portable::Anchors;
 use spielstand_protocol::CustomGame;
 
@@ -88,13 +89,4 @@ impl Drop for ScanPass {
     fn drop(&mut self) {
         self.0.end_pass();
     }
-}
-
-/// Lower-case letters and digits only: how titles from different programs are compared when
-/// the manifest has no better answer.
-pub fn normalize_title(name: &str) -> String {
-    name.chars()
-        .filter(|c| c.is_alphanumeric())
-        .flat_map(char::to_lowercase)
-        .collect()
 }

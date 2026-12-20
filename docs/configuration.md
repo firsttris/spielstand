@@ -15,7 +15,8 @@ Every setting is an environment variable (or the matching command-line flag, e.g
 | `SPIELSTAND_AGENT_DIR` | `/usr/share/spielstand/agent` | agent binaries served at `/download/agent/<arch>` |
 | `SPIELSTAND_SECURE_COOKIES` | `false` | set `true` behind HTTPS |
 | `SPIELSTAND_SWITCH_TITLES` | titledb's `US.en.json` | names of Switch titles the emulator did not give: a URL or a file, loaded weekly; empty turns it off |
-| `SPIELSTAND_COVERS` | `true` | fetch each game's [cover](#cover-art) from Steam once; `false` contacts neither Steam nor GitHub for covers |
+| `SPIELSTAND_COVERS` | `true` | fetch each game's [cover](#cover-art) once; `false` contacts neither Steam, GitHub nor SteamGridDB for covers |
+| `SPIELSTAND_STEAMGRIDDB_KEY` | – | your [SteamGridDB](#covers-from-steamgriddb) API key, for covers Steam has none of; can be entered in the web UI instead |
 | `SPIELSTAND_STEAM_IDS` | Ludusavi's `manifest.yaml` | which Steam app a game is: the Ludusavi manifest as a URL or a file, loaded weekly |
 | `RCLONE_CONFIG` | `/data/rclone/rclone.conf` | in the image |
 | `RUST_LOG` | `info` | log level |
@@ -26,11 +27,46 @@ The web UI shows each game's portrait cover. The server takes the game's Steam i
 [Ludusavi manifest](https://github.com/mtkennerly/ludusavi-manifest), asks Steam where the cover
 is and downloads it once into `<data>/covers`; the browser loads it only from the server, never from
 Steam. At most one picture a second and 100 games per round; a game Steam has no cover for is asked
-again after 30 days. Games without one (Switch, custom games, a server without internet) keep a
-coloured tile with their initials. The pictures belong to their publishers and are only shown to
-you. With `SPIELSTAND_COVERS=false` nothing is downloaded; covers already fetched are still shown.
-They are not part of the [mirror](recovery.md#what-the-mirror-holds): a rebuilt server fetches them
-again.
+again after 30 days. Games without one keep a coloured tile with their initials, unless
+[SteamGridDB](#covers-from-steamgriddb) has one. The pictures belong to their publishers and
+artists and are only shown to you. With `SPIELSTAND_COVERS=false` nothing is downloaded; covers
+already fetched are still shown. A server without internet works as before, with tiles. Covers are
+not part of the [mirror](recovery.md#what-the-mirror-holds): a rebuilt server fetches them again.
+
+#### Covers from SteamGridDB
+
+[SteamGridDB](https://www.steamgriddb.com/) has covers for what Steam lacks: Switch games, custom
+games, games only on GOG, Epic or elsewhere. It needs an API key of your own:
+
+1. Sign in on steamgriddb.com (free; with a Steam account).
+2. **Preferences → API** (`https://www.steamgriddb.com/profile/preferences/api`): copy the key.
+3. In Spielstand, **Settings → Covers from SteamGridDB**: paste it and save. Or set
+   `SPIELSTAND_STEAMGRIDDB_KEY`; then the web UI shows that it is set there and cannot change it.
+
+The key stays on the server: the web UI shows only that one is saved, and lets you replace or
+remove it. It is not logged and not in the [mirror](recovery.md#what-the-mirror-holds).
+
+What is sent to SteamGridDB: your key, and the **names of your games** (or their Steam ids) for
+the games Steam has no cover for. Nothing about your saves or devices. The pictures come from its
+CDN to the server; the browser loads them, and the thumbnails in the picker, only from the server.
+
+Steam is asked first; SteamGridDB only for a game Steam has no cover for, and with the same
+manners: one request a second, at most 100 games per round, a game it has nothing for asked again
+after 30 days, a refused key not used again until you enter another. Only still PNG, JPEG and WebP
+pictures in portrait (600×900) up to 4 MB are kept.
+
+A game with a Steam id is looked up by it. Any other game by its name (a Switch game by the name of
+its title, never by the title id): only a game whose name is the same, ignoring case, spaces and
+punctuation, and only if exactly one game on SteamGridDB has it. Otherwise the tile stays; a wrong
+cover is worse than none.
+
+To fix one by hand, open the game: **Cover → Choose cover** searches SteamGridDB (also by another
+name) and shows its covers; the one you click is kept and never replaced automatically.
+**Remove cover** brings the tile back for good; **Automatic again** undoes either.
+
+![Choosing a cover from SteamGridDB](screenshots/cover-picker.png)
+
+Spielstand is not affiliated with SteamGridDB.
 
 ### Commands
 

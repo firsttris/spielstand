@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { SaveMode } from "@/bindings/SaveMode";
 import { CustomGames } from "@/components/custom-games";
 import { modeText } from "@/components/mode-label";
+import { SteamGridDbKey } from "@/components/steamgriddb-key";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/input";
@@ -68,6 +69,8 @@ function Settings() {
       </Card>
 
       <CustomGames />
+
+      <SteamGridDbKey />
 
       <Card>
         <CardHeader>

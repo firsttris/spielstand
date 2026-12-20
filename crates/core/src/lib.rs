@@ -23,6 +23,15 @@ pub fn switch_title_id(game: &str) -> Option<&str> {
         .filter(|id| id.len() == 16 && id.chars().all(|c| c.is_ascii_hexdigit()))
 }
 
+/// Lower-case letters and digits only: how titles from different programs are compared when
+/// nothing better is known (the agent's scanner, the server's cover search).
+pub fn normalize_title(name: &str) -> String {
+    name.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
 /// A file-system-safe name for a game title, used in mirror paths.
 pub fn slug(title: &str) -> String {
     let mut out = String::with_capacity(title.len());

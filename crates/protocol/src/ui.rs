@@ -3,7 +3,7 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::{Alert, ConflictView, GameLocation, HeadSummary, SaveMode, VersionMeta};
+use crate::{Alert, ConflictView, CoverOrigin, GameLocation, HeadSummary, SaveMode, VersionMeta};
 
 shared! {
 
@@ -60,9 +60,9 @@ shared! {
         /// An open alert: a newer save was replaced by an older one on some device.
         pub overwritten: bool,
         pub mode: SaveMode,
-        /// The server has a cover picture for the game (`/api/games/{id}/cover`).
-        #[serde(default)]
-        pub cover: bool,
+        /// The game's cover picture, if the server has one: a tag that changes with the picture,
+        /// so `/api/games/{id}/cover?v={tag}` is cached until it does.
+        pub cover: Option<String>,
     }
 
     #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -96,9 +96,9 @@ shared! {
         pub open_branches: Vec<String>,
         /// The open conflict compared from the common ancestor, for the chooser.
         pub conflict_view: Option<ConflictView>,
-        /// The server has a cover picture for the game (`/api/games/{id}/cover`).
-        #[serde(default)]
-        pub cover: bool,
+        /// As in [`GameSummary::cover`].
+        pub cover: Option<String>,
+        pub cover_origin: CoverOrigin,
     }
 
     #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

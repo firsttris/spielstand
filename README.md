@@ -81,7 +81,9 @@ In short per area; the details are on the linked page of the [documentation](htt
 | 📦 [Coming from Ludusavi](https://firsttris.github.io/spielstand/ludusavi.html) | Takes over simple and differential backups, folders and ZIPs, also from Google Drive, with their date and comment |
 
 Also: an overview with one card for what needs you, [cover art](https://firsttris.github.io/spielstand/configuration.html#cover-art) for every
-Steam game, fetched once by the server (off with one setting), a live view of which PC plays what
+Steam game, fetched once by the server (off with one setting), and with your own
+[SteamGridDB](https://firsttris.github.io/spielstand/configuration.html#covers-from-steamgriddb) key also for Switch,
+GOG, Epic and custom games, chosen by hand where the name is not a sure match; a live view of which PC plays what
 right now and which PCs are behind,
 a [tray icon](https://firsttris.github.io/spielstand/agent.html#the-tray-icon) on each PC that
 shows whether the agent is connected and keeps a conflict in sight until it is resolved,
@@ -290,6 +292,6 @@ More open-source apps for your own server: **[Windfenster](https://github.com/fi
 
 <sub>License: <a href="LICENSE">AGPL-3.0</a> · © Tristan Teufel and contributors<br>
 Changed versions you pass on or run for others must offer their source code under the AGPL; a commercial license without these obligations is available via <a href="https://teufel-it.de">teufel-it.de</a>.<br>
-Spielstand is not affiliated with Ludusavi, Valve, Steam or Google.</sub>
+Spielstand is not affiliated with Ludusavi, Valve, Steam, SteamGridDB or Google.</sub>
 
 </div>

@@ -3,6 +3,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { OverwriteAlerts } from "@/components/game/alerts";
 import { ConflictChooser } from "@/components/game/conflict";
+import { CoverCard } from "@/components/game/cover-card";
 import { Locations } from "@/components/game/locations";
 import { ModeSelect } from "@/components/game/mode-select";
 import { StateChanged } from "@/components/game/state-changed";
@@ -97,6 +98,7 @@ function Game() {
 
       <Locations game={g} />
       <ModeSelect game={g} />
+      <CoverCard game={g} />
     </>
   );
 }

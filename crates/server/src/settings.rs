@@ -45,8 +45,9 @@ pub struct Settings {
     )]
     pub switch_titles: String,
 
-    /// Cover art: fetch each game's cover from Steam once and keep it in the data folder. `false`
-    /// never contacts Steam or GitHub for covers; covers already fetched are still shown.
+    /// Cover art: fetch each game's cover once (Steam, then SteamGridDB) and keep it in the data
+    /// folder. `false` contacts neither Steam, GitHub nor SteamGridDB for covers; covers already
+    /// fetched are still shown.
     #[arg(long, env = "SPIELSTAND_COVERS", default_value_t = true, action = clap::ArgAction::Set)]
     pub covers: bool,
 
@@ -58,9 +59,17 @@ pub struct Settings {
     )]
     pub steam_ids: String,
 
+    /// The SteamGridDB API key for covers Steam has none of; the web UI can set one instead.
+    #[arg(long, env = "SPIELSTAND_STEAMGRIDDB_KEY", hide_env_values = true)]
+    pub steamgriddb_key: Option<crate::covers::key::ApiKey>,
+
     /// Steam's hosts for covers; only tests change them.
     #[arg(skip)]
     pub steam: crate::covers::fetch::Source,
+
+    /// SteamGridDB's hosts; only tests and the demo change them.
+    #[arg(skip)]
+    pub steamgriddb: crate::covers::sgdb::Source,
 }
 
 impl Settings {
@@ -78,6 +87,8 @@ impl Settings {
             covers: false,
             steam_ids: String::new(),
             steam: Default::default(),
+            steamgriddb_key: None,
+            steamgriddb: Default::default(),
         }
     }
 

@@ -125,7 +125,7 @@ test("games show their cover from this server, others keep the tile with initial
   await login(page, "/games");
   const row = (name: string) => page.getByRole("row").filter({ has: page.getByRole("link", { name }) });
   const cover = row("Hades II").locator("[data-cover=image] img");
-  await expect(cover).toHaveAttribute("src", "/api/games/Hades%20II/cover");
+  await expect(cover).toHaveAttribute("src", "/api/games/Hades%20II/cover?v=1145350.svg");
   await expect.poll(() => cover.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
   await expect(row("Pixel Quest").locator("[data-cover=initials]")).toHaveText("PQ");
   await expect(

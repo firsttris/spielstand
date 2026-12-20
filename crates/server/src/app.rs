@@ -30,6 +30,7 @@ pub struct AppState {
     pub pairings: Throttle,
     pub switch_titles: SwitchTitles,
     pub covers: Covers,
+    pub cover_runtime: Arc<covers::Runtime>,
     pub(crate) upload_validation: Arc<Semaphore>,
 }
 
@@ -58,6 +59,7 @@ impl AppState {
             pairings: Throttle::new(20, std::time::Duration::from_secs(60)),
             switch_titles: SwitchTitles::default(),
             covers,
+            cover_runtime: Arc::default(),
             upload_validation: Arc::new(Semaphore::new(2)),
         })
     }
@@ -69,6 +71,7 @@ pub fn router(state: AppState) -> Router {
         .merge(routes::ui::router())
         .merge(routes::settings::router())
         .merge(routes::custom::router())
+        .merge(routes::covers::router())
         .merge(routes::assets::router())
         .layer(DefaultBodyLimit::disable())
         .layer(TraceLayer::new_for_http())
