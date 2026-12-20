@@ -93,6 +93,7 @@ function Settings() {
                 id="source"
                 value={source}
                 onChange={(e) => setSource(e.target.value)}
+                // i18n-ignore: an example rclone remote
                 placeholder="gdrive:ludusavi-backup"
                 required
               />
@@ -154,6 +155,7 @@ function Settings() {
           <CardDescription>
             {m.version_text({ version: overview.data?.version ?? "" })} ·{" "}
             <a className="underline underline-offset-2" href="https://github.com/firsttris/spielstand">
+              {/* i18n-ignore: names */}
               Spielstand by Tristan Teufel
             </a>
           </CardDescription>

@@ -10,7 +10,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
-    "lint": "biome check .",
+    "lint": "biome check --error-on-warnings . && cd .. && checks",
+    "checks:pr": "cd .. && checks pr",
     "format": "biome check --write .",
     "test": "vitest run",
     "e2e": "bun --bun playwright test --project=e2e",
@@ -37,7 +38,9 @@
     "tailwind-merge": "^3.7.0"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@biomejs/biome": "^2.5.15",
+    "@firsttris/checks": "github:firsttris/workflows#41ed4eab8a0a625f35f1e126e4dbf39dc799ca77",
     "@inlang/paraglide-js": "^3.0.0",
     "@inlang/plugin-message-format": "^4.5.4",
     "@playwright/test": "^1.64.1",

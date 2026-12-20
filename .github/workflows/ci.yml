@@ -32,13 +32,20 @@ jobs:
         working-directory: web
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0        # `checks pr` compares the branch with its base
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: web/package.json
       - run: bun install --frozen-lockfile
       # Generates the router tree and the Paraglide messages the type check reads
       - run: bun run build
+      # Biome, then the checks of checks.json (firsttris/workflows, "Checks"): file size, pages,
+      # translations, import cycles between modules, no `let`
       - run: bun run lint
+      # Hints only, never fails: long functions, code without docs, a fix without a test
+      - if: github.event_name == 'pull_request'
+        run: bun run checks:pr
       - run: bun run typecheck
       - run: bun run test
       - uses: actions/upload-artifact@v7

@@ -39,7 +39,12 @@ export function PairDialog({ children }: { children: React.ReactNode }) {
         <DialogTitle>{m.pair_title()}</DialogTitle>
         <DialogDescription>{m.pair_text()}</DialogDescription>
         <div className="flex flex-wrap items-center gap-2">
-          <code className="min-w-0 flex-[1_1_420px] overflow-x-auto rounded-md border bg-background px-3 py-2.5 font-mono text-[13px] whitespace-nowrap">
+          <code
+            // The command scrolls sideways on a narrow screen; the keyboard reaches it only with a tab stop
+            // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must be focusable
+            tabIndex={0}
+            className="min-w-0 flex-[1_1_420px] overflow-x-auto rounded-md border bg-background px-3 py-2.5 font-mono text-[13px] whitespace-nowrap"
+          >
             {code.data?.command ?? "…"}
           </code>
           <Button variant="outline" onClick={copy} disabled={!code.data}>

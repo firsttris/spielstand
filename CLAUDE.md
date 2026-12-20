@@ -24,7 +24,7 @@ The Switch emulators' layouts (`agent/src/emulators/`) come from their sources: 
 Update what the change affects, in the same pull request, and only that:
 
 - the tests for what changed (Rust unit and API tests, the agent's sync scenarios, Vitest,
-  Playwright in `web/e2e`);
+  Playwright in `web/e2e`; a new page goes into `web/e2e/accessibility.spec.ts`);
 - the simulation's oracle in `crates/agent/tests/simulation.rs` when the sync rules change;
 - the TypeScript bindings when a type in `crates/protocol` changes
   (`cargo test -p spielstand-protocol --features ts`);
@@ -45,6 +45,9 @@ cargo test --workspace
 cd web && bun run lint && bun run typecheck && bun run test && bun run build && bun run e2e && bun run e2e:stack
 zensical build --strict  # when docs/, overrides/ or mkdocs.yml changed
 ```
+
+`bun run lint` also runs the checks of `checks.json` (file size, pages in the accessibility test,
+translations, import cycles, no `let`); `.checks/` lists what was over a limit before and only shrinks.
 
 `install/test.sh target/debug` tests the one-line install; it must run as a normal user.
 

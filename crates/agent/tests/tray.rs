@@ -131,6 +131,7 @@ fn label(properties: &Properties) -> Option<String> {
         .and_then(|v| String::try_from(v.clone()).ok())
 }
 
+#[expect(clippy::too_many_lines, reason = "one scenario told from start to end")]
 #[tokio::test]
 async fn the_icon_follows_the_panel_and_the_status() {
     let Some(bus) = private_bus() else { return };

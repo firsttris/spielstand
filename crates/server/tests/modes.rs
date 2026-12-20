@@ -183,6 +183,7 @@ async fn an_overwrite_alert_settles_once_the_device_holds_a_newer_state() {
     assert_eq!(open().await, 0, "v3 is built on the lost v2");
 }
 
+#[expect(clippy::too_many_lines, reason = "one scenario told from start to end")]
 #[tokio::test]
 async fn modes_and_folders_are_set_in_the_web_ui_and_pushed_to_agents() {
     let s = start().await;

@@ -1,0 +1,24 @@
+{
+  "fileSize": {
+    "include": ["web/src/**/*.{ts,tsx}", "crates/*/src/**/*.rs", "crates/*/examples/**/*.rs"],
+    "exclude": [
+      "**/*.test.*",
+      "**/*.spec.*",
+      "**/e2e/**",
+      "**/tests/**",
+      "**/*.gen.ts",
+      "**/*.d.ts",
+      "**/paraglide/**",
+      "**/bindings/**",
+      "**/node_modules/**"
+    ]
+  },
+  "props": {},
+  "pages": { "routeTree": "web/src/routeTree.gen.ts", "specs": ["web/e2e/accessibility.spec.ts"] },
+  "i18n": { "project": "web/project.inlang", "include": ["web/src/**/*.{ts,tsx}"] },
+  "cycles": {
+    "modules": ["web/src/components/*", "web/src/*"],
+    "aliases": { "@/": "web/src/" }
+  },
+  "let": {}
+}
