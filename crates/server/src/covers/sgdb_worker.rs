@@ -8,10 +8,10 @@ use std::{collections::BTreeMap, sync::atomic::Ordering};
 use spielstand_core::switch_title_id;
 
 use super::{
+    Catalog,
     catalog::{self, Wanted},
-    fetch, key, matching, persist_games,
+    fetch, keep_game_cover, key, matching, persist_games, remove_unused_cover,
     sgdb::{self, Filter, GameRef, Grid, Outcome},
-    store,
     worker::{MAX_PER_ROUND, PAUSE, now},
 };
 use crate::{app::AppState, queries, switch_titles};
@@ -93,13 +93,12 @@ async fn fetch_one(
     let Some(bytes) = fetch::download(http, &grid.url).await? else {
         return Ok(Outcome::Missing);
     };
-    let data_dir = &state.settings.data_dir;
-    let Ok(file) = store::save_game_cover(data_dir, &wanted.game, grid.id, &bytes).await else {
+    let record = |catalog: &mut Catalog, file| catalog.found(&wanted.game, file);
+    let Ok((file, kept)) = keep_game_cover(state, &wanted.game, grid.id, &bytes, record).await else {
         return Ok(Outcome::Missing);
     };
-    let kept = state.covers.write().unwrap().found(&wanted.game, file.clone());
     if !kept {
-        store::remove_game_cover(data_dir, &file).await;
+        remove_unused_cover(state, &file).await;
     }
     Ok(Outcome::Found(kept))
 }

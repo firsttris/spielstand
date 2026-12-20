@@ -24,6 +24,9 @@ pub struct Runtime {
     grids: Mutex<BTreeMap<u64, Grid>>,
     /// Held while the games' own covers are written, so two writers cannot swap their order.
     pub persist: tokio::sync::Mutex<()>,
+    /// Held while a game's own cover file is written and recorded, or checked and removed: the
+    /// automatic fetch and a choice by hand can name the same file.
+    pub files: tokio::sync::Mutex<()>,
 }
 
 impl Runtime {

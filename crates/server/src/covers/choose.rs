@@ -7,7 +7,7 @@ use std::sync::atomic::Ordering;
 use spielstand_protocol::{CoverChoice, CoverGameHit, CoverOption};
 
 use super::{
-    fetch, key, persist_games,
+    Catalog, fetch, keep_game_cover, key, persist_games, remove_unused_cover,
     sgdb::{self, Filter, GameRef, Outcome},
     store,
 };
@@ -126,12 +126,11 @@ pub async fn choose(state: &AppState, game: &str, choice: CoverChoice) -> Result
         .fetch_optional(&state.db)
         .await?;
     known.ok_or(AppError::NotFound)?;
-    let data_dir = &state.settings.data_dir;
     let unused = match choice {
         CoverChoice::Grid { grid } => {
             let (bytes, _) = picture(state, grid, false).await?;
-            let file = store::save_game_cover(data_dir, game, grid, &bytes).await?;
-            state.covers.write().unwrap().choose(game, Some(file))
+            let record = |catalog: &mut Catalog, file| catalog.choose(game, Some(file));
+            keep_game_cover(state, game, grid, &bytes, record).await?.1
         }
         CoverChoice::None => state.covers.write().unwrap().choose(game, None),
         CoverChoice::Automatic => {
@@ -142,7 +141,7 @@ pub async fn choose(state: &AppState, game: &str, choice: CoverChoice) -> Result
     };
     persist_games(state).await?;
     if let Some(file) = unused {
-        store::remove_game_cover(data_dir, &file).await;
+        remove_unused_cover(state, &file).await;
     }
     Ok(())
 }

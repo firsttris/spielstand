@@ -75,6 +75,11 @@ impl Catalog {
         }
     }
 
+    /// Whether a game's own cover is this file.
+    pub fn uses(&self, file: &str) -> bool {
+        self.games.values().any(|own| own.file() == Some(file))
+    }
+
     /// Records what the automatic fetch found, unless the person chose meanwhile; whether it
     /// was kept (if not, its file is not needed).
     pub fn found(&mut self, game: &str, file: String) -> bool {
