@@ -21,9 +21,11 @@ macro_rules! shared {
 }
 
 mod conflict;
+mod covers;
 mod settings;
 mod ui;
 pub use conflict::*;
+pub use covers::*;
 pub use settings::*;
 pub use ui::*;
 

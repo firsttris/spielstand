@@ -1,8 +1,9 @@
-//! The background job: keeps the Steam ids fresh and fetches the covers games still lack, slowly.
+//! The background job: keeps the Steam ids fresh and fetches the covers games still lack, slowly:
+//! Steam's first, then SteamGridDB's (`sgdb_worker.rs`).
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use super::{catalog, fetch, steam_ids, store};
+use super::{catalog, fetch, fetch_sgdb_due, sgdb, steam_ids, store};
 use crate::{app::AppState, switch_titles};
 
 /// The manifest is downloaded again after a week, and after a failure not before six hours.
@@ -10,11 +11,11 @@ const IDS_MAX_AGE: Duration = Duration::from_secs(7 * 24 * 3600);
 const IDS_RETRY: Duration = Duration::from_secs(6 * 3600);
 /// How often new games are looked for.
 const ROUND: Duration = Duration::from_secs(5 * 60);
-/// Between two downloads, and at most this many apps per round.
-const PAUSE: Duration = Duration::from_secs(1);
-const MAX_PER_ROUND: usize = 100;
+/// Between two requests, and at most this many games per round and source.
+pub(super) const PAUSE: Duration = Duration::from_secs(1);
+pub(super) const MAX_PER_ROUND: usize = 100;
 
-fn now() -> u64 {
+pub(super) fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
@@ -25,11 +26,15 @@ pub async fn run(state: AppState) {
         return;
     }
     let http = fetch::client();
+    let sgdb_http = sgdb::client();
     let ids_file = state.settings.data_dir.join(store::IDS_FILE);
     let mut ids_tried: Option<std::time::Instant> = None;
     loop {
         let retry_ok = ids_tried.is_none_or(|t| t.elapsed() >= IDS_RETRY);
-        if retry_ok && !switch_titles::is_fresh(&ids_file, IDS_MAX_AGE).await {
+        if retry_ok
+            && !state.settings.steam_ids.is_empty()
+            && !switch_titles::is_fresh(&ids_file, IDS_MAX_AGE).await
+        {
             ids_tried = Some(std::time::Instant::now());
             match refresh_ids(&state).await {
                 Ok(n) => tracing::info!("covers: {n} Steam ids"),
@@ -41,7 +46,15 @@ pub async fn run(state: AppState) {
             Ok(n) => tracing::info!("covers: {n} fetched"),
             Err(e) => tracing::warn!("covers: {e:#}"),
         }
-        tokio::time::sleep(ROUND).await;
+        match fetch_sgdb_due(&state, &sgdb_http).await {
+            Ok(0) => {}
+            Ok(n) => tracing::info!("covers: {n} fetched from SteamGridDB"),
+            Err(e) => tracing::warn!("covers: SteamGridDB: {e:#}"),
+        }
+        tokio::select! {
+            () = tokio::time::sleep(ROUND) => {}
+            () = state.cover_runtime.wake.notified() => {}
+        }
     }
 }
 

@@ -16,6 +16,7 @@ behind: Array<string>,
  */
 overwritten: boolean, mode: SaveMode, 
 /**
- * The server has a cover picture for the game (`/api/games/{id}/cover`).
+ * The game's cover picture, if the server has one: a tag that changes with the picture,
+ * so `/api/games/{id}/cover?v={tag}` is cached until it does.
  */
-cover: boolean, };
+cover: string | null, };

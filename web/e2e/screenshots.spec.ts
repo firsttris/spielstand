@@ -76,3 +76,22 @@ test.describe("dark mode", () => {
     await page.screenshot({ path: `${dir}/overview-dark.png` });
   });
 });
+
+// Last: a key makes the demo fetch Zelda's cover from its stand-in, which the pictures above
+// should not show yet.
+test("choosing a cover from SteamGridDB", async ({ page }) => {
+  await page.request.put("/api/settings/steamgriddb", {
+    data: { key: "screenshots-not-a-real-key" },
+    headers: { "x-spielstand-csrf": "1" },
+  });
+  await page.goto("/games/Pixel%20Quest");
+  await page.getByRole("button", { name: "Choose cover" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Pixel Quest (2019)" }).click();
+  const thumbs = dialog.getByRole("button", { name: /^Cover \d$/ }).locator("img");
+  await expect(thumbs).toHaveCount(3);
+  for (const img of await thumbs.all()) {
+    await expect.poll(() => img.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);
+  }
+  await page.screenshot({ path: `${dir}/cover-picker.png` });
+});

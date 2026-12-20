@@ -14,7 +14,7 @@ const game = (id: string, patch: Partial<GameSummary> = {}): GameSummary => ({
   behind: [],
   overwritten: false,
   mode: "sync",
-  cover: false,
+  cover: null,
   ...patch,
 });
 

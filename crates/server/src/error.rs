@@ -11,6 +11,8 @@ pub enum AppError {
     BadRequest(String),
     Conflict(String),
     TooManyAttempts,
+    /// A service the server asked on the person's behalf failed (SteamGridDB).
+    Upstream(String),
     Internal(anyhow::Error),
 }
 
@@ -33,6 +35,7 @@ impl IntoResponse for AppError {
                 StatusCode::TOO_MANY_REQUESTS,
                 "too many failed attempts; wait a minute".to_string(),
             ),
+            Self::Upstream(m) => (StatusCode::BAD_GATEWAY, m),
             Self::Internal(e) => {
                 tracing::error!("{e:#}");
                 (StatusCode::INTERNAL_SERVER_ERROR, "internal error".to_string())

@@ -19,7 +19,8 @@ const coverVariants = cva(
   },
 );
 
-type CoverGame = { id: string; cover: boolean };
+/** `cover`: the tag of the picture the server has, or `null` for none. */
+type CoverGame = { id: string; cover: string | null };
 
 /** A game's cover from this server, or the coloured tile with initials when there is none or it
  * does not load. Decorative: the game's name always stands next to it. */
@@ -29,8 +30,9 @@ export function GameCover({
   size,
   className,
 }: { game: CoverGame; title: string; className?: string } & VariantProps<typeof coverVariants>) {
-  const [failed, setFailed] = useState(false);
-  const showImage = game.cover && !failed;
+  // Remembered per picture: a new cover is tried even if the last one did not load.
+  const [failed, setFailed] = useState<string | null>(null);
+  const showImage = game.cover !== null && failed !== game.cover;
   return (
     <span
       aria-hidden="true"
@@ -40,12 +42,12 @@ export function GameCover({
     >
       {showImage ? (
         <img
-          src={api.coverUrl(game.id)}
+          src={api.coverUrl(game.id, game.cover ?? "")}
           alt=""
           loading="lazy"
           decoding="async"
           className="size-full object-cover"
-          onError={() => setFailed(true)}
+          onError={() => setFailed(game.cover)}
         />
       ) : (
         initials(title)
