@@ -88,6 +88,10 @@ async fn main() -> anyhow::Result<()> {
 }
 
 impl Demo {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "from before the check; to be split in a pull request of its own"
+    )]
     async fn seed(&self) -> anyhow::Result<Vec<impl Sized + use<>>> {
         // The Wohnzimmer's agent is older and can be updated from the web UI; the Arbeitszimmer's
         // is older still and needs the update command.

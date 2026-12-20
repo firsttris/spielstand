@@ -29,6 +29,10 @@ clap = { version = "4", features = ["derive", "env"] }
 tempfile = "3"
 ts-rs = { version = "12", features = ["serde-json-impl", "chrono-impl", "no-serde-warnings"] }
 
+# With clippy.toml: a function past 80 lines gets split (CLAUDE.md, "Code style")
+[workspace.lints.clippy]
+too_many_lines = "warn"
+
 [profile.release]
 lto = "thin"
 strip = true

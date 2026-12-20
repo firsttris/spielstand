@@ -31,6 +31,7 @@ export function Sidebar() {
           <ShieldCheckIcon className="size-[18px]" />
         </span>
         <span className="flex flex-col leading-tight">
+          {/* i18n-ignore: the product's name */}
           <span className="font-semibold">Spielstand</span>
           <span className="text-xs text-muted-foreground">{m.nav_server()}</span>
         </span>

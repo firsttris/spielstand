@@ -181,6 +181,10 @@ async fn start_in_step(w: &mut World) -> Result<(), String> {
     Ok(())
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "from before the check; to be split in a pull request of its own"
+)]
 async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), String> {
     let s = server().await;
     let mut pcs: Vec<Pc> = vec![];

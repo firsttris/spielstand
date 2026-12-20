@@ -312,6 +312,7 @@ async fn a_refused_key_stops_the_fetch_until_it_changes_and_429_is_tried_again()
     assert_eq!(put_key(&s, "two words").await.status(), 400);
 }
 
+#[expect(clippy::too_many_lines, reason = "one scenario told from start to end")]
 #[tokio::test]
 async fn a_cover_chosen_by_hand_comes_through_the_server_and_stays() {
     let (source, seen) = fake_steamgriddb().await;

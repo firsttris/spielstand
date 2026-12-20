@@ -195,6 +195,10 @@ impl Agent {
     }
 
     /// [`Agent::run`] once the server answered: decides and carries the decision out.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "from before the check; to be split in a pull request of its own"
+    )]
     async fn decide_and_act(
         &self,
         game: &str,

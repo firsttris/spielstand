@@ -54,3 +54,6 @@ serde_yaml = "0.9"
 proptest = "1"
 rcgen = "0.14"
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }
+
+[lints]
+workspace = true

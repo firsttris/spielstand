@@ -32,6 +32,7 @@ export function GameFolders({ device }: { device: Device }) {
         rows={Math.max(2, parseLines(text).length + 1)}
         value={text}
         onChange={(e) => setText(e.target.value)}
+        // i18n-ignore: an example path
         placeholder="~/Games"
       />
       <div className="flex items-center gap-2">

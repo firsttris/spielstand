@@ -49,3 +49,6 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls", "s
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
 tokio-tungstenite = "0.30"
 serde_yaml = "0.9"
+
+[lints]
+workspace = true

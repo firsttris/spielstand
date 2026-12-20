@@ -99,7 +99,7 @@ cargo test -p spielstand-protocol --features ts
 | `cargo test -p spielstand-agent` | sync scenarios with two PCs, the real Ludusavi scanner, the command line as a binary, the tray icon on a private session bus (needs `dbus-daemon`) |
 | `cargo test -p spielstand-agent --test simulation` | random histories of PCs, outages, restores and choices in the web UI; `SPIELSTAND_SIM_CASES` sets how many |
 | `cd web && bun run test` | unit tests (Vitest) |
-| `cd web && bun run e2e` | Playwright against the demo server, its runner on Bun (`bun --bun playwright test`) |
+| `cd web && bun run e2e` | Playwright against the demo server, its runner on Bun (`bun --bun playwright test`); axe checks every page for accessibility |
 | `cd web && bun run e2e:stack` | Playwright against the whole chain: a server and two real agent processes with their own homes and Wine prefixes (`cargo build -p spielstand-agent` first) |
 | `install/test.sh target/debug` | the one-line install against a fresh server (as a normal user) |
 
@@ -118,6 +118,23 @@ cargo test --workspace
 cd web && bun run lint && bun run typecheck && bun run test && bun run build && bun run e2e && bun run e2e:stack
 zensical build --strict   # pip install -r requirements-docs.txt
 ```
+
+`bun run lint` is Biome (warnings fail) followed by the checks of
+[firsttris/workflows](https://github.com/firsttris/workflows#checks), configured in `checks.json`:
+
+| | |
+|---|---|
+| `checks file-size` | no file of `web/src` or of a crate's `src` and `examples` past 400 lines |
+| `checks pages` | `web/e2e/accessibility.spec.ts` (axe) opens every page of the router |
+| `checks i18n` | both message files hold the same messages, each one is used, no text is written in the code (`// i18n-ignore` for one that only looks like text) |
+| `checks cycles` | no ring of imports between `components`, `components/game`, `components/ui`, `lib` and `routes` |
+| `checks let` | no `let` in `web/src` outside tests (`// let: <reason>` above one a loop needs) |
+
+What was over a limit before the checks is listed in `.checks/` and may only shrink. A function
+past 80 lines shows as a note in Biome and fails clippy (`too_many_lines`, `clippy.toml`); the ones
+from before carry an `#[expect]` with the reason. On a pull request CI also prints hints that never
+fail it (`bun run checks:pr`): a function or component that grew past its limit, code without docs,
+a fix without a test.
 
 ## The whole chain by hand
 

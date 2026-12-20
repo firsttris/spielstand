@@ -114,6 +114,7 @@ function CustomGameEditor({ form, setForm }: { form: CustomGameForm; setForm: (f
           rows={Math.max(2, parseLines(form.paths).length + 1)}
           value={form.paths}
           onChange={(e) => setForm({ ...form, paths: e.target.value })}
+          // i18n-ignore: an example path
           placeholder="<xdgData>/Game/saves"
           required
         />

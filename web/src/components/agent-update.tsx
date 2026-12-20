@@ -43,7 +43,12 @@ export function AgentUpdate({ device }: { device: Device }) {
         <div className="flex flex-col gap-1.5">
           <span className="text-muted-foreground">{m.update_manual()}</span>
           <div className="flex flex-wrap items-center gap-2">
-            <code className="min-w-0 flex-1 overflow-x-auto rounded-md border bg-background px-2 py-1.5 font-mono whitespace-nowrap">
+            <code
+              // The command scrolls sideways on a narrow screen; the keyboard reaches it only with a tab stop
+              // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must be focusable
+              tabIndex={0}
+              className="min-w-0 flex-1 overflow-x-auto rounded-md border bg-background px-2 py-1.5 font-mono whitespace-nowrap"
+            >
               {command}
             </code>
             <Button variant="outline" size="sm" onClick={() => copy(command)}>

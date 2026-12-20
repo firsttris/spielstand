@@ -1,0 +1,11 @@
+# `let` declarations from before the check, per file with their count (checks let,
+# firsttris/workflows). The count may only go down; `checks let --clean` lowers it.
+1 web/src/lib/activity.ts let group
+1 web/src/lib/activity.ts let lastMinute
+1 web/src/lib/api.ts let message
+1 web/src/lib/path.ts let end
+1 web/src/lib/path.ts let start
+1 web/src/lib/timeline.ts let i
+1 web/src/lib/timeline.ts let id
+1 web/src/lib/timeline.ts let lane
+1 web/src/lib/utils.ts let hash

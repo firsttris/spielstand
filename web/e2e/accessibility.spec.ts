@@ -1,0 +1,26 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, type Page, test } from "@playwright/test";
+import { login } from "./helpers";
+
+// Every page of the app, checked by axe. `checks pages` (checks.json) compares this list with the
+// router's route tree, so a new page cannot be left out.
+const PAGES = ["/", "/games", "/games/Hades%20II", "/devices", "/activity", "/settings"];
+
+async function violations(page: Page) {
+  const { violations } = await new AxeBuilder({ page }).analyze();
+  return violations.map(({ id, nodes }) => ({ id, targets: nodes.map((node) => node.target.join(" ")) }));
+}
+
+test("the login page has no accessibility violations", async ({ page }) => {
+  await page.goto("/login");
+  await expect(page.getByLabel(/Passwort|Password/)).toBeVisible();
+  expect(await violations(page)).toEqual([]);
+});
+
+for (const path of PAGES) {
+  test(`${path} has no accessibility violations`, async ({ page }) => {
+    await login(page, path);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    expect(await violations(page)).toEqual([]);
+  });
+}
