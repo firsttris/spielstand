@@ -1,4 +1,4 @@
-//! One PC of the stack: a home folder with a Prefixr library and a Wine prefix for Hades, and
+//! One PC of the stack: a home folder with a Laufzeit library and a Wine prefix for Hades, and
 //! the real agent binary running against it.
 
 use std::{
@@ -40,7 +40,7 @@ fn agent_bin() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("spielstand-agent"))
 }
 
-/// A prefix as Prefixr makes it: `steamuser`, and the user's name linked to it.
+/// A prefix as Laufzeit makes it: `steamuser`, and the user's name linked to it.
 fn make_prefix(prefix: &Path, user: &str) -> std::io::Result<()> {
     let users = prefix.join("drive_c/users");
     std::fs::create_dir_all(users.join("steamuser"))?;
@@ -61,7 +61,7 @@ impl Pc {
         make_prefix(&prefix, "gamer")?;
         let exe_dir = prefix.parent().unwrap_or(&prefix).to_path_buf();
         std::fs::create_dir_all(&exe_dir)?;
-        let config = home.join(".config/com.tristan.prefixr/config.json");
+        let config = home.join(".config/com.tristan.laufzeit/config.json");
         std::fs::create_dir_all(config.parent().unwrap_or(&home))?;
         std::fs::write(
             &config,
@@ -101,6 +101,7 @@ impl Pc {
             // Two agents of one person on one desktop: no tray icons for them
             .env("SPIELSTAND_TRAY", "0")
             .env("RUST_LOG", "info,ludusavi=warn")
+            .env_remove("SPIELSTAND_LAUFZEIT_CONFIG")
             .env_remove("SPIELSTAND_PREFIXR_CONFIG")
             .env_remove("SPIELSTAND_STELLWERK_DIR");
         cmd

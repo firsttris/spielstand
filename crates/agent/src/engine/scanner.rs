@@ -38,7 +38,7 @@ pub trait Scanner: Send + Sync {
     fn installed_games(&self) -> std::collections::BTreeSet<String> {
         self.install_dirs().into_iter().map(|(g, _)| g).collect()
     }
-    /// Wine prefixes to look into besides the ones launchers know (Prefixr, game folders), the
+    /// Wine prefixes to look into besides the ones launchers know (Laufzeit, game folders), the
     /// game folders, which anchor portable paths as `<root:games>`, and each game's own prefix
     /// by normalized title (see `settings::configure`).
     fn configure(

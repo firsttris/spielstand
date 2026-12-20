@@ -1,5 +1,5 @@
 //! The whole chain for the end-to-end tests: a real server and two real agent processes
-//! ("Desktop" and "Steam Deck"), each with its own home folder, Prefixr library and Wine prefix
+//! ("Desktop" and "Steam Deck"), each with its own home folder, Laufzeit library and Wine prefix
 //! for Hades, and an offline Ludusavi manifest. Nothing is faked between the browser and the
 //! save files on disk.
 //!

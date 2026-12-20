@@ -148,9 +148,10 @@ shared! {
         pub location: Option<String>,
         /// The game's Wine prefix on this device.
         pub prefix: Option<String>,
-        /// How the saves were found: `steam`, `prefixr`, `gameFolder`, `heroic`, `lutris`,
+        /// How the saves were found: `steam`, `laufzeit`, `gameFolder`, `heroic`, `lutris`,
         /// `ludusavi`, `custom` (a custom game), or the emulator's name (`Eden`, `Ryujinx`, …)
         /// for a Switch game.
+        #[serde(default, deserialize_with = "legacy_source")]
         pub source: Option<String>,
         /// The mode in effect here; `backup` while another tool still syncs the saves.
         pub effective_mode: SaveMode,
@@ -166,8 +167,9 @@ shared! {
     pub struct DeviceReport {
         /// The Stellwerk agent is installed here (its exclusions are handled automatically).
         pub stellwerk_agent: bool,
-        /// Prefixr's configuration was found here.
-        pub prefixr: bool,
+        /// Laufzeit's configuration was found here (`prefixr` from agents before Laufzeit's rename).
+        #[serde(alias = "prefixr")]
+        pub laufzeit: bool,
         /// The agent can update itself when the web UI asks (older agents lack this).
         #[serde(default)]
         pub can_update: bool,
@@ -226,5 +228,32 @@ shared! {
     pub struct PrefixChoice {
         pub device: String,
         pub prefix: String,
+    }
+}
+
+/// A game's source as agents before Laufzeit's rename sent it: `prefixr`, Laufzeit's name until
+/// its version 0.2. Reports stored by the server keep it until the device reports again.
+fn legacy_source<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    let source = Option::<String>::deserialize(d)?;
+    Ok(source.map(|s| if s == "prefixr" { "laufzeit".into() } else { s }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_report_from_an_agent_before_laufzeits_rename_reads_as_laufzeit() {
+        let report: DeviceReport = serde_json::from_str(
+            r#"{"stellwerkAgent": false, "prefixr": true, "games": [{"game": "Hades",
+                "location": null, "prefix": "/g/Hades/prefix", "source": "prefixr",
+                "effectiveMode": "sync", "foreignSync": null, "problem": null}]}"#,
+        )
+        .unwrap();
+        assert!(report.laufzeit);
+        assert_eq!(report.games[0].source.as_deref(), Some("laufzeit"));
+        let json = serde_json::to_value(&report).unwrap();
+        assert_eq!(json["laufzeit"], true);
+        assert_eq!(json["games"][0]["source"], "laufzeit");
     }
 }

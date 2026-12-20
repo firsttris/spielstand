@@ -96,7 +96,7 @@ pub fn is_allowed_target(path: &Path, anchors: &Anchors, prefix: Option<&Path>) 
 }
 
 /// Stands for the Wine profile in `drive_c/users/<user>/…`: `steamuser` under Proton and
-/// Prefixr, the Linux user name under plain Wine. The same save has the same path, and so the
+/// Laufzeit, the Linux user name under plain Wine. The same save has the same path, and so the
 /// same content hash, on every device.
 pub const WINE_USER: &str = "<user>";
 
@@ -284,7 +284,7 @@ mod tests {
         assert_eq!(
             at(&["Public", "deck", "steamuser"]),
             Some(deck.join("drive_c/users/steamuser/Documents/G/s.dat")),
-            "steamuser wins: Proton and Prefixr profiles"
+            "steamuser wins: Proton and Laufzeit profiles"
         );
         assert_eq!(
             at(&[]),

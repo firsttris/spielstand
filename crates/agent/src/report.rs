@@ -8,11 +8,11 @@ use spielstand_protocol::{DeviceReport, GameReport, SaveMode};
 use crate::{agent::Agent, disk, foreign, settings};
 
 /// How the saves of a game were found, for the web UI.
-fn source(prefix: Option<&Path>, prefixr: &[PathBuf], game_folders: &[PathBuf]) -> Option<String> {
+fn source(prefix: Option<&Path>, laufzeit: &[PathBuf], game_folders: &[PathBuf]) -> Option<String> {
     let prefix = prefix?;
     let text = prefix.to_string_lossy();
-    let name = if prefixr.iter().any(|p| p == prefix) {
-        "prefixr"
+    let name = if laufzeit.iter().any(|p| p == prefix) {
+        "laufzeit"
     } else if game_folders.iter().any(|f| prefix.starts_with(f)) {
         "gameFolder"
     } else if text.contains("/steamapps/compatdata/") {
@@ -65,9 +65,9 @@ impl Agent {
         let disk::Found { sources, prefix } = disk::find(self.scanner.as_ref(), game);
         let files: Vec<PathBuf> = sources.into_iter().map(|s| s.path).collect();
         let settings = self.settings();
-        let prefixr: Vec<PathBuf> = self
+        let laufzeit: Vec<PathBuf> = self
             .sources
-            .prefixr_games()
+            .laufzeit_games()
             .unwrap_or_default()
             .into_iter()
             .map(|g| g.prefix)
@@ -84,7 +84,7 @@ impl Agent {
             game: game.to_string(),
             location: common_dir(&files).map(|d| d.display().to_string()),
             source: emulator_name
-                .or_else(|| source(prefix.as_deref(), &prefixr, &folders))
+                .or_else(|| source(prefix.as_deref(), &laufzeit, &folders))
                 .or_else(|| {
                     let found_by = if settings::is_custom(&settings, game) {
                         "custom"
@@ -107,7 +107,7 @@ impl Agent {
         let agent = self.clone();
         let report = tokio::task::spawn_blocking(move || DeviceReport {
             stellwerk_agent: agent.sources.stellwerk_installed(),
-            prefixr: agent.sources.prefixr_games().is_some(),
+            laufzeit: agent.sources.laufzeit_games().is_some(),
             can_update: true,
             games: games.iter().map(|g| agent.game_report(g)).collect(),
         })
@@ -150,21 +150,21 @@ mod tests {
     #[test]
     fn the_source_says_where_a_prefix_came_from() {
         let p = |s: &str| PathBuf::from(s);
-        let prefixr = vec![p("/g/Hades/prefix")];
+        let laufzeit = vec![p("/g/Hades/prefix")];
         let folders = vec![p("/home/t/Games")];
         assert_eq!(
-            source(Some(&p("/g/Hades/prefix")), &prefixr, &folders).as_deref(),
-            Some("prefixr")
+            source(Some(&p("/g/Hades/prefix")), &laufzeit, &folders).as_deref(),
+            Some("laufzeit")
         );
         assert_eq!(
-            source(Some(&p("/home/t/Games/ER/pfx")), &prefixr, &folders).as_deref(),
+            source(Some(&p("/home/t/Games/ER/pfx")), &laufzeit, &folders).as_deref(),
             Some("gameFolder")
         );
         assert_eq!(
-            source(Some(&p("/s/steamapps/compatdata/1/pfx")), &prefixr, &folders).as_deref(),
+            source(Some(&p("/s/steamapps/compatdata/1/pfx")), &laufzeit, &folders).as_deref(),
             Some("steam")
         );
-        assert_eq!(source(None, &prefixr, &folders), None);
+        assert_eq!(source(None, &laufzeit, &folders), None);
     }
 
     #[test]

@@ -16,7 +16,7 @@ location: string | null,
  */
 prefix: string | null, 
 /**
- * How the saves were found: `steam`, `prefixr`, `gameFolder`, `heroic`, `lutris`,
+ * How the saves were found: `steam`, `laufzeit`, `gameFolder`, `heroic`, `lutris`,
  * `ludusavi`, `custom` (a custom game), or the emulator's name (`Eden`, `Ryujinx`, …)
  * for a Switch game.
  */

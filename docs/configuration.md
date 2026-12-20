@@ -128,7 +128,7 @@ Everything else is set in the web UI and sent to the agent: the default mode and
 | `SPIELSTAND_AGENT_HOME` | configuration and data below one folder instead (portable installs, tests) |
 | `SPIELSTAND_QUIET_SECONDS` | how long save files must be quiet before a change is backed up (default 10) |
 | `SPIELSTAND_MANIFEST` | a Ludusavi manifest file to use instead of downloading it (offline, tests) |
-| `SPIELSTAND_PREFIXR_CONFIG` | Prefixr's library file, if not in `~/.config/com.tristan.prefixr/` |
+| `SPIELSTAND_LAUFZEIT_CONFIG` | Laufzeit's library file, if not in one of [its places](agent.md#where-it-looks-for-saves) (`SPIELSTAND_PREFIXR_CONFIG` still works) |
 | `SPIELSTAND_STELLWERK_DIR` | Stellwerk's data folder, if not `~/.local/share/stellwerk-agent` |
 | `SPIELSTAND_TRAY` | `0` leaves out the [tray icon](agent.md#the-tray-icon) |
 

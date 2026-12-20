@@ -11,26 +11,30 @@ use spielstand_protocol::{AgentSettings, SaveMode};
 use crate::{
     config::Dirs,
     engine::{Scanner, normalize_title},
-    prefixes::{self, PrefixrGame},
+    prefixes::{self, LaufzeitGame},
 };
 
 /// Where this agent looks for other programs' data; `None` turns a source off (tests).
 #[derive(Clone, Debug, Default)]
 pub struct Sources {
-    pub prefixr_config: Option<PathBuf>,
+    /// Where Laufzeit's library may be, the first that exists counts; looked up on every read,
+    /// as Laufzeit moves Prefixr's on its first start.
+    pub laufzeit_configs: Vec<PathBuf>,
     pub stellwerk_dir: Option<PathBuf>,
 }
 
 impl Sources {
     pub fn from_env() -> Self {
         Self {
-            prefixr_config: prefixes::prefixr_config(),
+            laufzeit_configs: prefixes::laufzeit_configs_from_env(),
             stellwerk_dir: crate::foreign::stellwerk_dir(),
         }
     }
 
-    pub fn prefixr_games(&self) -> Option<Vec<PrefixrGame>> {
-        prefixes::prefixr_games(self.prefixr_config.as_deref()?)
+    pub fn laufzeit_games(&self) -> Option<Vec<LaufzeitGame>> {
+        self.laufzeit_configs
+            .iter()
+            .find_map(|c| prefixes::laufzeit_games(c))
     }
 
     pub fn stellwerk_installed(&self) -> bool {
@@ -85,11 +89,11 @@ pub fn game_folders(settings: &AgentSettings, home: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Every Wine prefix Prefixr knows, the ones chosen in the web UI and every prefix in the game
+/// Every Wine prefix Laufzeit knows, the ones chosen in the web UI and every prefix in the game
 /// folders.
 pub fn wine_prefixes(settings: &AgentSettings, sources: &Sources, home: &Path) -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = sources
-        .prefixr_games()
+        .laufzeit_games()
         .unwrap_or_default()
         .into_iter()
         .map(|g| g.prefix)
@@ -119,9 +123,9 @@ pub fn chosen_prefix(settings: &AgentSettings, game: &str, home: &Path) -> Optio
         .filter(|p| prefixes::is_wine_prefix(p) || crate::emulators::title_id(game).is_some())
 }
 
-/// The prefixes of the Prefixr games that are `game`: by the manifest's title, or the same
+/// The prefixes of the Laufzeit games that are `game`: by the manifest's title, or the same
 /// name written differently.
-pub fn prefixr_prefixes(games: &[PrefixrGame], scanner: &dyn Scanner, game: &str) -> Vec<PathBuf> {
+pub fn laufzeit_prefixes(games: &[LaufzeitGame], scanner: &dyn Scanner, game: &str) -> Vec<PathBuf> {
     let wanted = normalize_title(game);
     games
         .iter()
@@ -140,7 +144,7 @@ fn own_prefixes(
     sources: &Sources,
     home: &Path,
 ) -> BTreeMap<String, PathBuf> {
-    let library = sources.prefixr_games().unwrap_or_default();
+    let library = sources.laufzeit_games().unwrap_or_default();
     let games: std::collections::BTreeSet<String> = settings
         .prefix_choices
         .keys()
@@ -156,7 +160,7 @@ fn own_prefixes(
         .filter_map(|game| {
             let own = prefixes::assigned(
                 chosen_prefix(settings, &game, home),
-                &prefixr_prefixes(&library, scanner, &game),
+                &laufzeit_prefixes(&library, scanner, &game),
             )?;
             Some((normalize_title(&game), own))
         })

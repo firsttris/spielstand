@@ -144,7 +144,7 @@ cargo run -p spielstand-server --example stack
 ```
 
 starts a server on `:8469` (password `spielstand-stack`) and two PCs, *Desktop* and *Steam Deck*,
-each a real agent process with its own home folder, Prefixr library and Hades prefix. `GET
+each a real agent process with its own home folder, Laufzeit library and Hades prefix. `GET
 http://127.0.0.1:8470/pcs` shows each PC's save file; `POST /pcs/{name}/stop` and `/start` switch a
 PC off and on. Edit a save file and watch it arrive on the other PC.
 

@@ -7,7 +7,7 @@ description: Look after this PC's game saves with Spielstand — list which game
 
 Spielstand keeps game saves in step between PCs. `spielstand-agent` runs here as a service; it
 finds the saves of over 10,000 games on its own (Ludusavi's manifest, Steam, Heroic, Lutris,
-Wine prefixes, Prefixr, the Switch emulators Eden, Citron, yuzu, Suyu, Sudachi and Ryujinx).
+Wine prefixes, Laufzeit, the Switch emulators Eden, Citron, yuzu, Suyu, Sudachi and Ryujinx).
 Your job is the rest: what it does not find, and what it cannot decide alone.
 
 Its rule is that no save is ever lost: it backs up before it writes and never decides by
@@ -24,7 +24,7 @@ spielstand-agent custom list --json  # the custom games in effect here
 
 In `games --json` each game has:
 
-- `source`: how its saves were found (`steam`, `prefixr`, `gameFolder`, `heroic`, `lutris`,
+- `source`: how its saves were found (`steam`, `laufzeit`, `gameFolder`, `heroic`, `lutris`,
   `ludusavi`, `custom`, or an emulator such as `Eden`).
 - `location`: the folder the saves are in; `prefix`: its Wine prefix.
 - `effectiveMode`: `sync` (loads the newest state from other PCs) or `backup` (only backs up);

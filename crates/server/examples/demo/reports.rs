@@ -23,7 +23,7 @@ pub fn living_room() -> Value {
     json!({
         "stellwerkAgent": true,
         "canUpdate": true,
-        "prefixr": true,
+        "laufzeit": true,
         "games": [
             game(
                 "ELDEN RING",
@@ -35,7 +35,7 @@ pub fn living_room() -> Value {
                 "Hades II",
                 "/home/tristan/Games/Hades II/prefix/drive_c/users/steamuser/AppData/Roaming/Hades II",
                 Some("/home/tristan/Games/Hades II/prefix"),
-                "prefixr",
+                "laufzeit",
             ),
             game("Stardew Valley", "/home/tristan/.config/StardewValley/Saves", None, "ludusavi"),
             game(
@@ -82,7 +82,7 @@ pub fn steam_deck() -> Value {
     json!({
         "stellwerkAgent": false,
         "canUpdate": true,
-        "prefixr": true,
+        "laufzeit": true,
         "games": [
             zelda,
             game(
@@ -95,7 +95,7 @@ pub fn steam_deck() -> Value {
                 "Hades II",
                 "/run/media/deck/SD/Games/Hades II/prefix/drive_c/users/steamuser/AppData/Roaming/Hades II",
                 Some("/run/media/deck/SD/Games/Hades II/prefix"),
-                "prefixr",
+                "laufzeit",
             ),
             hollow,
             pixel,
@@ -116,7 +116,7 @@ pub fn office() -> Value {
     });
     json!({
         "stellwerkAgent": true,
-        "prefixr": false,
+        "laufzeit": false,
         "games": [
             stardew,
             game(
