@@ -529,3 +529,43 @@ async fn a_key_from_the_environment_is_changed_only_there() {
         "never in debug output or logs"
     );
 }
+
+#[tokio::test]
+async fn a_cover_chosen_while_the_automatic_fetch_runs_keeps_its_picture() {
+    let (source, _) = fake_steamgriddb().await;
+    let s = server(source, true).await;
+    put_key(&s, KEY).await;
+    let zelda = format!("/api/games/{}", ZELDA.replace(' ', "%20"));
+    // The picker lists the game's covers; the first is the one the automatic fetch takes too.
+    json_of(
+        s.admin(Method::GET, "/api/covers/games/7/options")
+            .send()
+            .await
+            .unwrap(),
+    )
+    .await;
+
+    let http = covers::sgdb::client();
+    let choose_meanwhile = async {
+        // The round has started and knows which games are due; it has not reached this one.
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        let res = s
+            .admin(Method::PUT, &format!("{zelda}/cover"))
+            .json(&json!({ "kind": "grid", "grid": 71 }))
+            .send()
+            .await
+            .unwrap();
+        assert!(res.status().is_success());
+    };
+    let (round, ()) = tokio::join!(covers::fetch_sgdb_due(&s.state, &http), choose_meanwhile);
+    round.unwrap();
+
+    assert_eq!(s.detail(&zelda).await["coverOrigin"], "chosen");
+    let picture = s
+        .admin(Method::GET, &format!("{zelda}/cover"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(picture.status(), 200, "the chosen picture is still there");
+    assert_eq!(picture.bytes().await.unwrap().as_ref(), png(71));
+}
