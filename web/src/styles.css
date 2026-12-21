@@ -127,6 +127,12 @@
   html {
     scrollbar-gutter: stable;
   }
+  /* Radix locks scrolling for selects and dialogs and adds the scrollbar's width as a margin
+     (react-remove-scroll-bar); the stable gutter already keeps that room, so the margin would
+     push the page sideways. */
+  body[data-scroll-locked] {
+    margin-right: 0 !important;
+  }
   body {
     @apply bg-background text-foreground font-sans antialiased;
   }
