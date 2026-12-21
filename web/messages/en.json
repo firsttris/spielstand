@@ -156,6 +156,9 @@
   "game_folders_title": "Game folders",
   "game_missing": "This game does not exist (yet).",
   "games_empty": "No games yet. They show up as soon as an agent runs.",
+  "games_view": "View",
+  "games_view_list": "List",
+  "games_view_grid": "Grid",
   "games_no_match": "No game matches “{query}”.",
   "games_subtitle": "Every game with saves on one of your PCs",
   "head_on": [
