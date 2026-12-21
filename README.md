@@ -27,7 +27,7 @@ One server on your home network, one small agent per PC, Google Drive as the off
 
 🖼️ **[Tour in pictures](https://firsttris.github.io/spielstand/)**: the overview, a conflict, the version timeline and the devices, without installing anything
 
-🤖 **Let an agent set it up**: give Claude Code or another coding agent this repository and SSH access to your server, see [Quick start](#quick-start)
+🧩 **Sibling projects**: to sync whole game folders between PCs, not only the saves, use [Stellwerk](https://speicherstadt.org/stellwerk/); to install and start Windows games on Linux, [Laufzeit](https://github.com/firsttris/laufzeit), whose prefixes Spielstand finds on its own
 
 <sub>Deutsch: Spielstand synchronisiert Spielstände zwischen Linux-PCs und dem Steam Deck, selbst gehostet: jede Version bleibt erhalten, nichts wird überschrieben, Konflikte entscheidest du in der Weboberfläche. Die Oberfläche gibt es auf Deutsch und Englisch, die [Dokumentation](https://firsttris.github.io/spielstand/) auf Englisch.</sub>
 
@@ -76,7 +76,7 @@ In short per area; the details are on the linked page of the [documentation](htt
 | 🔍 [Finding saves](https://firsttris.github.io/spielstand/agent.html#where-it-looks-for-saves) | The Ludusavi manifest for thousands of games: Steam, Heroic, Lutris, [Wine prefixes](https://firsttris.github.io/spielstand/how-it-works.html#games-in-wine-prefixes) (one per game, also Laufzeit and `~/Games`); each game's page says where every PC keeps the save and why one is not in step |
 | 🕹️ [Switch emulators](https://firsttris.github.io/spielstand/emulators.html) | Eden, Citron, yuzu, Suyu, Sudachi and Ryujinx, one game per title across emulators and profiles: play on in Ryujinx on the Deck where Eden on the desktop stopped |
 | 🧩 [Custom games](https://firsttris.github.io/spielstand/custom-games.html) | Add what the manifest lacks in the web UI or on the command line, or let [Claude Code](#custom-games-with-claude-code) find the saves and propose it |
-| 🤝 [Other sync programs](https://firsttris.github.io/spielstand/how-it-works.html#other-sync-programs) | Notices saves Syncthing still syncs and backs them up only; tells [Stellwerk](https://github.com/firsttris/stellwerk) which folders to leave out |
+| 🤝 [Other sync programs](https://firsttris.github.io/spielstand/how-it-works.html#other-sync-programs) | Notices saves Syncthing still syncs and backs them up only; tells [Stellwerk](https://speicherstadt.org/stellwerk/) which folders to leave out |
 | ☁️ [Backup and recovery](https://firsttris.github.io/spielstand/recovery.html) | Mirror of every version to Google Drive, any rclone remote or a folder; a lost server is rebuilt from it with one command |
 | 📦 [Coming from Ludusavi](https://firsttris.github.io/spielstand/ludusavi.html) | Takes over simple and differential backups, folders and ZIPs, also from Google Drive, with their date and comment |
 
