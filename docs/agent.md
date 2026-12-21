@@ -52,17 +52,17 @@ Backing up a running game cannot guarantee consistency across its save files.
 ## The tray icon
 
 While the service runs, the agent shows an icon in the panel's tray (system tray, notification
-area), a shield in the colour of its state:
+area), a rounded square with a gamepad in it, in the colour of its state:
 
 | Icon | |
 |---|---|
-| green with a check | connected to the server, nothing to do |
-| grey with a dash | offline: the server is not reachable, new versions wait in the outbox |
-| blue with an arrow | uploading or loading a game's saves |
-| orange with `!` | a conflict: this PC's state of a game is a branch the web UI asks about |
-| red with `!` | a problem: a game cannot be loaded here (no or several Wine prefixes, a failed load, …) |
+| green | connected to the server, nothing to do |
+| grey | offline: the server is not reachable, new versions wait in the outbox |
+| blue | uploading or loading a game's saves |
+| orange | a conflict: this PC's state of a game is a branch the web UI asks about |
+| red | a problem: a game cannot be loaded here (no or several Wine prefixes, a failed load, …) |
 
-A conflict or a problem stays at the icon until it is resolved, and the panel is asked to draw
+The state shows only in the colour; the tooltip says it in words. A conflict or a problem stays at the icon until it is resolved, and the panel is asked to draw
 attention to it; the tooltip says which game and why. The menu opens the web UI, starts a sync of
 every game now (the same as the catch-up: games that are running are left alone, games that are
 only backed up are not written to), lists the games synced lately and what waits for upload, and
