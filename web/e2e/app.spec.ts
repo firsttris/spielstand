@@ -227,3 +227,24 @@ test("what is typed in a settings tab is still there after a look at another tab
     "gdrive:ludusavi-backup",
   );
 });
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  test("language, colour scheme, version and logout are a finger high", async ({ page }) => {
+    await login(page);
+    const aside = page.getByRole("complementary");
+    const targets = [
+      ...(await aside.getByRole("group", { name: "Sprache" }).getByRole("button").all()),
+      ...(await aside.getByRole("group", { name: "Farbschema" }).getByRole("button").all()),
+      aside.getByRole("link", { name: /^Version/ }),
+      aside.getByRole("button", { name: "Abmelden" }),
+    ];
+    expect(targets.length).toBe(7);
+    for (const target of targets) {
+      expect((await target.boundingBox())?.height, (await target.textContent()) ?? "").toBeGreaterThanOrEqual(
+        44,
+      );
+    }
+  });
+});

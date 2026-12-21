@@ -9,7 +9,7 @@ import { getLocale, type Locale, locales, setLocale } from "@/paraglide/runtime"
 const group = "m-0 inline-flex min-w-0 gap-0.5 rounded-md border border-line-2 bg-background p-0.5";
 const segment = (on: boolean) =>
   cn(
-    "inline-flex h-7 min-w-8 cursor-pointer items-center justify-center rounded-sm px-2 text-xs font-medium text-muted-foreground hover:text-strong focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:h-9 pointer-coarse:min-w-10",
+    "inline-flex h-7 min-w-8 cursor-pointer items-center justify-center rounded-sm px-2 text-xs font-medium text-muted-foreground hover:text-strong focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:h-11 pointer-coarse:min-w-11",
     on && "bg-active text-strong",
   );
 

@@ -97,7 +97,7 @@ function StatusBox() {
           target="_blank"
           rel="noreferrer"
           title={m.nav_release_notes()}
-          className="inline-flex min-h-6 items-center self-start font-mono text-xs text-dim hover:text-strong"
+          className="inline-flex min-h-6 items-center self-start font-mono text-xs text-dim hover:text-strong pointer-coarse:min-h-11"
         >
           {m.nav_version({ version: o.version })}
         </a>
@@ -105,7 +105,7 @@ function StatusBox() {
       <button
         type="button"
         onClick={() => logout.mutate()}
-        className="inline-flex min-h-6 cursor-pointer items-center self-start text-xs text-link hover:text-link-hover"
+        className="inline-flex min-h-6 cursor-pointer items-center self-start text-xs text-link hover:text-link-hover pointer-coarse:min-h-11"
       >
         {m.logout()}
       </button>
