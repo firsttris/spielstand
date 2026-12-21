@@ -58,6 +58,23 @@ pub fn to_portable(path: &Path, anchors: &Anchors) -> String {
     path.to_string_lossy().replace('\\', "/")
 }
 
+/// A Linux home folder written out, `/home/<user>/…` or `/var/home/<user>/…` (Fedora Atomic:
+/// Silverblue, Kinoite, Bazzite keep the homes in `/var/home` and link `/home` to it), as
+/// `<home>/…`; any other path stays as it is. For paths another device stored: imported backups,
+/// versions from agents that did not know their home by its real path, comparing states.
+pub fn linux_home_to_portable(path: &str) -> String {
+    for prefix in ["/var/home/", "/home/"] {
+        if let Some(rest) = path.strip_prefix(prefix)
+            && let Some((user, tail)) = rest.split_once('/')
+            && !user.is_empty()
+            && !tail.is_empty()
+        {
+            return join("<home>", tail);
+        }
+    }
+    path.to_string()
+}
+
 /// Where a portable path lands on this device; `None` when its store root is unknown here.
 pub fn from_portable(portable: &str, anchors: &Anchors) -> Option<PathBuf> {
     if let Some(rest) = portable.strip_prefix("<home>") {
@@ -207,6 +224,28 @@ mod tests {
             from_portable(&h, &laptop).unwrap(),
             Path::new("/home/tristan/.config/Game/s.dat")
         );
+    }
+
+    #[test]
+    fn a_linux_home_written_out_becomes_home() {
+        assert_eq!(
+            linux_home_to_portable("/var/home/tristan/.bs5/BS5Save_0.000"),
+            "<home>/.bs5/BS5Save_0.000"
+        );
+        assert_eq!(
+            linux_home_to_portable("/home/deck/.bs5/vt7.ini"),
+            "<home>/.bs5/vt7.ini"
+        );
+        for unchanged in [
+            "<home>/.bs5/vt7.ini",
+            "/var/mnt/games/x",
+            "/home/deck",
+            "/home//x",
+            "/home/deck/",
+            "C:/Users/t/x",
+        ] {
+            assert_eq!(linux_home_to_portable(unchanged), unchanged);
+        }
     }
 
     #[test]

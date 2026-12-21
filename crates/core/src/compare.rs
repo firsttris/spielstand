@@ -2,15 +2,22 @@
 //! changed, added or removed, and which files more than one side changed differently.
 //!
 //! Files are compared by their SHA-256 alone; the time a file was written says nothing.
+//! A Linux home written out (`/var/home/<user>/…`, from an agent that did not know its home by
+//! that path) counts as `<home>/…`: the same file on both sides is never a difference.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use spielstand_protocol::{ConflictFile, FileChange, FileEntry, SideFile};
 
-type Files<'a> = BTreeMap<&'a str, &'a FileEntry>;
+use crate::portable::linux_home_to_portable;
+
+type Files<'a> = BTreeMap<String, &'a FileEntry>;
 
 fn by_path(files: &[FileEntry]) -> Files<'_> {
-    files.iter().map(|f| (f.path.as_str(), f)).collect()
+    files
+        .iter()
+        .map(|f| (linux_home_to_portable(&f.path), f))
+        .collect()
 }
 
 fn sha<'a>(files: &Files<'a>, path: &str) -> Option<&'a str> {
@@ -35,7 +42,7 @@ pub fn compare(ancestor: Option<&[FileEntry]>, sides: &[&[FileEntry]]) -> Vec<Co
     let paths: BTreeSet<&str> = sides
         .iter()
         .chain(ancestor.iter())
-        .flat_map(|files| files.keys().copied())
+        .flat_map(|files| files.keys().map(String::as_str))
         .collect();
     paths
         .into_iter()
@@ -89,7 +96,12 @@ pub fn merge(
     branch: &[FileEntry],
 ) -> Option<Vec<(FileEntry, Side)>> {
     let (a, h, b) = (by_path(ancestor), by_path(head), by_path(branch));
-    let paths: BTreeSet<&str> = a.keys().chain(h.keys()).chain(b.keys()).copied().collect();
+    let paths: BTreeSet<&str> = a
+        .keys()
+        .chain(h.keys())
+        .chain(b.keys())
+        .map(String::as_str)
+        .collect();
     let changed = |side: &Files<'_>| paths.iter().any(|p| sha(side, p) != sha(&a, p));
     if !changed(&h) || !changed(&b) {
         return None;
@@ -172,6 +184,89 @@ mod tests {
         assert!(files.iter().all(|f| f.sides.iter().all(|s| s.change.is_none())));
         assert!(files.iter().all(|f| !f.clash), "a clash needs a known ancestor");
         assert_eq!(files[0].sides[0].size, None);
+    }
+
+    /// Broken Sword 5's saves as the Steam Deck and a Bazzite PC (`/home` links to `/var/home`)
+    /// stored the same files.
+    const BROKEN_SWORD_5: [(&str, u64, &str); 10] = [
+        (
+            "BS5Save_0.000",
+            21738,
+            "f10f98f63b26bfa82fe517455773237f9ea94835501902f0f446f75974624726",
+        ),
+        (
+            "BS5Save_0.001",
+            12713,
+            "871e1a4b9d477f96ef59c6ddc974fa92fd6aa730966813dcd6c190b03bf5a5fc",
+        ),
+        (
+            "BS5Save_0.002",
+            14657,
+            "2bbe8cc6924ac619d4cab478361a79c2dbd2ae9b5a26bcd3b4cb78e391d24bf1",
+        ),
+        (
+            "BS5Save_0.003",
+            16175,
+            "424507b4d5890df54c9658d4c648c36195a4b830992ce1b0f446a5fdc10ecb15",
+        ),
+        (
+            "BS5Save_0.004",
+            19398,
+            "43de279a5bac22db5a5c865dbb670ab33a0292c820122109e3db545008dbbc8a",
+        ),
+        (
+            "BS5Save_0.005",
+            21716,
+            "6e945c15df48a9cc00565c7ec0f6461e7ca706e2b5d80d9872f613c79b71a01c",
+        ),
+        (
+            "BS5Save_0.006",
+            9334,
+            "c488cf250856a2fd29227b85779bb4c4988567f0915b8c5391c011732a3c8a03",
+        ),
+        (
+            "BS5Save_0.007",
+            10878,
+            "7d21fe5fe891f90f12c244b3cdea09416c75bc49aa674d7217e9c5abd8976732",
+        ),
+        (
+            "BS5Save_0.008",
+            11817,
+            "82fefb2b495cbe83698037cc59d4d60ca8cdc78340da092b000af3679dc6f816",
+        ),
+        (
+            "vt7.ini",
+            159,
+            "a7c9a0629deb995d2ae5ea6ef96c3eb430673c878892ac839578b45ebb28e9a2",
+        ),
+    ];
+
+    fn broken_sword(home: &str) -> Vec<FileEntry> {
+        BROKEN_SWORD_5
+            .iter()
+            .map(|(name, size, sha)| FileEntry {
+                path: format!("{home}/.bs5/{name}"),
+                size: *size,
+                sha256: sha.to_string(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_same_files_under_a_written_out_home_do_not_differ() {
+        let (deck, bazzite) = (broken_sword("<home>"), broken_sword("/var/home/tristan"));
+        assert_eq!(compare(None, &[&deck, &bazzite]), vec![]);
+        assert_eq!(
+            compare(Some(&broken_sword("/home/tristan")), &[&deck, &bazzite]),
+            vec![]
+        );
+
+        let mut changed = bazzite.clone();
+        changed[9].sha256 = "other".into();
+        let files = compare(None, &[&deck, &changed]);
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].path, "<home>/.bs5/vt7.ini");
+        assert!(!files[0].sides_agree);
     }
 
     proptest! {

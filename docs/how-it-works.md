@@ -7,10 +7,23 @@ ever lost**, whatever the order in which PCs go on and off, games run and networ
 
 Every backup of a game is a **version**: a compressed package of the save files, identified by its
 content, with the PC, the time, the reason (after a session, before a restore, …) and the version it
-was based on (its *parent*). Versions are never changed. A game's history is a tree of versions;
-its **current state** (*head*) is the newest version every PC should have.
+was based on (its *parent*). The saves in a version are never changed. A game's history is a tree
+of versions; its **current state** (*head*) is the newest version every PC should have.
 
 ![The versions of a game, from every PC](screenshots/versions.png)
+
+## Paths on every PC
+
+A version names its files the same way on every PC: relative to the home folder or a store's
+library (`<home>/…`, `<root:steam>/…`), so it loads on a PC with another user name or library
+location. A home folder reached through a link counts as the home folder: Fedora Atomic
+(Silverblue, Kinoite, Bazzite) keeps the homes in `/var/home` and links `/home` to it, so
+`/home/tristan/.bs5` and `/var/home/tristan/.bs5` are both `<home>/.bs5`, and a version from the
+Steam Deck loads there through the home folder the PC uses. Older agents stored such saves with the
+home written out (`/var/home/tristan/…`); the server rewrites those file lists to `<home>/…` when it
+starts, for the users whose home the PC named in its last report, without touching the packages.
+Until then, conflicts compare such paths as `<home>/…`, so identical files are not listed as
+different.
 
 ## The safety rules
 
