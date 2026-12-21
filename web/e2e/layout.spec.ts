@@ -4,7 +4,7 @@ import { login } from "./helpers";
 // Playwright hides the scrollbars of headless Chromium; a sideways shift only shows with real ones.
 // The low viewport makes the page scroll.
 test.use({
-  viewport: { width: 1280, height: 500 },
+  viewport: { width: 1280, height: 300 },
   launchOptions: {
     executablePath: process.env.PLAYWRIGHT_CHROMIUM || undefined,
     ignoreDefaultArgs: ["--hide-scrollbars"],

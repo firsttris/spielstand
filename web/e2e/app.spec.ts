@@ -150,3 +150,35 @@ test("keeping both ends the conflict, and a choice made on the old view is refus
   const needs = page.getByRole("region", { name: "Braucht dich" });
   await expect(needs.getByText(/wurde auf zwei PCs gespielt/)).toHaveCount(0);
 });
+
+test("the settings are split into tabs, and the open tab survives a reload", async ({ page }) => {
+  await login(page, "/settings");
+  const tabs = page.getByRole("tablist", { name: "Bereiche der Einstellungen" });
+  await expect(tabs.getByRole("tab", { name: "Allgemein" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("heading", { name: "Standardmodus" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Offsite-Spiegel" })).toHaveCount(0);
+
+  await tabs.getByRole("tab", { name: "Daten" }).click();
+  await expect(page).toHaveURL(/tab=data/);
+  await expect(page.getByRole("heading", { name: "Offsite-Spiegel" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Standardmodus" })).toHaveCount(0);
+  await page.reload();
+  await expect(tabs.getByRole("tab", { name: "Daten" })).toHaveAttribute("aria-selected", "true");
+
+  await tabs.getByRole("tab", { name: "Spiele" }).click();
+  await expect(page.getByRole("heading", { name: "Eigene Spiele" })).toBeVisible();
+});
+
+test("what is typed in a settings tab is still there after a look at another tab", async ({ page }) => {
+  await login(page, "/settings?tab=games");
+  const tabs = page.getByRole("tablist", { name: "Bereiche der Einstellungen" });
+  await page.getByLabel("Name des Spiels").fill("Tiny Farm");
+  await tabs.getByRole("tab", { name: "Daten" }).click();
+  await page.getByLabel("Ludusavi-Backup-Ordner oder rclone-Ziel").fill("gdrive:ludusavi-backup");
+  await tabs.getByRole("tab", { name: "Spiele" }).click();
+  await expect(page.getByLabel("Name des Spiels")).toHaveValue("Tiny Farm");
+  await tabs.getByRole("tab", { name: "Daten" }).click();
+  await expect(page.getByLabel("Ludusavi-Backup-Ordner oder rclone-Ziel")).toHaveValue(
+    "gdrive:ludusavi-backup",
+  );
+});

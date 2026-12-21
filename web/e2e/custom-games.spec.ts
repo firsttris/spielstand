@@ -21,7 +21,7 @@ test("a device's proposed custom game is only backed up there until it is taken 
 });
 
 test("a custom game is added for every PC, and a path that catches too much is refused", async ({ page }) => {
-  await login(page, "/settings");
+  await login(page, "/settings?tab=games");
   await page.getByLabel("Name des Spiels").fill("Tiny Farm");
   await page.getByLabel("Pfade").fill("<home>/*");
   await page.getByRole("button", { name: "Für alle PCs speichern" }).click();

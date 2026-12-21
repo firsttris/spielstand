@@ -133,7 +133,7 @@ function NeedNote({ game, location, need }: { game: string; location: GameLocati
           <CircleAlertIcon className="mt-0.5 size-3.5 shrink-0" />
           <span>
             {m.loc_proposed()}{" "}
-            <Link to="/settings" className="underline underline-offset-2">
+            <Link to="/settings" search={{ tab: "games" }} className="underline underline-offset-2">
               {m.loc_proposed_link()}
             </Link>
           </span>

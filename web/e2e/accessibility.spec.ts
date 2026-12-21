@@ -30,3 +30,11 @@ test("the games grid has no accessibility violations", async ({ page }) => {
   await expect(page.getByRole("list", { name: "Spiele" })).toBeVisible();
   expect(await violations(page)).toEqual([]);
 });
+
+for (const tab of ["games", "data"]) {
+  test(`the settings tab ${tab} has no accessibility violations`, async ({ page }) => {
+    await login(page, `/settings?tab=${tab}`);
+    await expect(page.getByRole("tabpanel")).toBeVisible();
+    expect(await violations(page)).toEqual([]);
+  });
+}

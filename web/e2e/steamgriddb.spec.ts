@@ -20,7 +20,7 @@ test("a SteamGridDB key brings covers Steam lacks, and a cover can be chosen or 
   baseURL,
 }) => {
   const seen = origins(page);
-  await login(page, "/settings");
+  await login(page, "/settings?tab=games");
   // A retry finds the key of the first attempt: start from none.
   const remove = page.getByRole("button", { name: "Schlüssel entfernen" });
   if (await remove.isVisible()) await remove.click();
