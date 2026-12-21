@@ -74,7 +74,12 @@ spielstand-agent skill install    # writes ~/.claude/skills/spielstand/SKILL.md
 Then start Claude Code on the PC and ask, for example: *"I play Eden and a few indie games. Check
 which of my saves Spielstand does not back up yet."* Claude Code lists what Spielstand found, looks
 for what is missing, tries paths with `--dry-run` until only saves are left, and asks before it
-proposes a game. Run `skill install` again after an update of the agent.
+proposes a game.
+
+When the service starts, also after every update, it brings an installed skill up to the agent's
+version, so the skill always names the commands and values this agent has. It never installs one
+unasked, and changes made to the file by hand are replaced. A skill installed elsewhere with
+`--dir` is not updated; run `skill install --dir …` again after an update.
 
 The commands it uses are there for any assistant or script; each has `--json`:
 

@@ -193,6 +193,7 @@ async fn main() -> anyhow::Result<()> {
     match Cli::parse().command {
         Command::Pair { server, code, name } => pair(&dirs, server, code, name).await,
         Command::Run => {
+            commands::refresh_skill();
             let agent =
                 spielstand_agent::open(dirs.clone(), background_scanner(&dirs)?, Arc::new(Desktop)).await?;
             daemon::run(agent).await

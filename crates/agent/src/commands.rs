@@ -213,6 +213,16 @@ pub async fn status(dirs: &Dirs, json: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Updates the skill if Claude Code has one from an older agent; on start of the service, which
+/// also runs after every update. A failure here never stops the service.
+pub fn refresh_skill() {
+    match skill::refresh(&skill::default_dir(&home())) {
+        Ok(Some(file)) => tracing::info!("skill updated: {}", file.display()),
+        Ok(None) => {}
+        Err(e) => tracing::warn!("skill: {e:#}"),
+    }
+}
+
 pub fn skill_command(command: SkillCommand) -> anyhow::Result<()> {
     match command {
         SkillCommand::Install { dir } => {

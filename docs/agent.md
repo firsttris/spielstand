@@ -109,7 +109,7 @@ what is unclear; the game's page shows it.
 | `spielstand-agent choose GAME PATH` | the game's Wine prefix (or emulator save folder) on this PC, when several fit |
 | `spielstand-agent backup-only GAME` | back a game up only, on every PC |
 | `spielstand-agent conflict GAME mine\|theirs` | answer this PC's open [conflict](how-it-works.md#conflicts): keep its state, or load the current one (not while the game runs) |
-| `spielstand-agent skill install` | the skill for [Claude Code](custom-games.md#with-claude-code) |
+| `spielstand-agent skill install` | the skill for [Claude Code](custom-games.md#with-claude-code); the service keeps it up to date |
 | `spielstand-agent sync [game]` | sync one game, or all, now |
 | `spielstand-agent launch [--game NAME] %command%` | Steam launch option: load before, back up after |
 | `spielstand-agent pair --server URL --code CODE [--name NAME]` | pair (the install script does this); pairing again keeps this PC the same device |
