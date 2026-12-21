@@ -332,10 +332,11 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), Stri
         })
         .await?;
     }
+    // A game without versions has no page: nothing to compare.
     let detail = s.game(GAME).await;
-    let (head, open) = state(&detail);
-    if let Some(head) = head.as_str()
-        && let Some(same) = open
+    if let Some(head) = detail["head"].as_str()
+        && let Some(same) = state(&detail)
+            .1
             .iter()
             .find(|b| files_of(&detail, b) == files_of(&detail, head))
     {
