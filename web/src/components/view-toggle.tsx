@@ -1,5 +1,6 @@
 import { LayoutGridIcon, ListIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { remember, remembered } from "@/lib/remembered";
 import { m } from "@/paraglide/messages";
 
 export type GamesView = "list" | "grid";
@@ -12,21 +13,9 @@ const views = [
 const storageKey = "spielstand.games-view";
 
 /** The last chosen view, so links to the games without one (sidebar, breadcrumb) keep it. */
-export const rememberedView = (): GamesView => {
-  try {
-    return localStorage.getItem(storageKey) === "grid" ? "grid" : "list";
-  } catch {
-    return "list"; // storage access can be denied
-  }
-};
+export const rememberedView = (): GamesView => (remembered(storageKey) === "grid" ? "grid" : "list");
 
-export const rememberView = (view: GamesView): void => {
-  try {
-    localStorage.setItem(storageKey, view);
-  } catch {
-    // Without storage the view is only kept in the address.
-  }
-};
+export const rememberView = (view: GamesView): void => remember(storageKey, view);
 
 /** Switches the games page between the table and the cover grid. */
 export function ViewToggle({ value, onChange }: { value: GamesView; onChange: (view: GamesView) => void }) {

@@ -160,6 +160,9 @@
   "games_view_list": "Liste",
   "games_view_grid": "Raster",
   "games_no_match": "Kein Spiel passt zu „{query}“.",
+  "games_sort": "Sortieren nach",
+  "games_sort_ascending": "Aufsteigend sortieren",
+  "games_sort_descending": "Absteigend sortieren",
   "games_subtitle": "Jedes Spiel mit Spielständen auf einem deiner PCs",
   "head_on": [
     {
