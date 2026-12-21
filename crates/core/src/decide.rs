@@ -51,7 +51,11 @@ pub fn decide(local: Local<'_>, remote: Remote<'_>) -> Decision {
     }
 
     let disk_changed = local.disk_hash.is_some() && local.disk_hash != local.base_hash;
-    let remote_changed = remote.head.is_some() && remote.head != local.base;
+    // A head under another name with the base's saves is no change: the server places an upload
+    // on it by content.
+    let remote_changed = remote.head.is_some()
+        && remote.head != local.base
+        && (local.base_hash.is_none() || remote.head_hash != local.base_hash);
 
     match (remote.head, disk_changed, remote_changed) {
         (Some(head), _, true) if local.base_is_open_branch => Decision::Conflict {
@@ -152,6 +156,21 @@ mod tests {
             remote(Some("v5"), Some("h5")),
         );
         assert_eq!(d, Decision::Adopt { version: "v5".into() });
+    }
+
+    #[test]
+    fn a_head_with_the_base_s_saves_under_another_name_is_no_change() {
+        let d = decide(
+            local(Some("v4"), Some("h5"), Some("hX")),
+            remote(Some("v5"), Some("h5")),
+        );
+        assert_eq!(d, Decision::Upload);
+        let mut l = local(Some("b6"), Some("h6"), Some("h6"));
+        l.base_is_open_branch = true;
+        assert_eq!(
+            decide(l, remote(Some("v6"), Some("h6"))),
+            Decision::Adopt { version: "v6".into() }
+        );
     }
 
     #[test]

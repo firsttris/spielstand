@@ -22,6 +22,7 @@ pub mod presence;
 pub mod queries;
 pub mod reports;
 pub mod routes;
+pub mod same_saves;
 pub mod settings;
 pub mod switch_titles;
 pub mod throttle;

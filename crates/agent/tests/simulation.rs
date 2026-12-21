@@ -4,7 +4,8 @@
 //! save state an agent ever saw must end up as a version. In backup mode, additionally, the
 //! agent must never change a save on any disk. A choice in the web UI moves the head exactly when
 //! the game is still in the state the chooser showed; "keep both" also only when no save slot was
-//! changed on both sides, and then holds each slot as the side that changed it.
+//! changed on both sides, and then holds each slot as the side that changed it. No conflict is
+//! left open between two states that hold the same saves.
 //!
 //! `SPIELSTAND_SIM_CASES` sets the number of runs (CI: 64, nightly: thousands).
 
@@ -330,6 +331,16 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), Stri
             a.flush().await.map(|_| ()).map_err(|e| format!("{e:#}"))
         })
         .await?;
+    }
+    // A game without versions has no page: nothing to compare.
+    let detail = s.game(GAME).await;
+    if let Some(head) = detail["head"].as_str()
+        && let Some(same) = state(&detail)
+            .1
+            .iter()
+            .find(|b| files_of(&detail, b) == files_of(&detail, head))
+    {
+        return Err(format!("open branch {same} holds the saves of the head {head}"));
     }
     let contents = server_contents(&s, GAME).await;
     for kept in &w.written {

@@ -49,9 +49,14 @@ pub async fn known(state: &AppState, req: &KnownRequest) -> anyhow::Result<Known
         });
     };
     // Prefer a candidate that descends from the base: the same content may exist twice.
+    let base_hash: Option<(String,)> = sqlx::query_as("SELECT content_hash FROM versions WHERE id = ?")
+        .bind(base)
+        .fetch_optional(&state.db)
+        .await?;
     let mut fallback = None;
     for (id, open) in &candidates {
-        if ancestors(state, id).await?.iter().any(|a| a == base) {
+        let up = ancestors(state, id).await?;
+        if up.iter().any(|a| a == base) || holds_saves(state, &up, base_hash.as_ref().map(|(h,)| h)).await? {
             return Ok(KnownResponse {
                 version: Some(id.clone()),
                 descends_from_base: true,
@@ -78,4 +83,20 @@ pub async fn known(state: &AppState, req: &KnownRequest) -> anyhow::Result<Known
         },
         None => KnownResponse::default(),
     })
+}
+
+/// One of `versions` holds the saves `hash`. The server places an upload on the head by its
+/// saves (`same_saves`), so such an ancestor stands for the base it equals.
+async fn holds_saves(state: &AppState, versions: &[String], hash: Option<&String>) -> anyhow::Result<bool> {
+    let Some(hash) = hash else {
+        return Ok(false);
+    };
+    let (found,): (bool,) = sqlx::query_as(
+        "SELECT EXISTS (SELECT 1 FROM versions WHERE content_hash = ? AND id IN (SELECT value FROM json_each(?)))",
+    )
+    .bind(hash)
+    .bind(serde_json::to_string(versions)?)
+    .fetch_one(&state.db)
+    .await?;
+    Ok(found)
 }

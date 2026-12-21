@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc c04d0bdf50d80f65b194f2ea84a2de52bba885305db89723260620db599b262c # shrinks to (mode, n, ops) = (Backup, 2, [Play(1, Mine), Play(0, Mine), OpenChooser, Play(0, Mine), Choose(0)])
+cc 7ff69c26f254080807e99b20ce8cea6b81ab0349df893fe7aba4b22f3124eac0 # shrinks to (mode, n, in_step, ops) = (Sync, 2, false, [Toggle(0)])
