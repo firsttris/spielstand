@@ -54,4 +54,14 @@ mod tests {
         assert_eq!(refresh(&skills).unwrap(), Some(file.clone()));
         assert_eq!(std::fs::read_to_string(&file).unwrap(), SKILL);
     }
+
+    #[test]
+    fn an_installed_skill_that_is_not_utf8_is_replaced_too() {
+        let tmp = tempfile::tempdir().unwrap();
+        let skills = tmp.path().join("skills");
+        let file = install(&skills).unwrap();
+        std::fs::write(&file, b"an older skill saved as Latin-1: Spielst\xe4nde").unwrap();
+        assert_eq!(refresh(&skills).unwrap(), Some(file.clone()));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), SKILL);
+    }
 }
