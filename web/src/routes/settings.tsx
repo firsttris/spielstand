@@ -24,6 +24,7 @@ const labels: Record<SettingsTab, () => string> = {
   data: m.settings_tab_data,
 };
 
+// The panels stay mounted, so a look at another tab keeps what was typed and a running import's result.
 function Settings() {
   const tab = Route.useSearch().tab ?? "general";
   const navigate = Route.useNavigate();
@@ -44,15 +45,15 @@ function Settings() {
             </TabsTrigger>
           ))}
         </TabsList>
-        <TabsContent value="general">
+        <TabsContent forceMount value="general">
           <DefaultModeCard />
           <LanguageCard />
         </TabsContent>
-        <TabsContent value="games">
+        <TabsContent forceMount value="games">
           <CustomGames />
           <SteamGridDbKey />
         </TabsContent>
-        <TabsContent value="data">
+        <TabsContent forceMount value="data">
           <ImportCard />
           <MirrorCard />
         </TabsContent>

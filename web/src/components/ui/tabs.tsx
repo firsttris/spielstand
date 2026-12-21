@@ -31,7 +31,7 @@ export function TabsTrigger({ className, ...props }: React.ComponentProps<typeof
 export function TabsContent({ className, ...props }: React.ComponentProps<typeof TabsPrimitive.Content>) {
   return (
     <TabsPrimitive.Content
-      className={cn("flex flex-col gap-6 focus-visible:outline-none", className)}
+      className={cn("flex flex-col gap-6 focus-visible:outline-none data-[state=inactive]:hidden", className)}
       {...props}
     />
   );
