@@ -7,8 +7,9 @@ use std::path::{Path, PathBuf};
 
 use chrono::Utc;
 use common::*;
+use reqwest::Method;
 use spielstand_core::pack::{self, Source};
-use spielstand_protocol::{FileEntry, Trigger, VersionMeta};
+use spielstand_protocol::{FileEntry, KnownResponse, Trigger, VersionMeta, paths};
 use spielstand_server::home_paths;
 
 const GAME: &str = "Broken Sword 5: The Serpent's Curse";
@@ -152,6 +153,36 @@ async fn a_written_out_home_becomes_home_once_and_the_package_still_opens() {
         serde_json::json!([]),
         "no file differs"
     );
+}
+
+#[tokio::test]
+async fn a_rewritten_base_is_known_as_itself_when_a_newer_version_has_the_same_files() {
+    // The Bazzite PC stored its saves first; the Deck stored the same files later, unrelated.
+    // After the rewrite both have one content hash. The Bazzite disk still holds its base: the
+    // server must name that base, not the Deck's version as "not descending from the base",
+    // which the agent reports as saves another tool overwrote.
+    let s = start().await;
+    let (deck, bazzite) = (s.pair("steamdeck").await, s.pair("bazzite").await);
+    report(&s, &bazzite.device_id, "/var/home/tristan/.bs5").await;
+    let dir = s.dir.path();
+    let (base, base_blob) = bs5(dir, "/var/home/tristan", None);
+    s.upload_ok(&bazzite, &base, &base_blob).await;
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    let (newer, newer_blob) = bs5(dir, "<home>", None);
+    s.upload_ok(&deck, &newer, &newer_blob).await;
+    assert_eq!(home_paths::normalize(&s.state.db).await.unwrap(), 1);
+
+    let known: KnownResponse = s
+        .agent(&bazzite, Method::POST, paths::KNOWN)
+        .json(&serde_json::json!({ "game": GAME, "contentHash": newer.content_hash, "base": base.id }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(known.version.as_deref(), Some(base.id.as_str()));
+    assert!(known.descends_from_base, "nothing was lost");
 }
 
 fn urlencode(s: &str) -> String {
