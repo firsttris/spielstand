@@ -50,15 +50,28 @@ fn in_circle((x, y): Point, (cx, cy): Point, radius: f32) -> bool {
     (x - cx).powi(2) + (y - cy).powi(2) <= radius * radius
 }
 
+/// Whether `point` lies in the triangle `a`, `b`, `c` (either winding).
+fn in_triangle(point: Point, a: Point, b: Point, c: Point) -> bool {
+    let side = |(x1, y1): Point, (x2, y2): Point| (x2 - x1) * (point.1 - y1) - (y2 - y1) * (point.0 - x1);
+    let (ab, bc, ca) = (side(a, b), side(b, c), side(c, a));
+    (ab >= 0.0 && bc >= 0.0 && ca >= 0.0) || (ab <= 0.0 && bc <= 0.0 && ca <= 0.0)
+}
+
 fn distance_to_segment((px, py): Point, (ax, ay): Point, (bx, by): Point) -> f32 {
     let (dx, dy) = (bx - ax, by - ay);
-    let t = (((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+    let length = dx * dx + dy * dy;
+    let t = if length == 0.0 {
+        0.0
+    } else {
+        (((px - ax) * dx + (py - ay) * dy) / length).clamp(0.0, 1.0)
+    };
     ((px - ax - t * dx).powi(2) + (py - ay - t * dy).powi(2)).sqrt()
 }
 
 /// The gamepad's body: `M10.5 10.5h11a5.5 5.5 0 0 1 5.5 5.5v3.6a3.4 3.4 0 0 1-6 2.2l-1.6-1.8h-6.8
 /// l-1.6 1.8a3.4 3.4 0 0 1-6-2.2V16a5.5 5.5 0 0 1 5.5-5.5z`, as a top with round corners (cut
-/// off at the bottom edge, 20), a straight lower half and the two grips.
+/// off at the bottom edge, y = 20), a straight lower half, the two grips and the slants from each
+/// grip to the bottom edge.
 fn in_gamepad(point: Point) -> bool {
     const TOP: Rounded = Rounded {
         from: (5.0, 10.5),
@@ -74,6 +87,8 @@ fn in_gamepad(point: Point) -> bool {
         || LOWER.contains(point)
         || in_circle(point, (8.4, 19.6), 3.4)
         || in_circle(point, (23.6, 19.6), 3.4)
+        || in_triangle(point, (12.6, 20.0), (11.0, 20.0), (11.0, 21.8))
+        || in_triangle(point, (19.4, 20.0), (21.0, 20.0), (21.0, 21.8))
 }
 
 /// The d-pad and the two buttons, cut out of the gamepad in the colour of the state.
@@ -196,6 +211,16 @@ mod tests {
             assert_eq!(pixel(&drawn, 20, 14), [255, r, g, b], "{look:?}");
             assert_eq!(pixel(&drawn, 16, 7), [255, r, g, b], "{look:?}");
         }
+    }
+
+    #[test]
+    fn the_body_follows_the_path_where_grip_meets_body() {
+        // On the slant (21|21.8)→(19.4|20) x is about 19.67 at y = 20.3, so (20|20.3) lies inside
+        // the path, between the slant and the grip, but outside the grip's circle.
+        assert!(in_gamepad((20.0, 20.3)));
+        assert!(in_gamepad((12.0, 20.3)));
+        // Below the slant, between the grips, is the fill.
+        assert!(!in_gamepad((16.0, 20.5)));
     }
 
     #[test]

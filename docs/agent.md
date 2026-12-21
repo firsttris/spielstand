@@ -62,7 +62,7 @@ area), a rounded square with a gamepad in it, in the colour of its state:
 | orange | a conflict: this PC's state of a game is a branch the web UI asks about |
 | red | a problem: a game cannot be loaded here (no or several Wine prefixes, a failed load, …) |
 
-A conflict or a problem stays at the icon until it is resolved, and the panel is asked to draw
+The state shows only in the colour; the tooltip says it in words. A conflict or a problem stays at the icon until it is resolved, and the panel is asked to draw
 attention to it; the tooltip says which game and why. The menu opens the web UI, starts a sync of
 every game now (the same as the catch-up: games that are running are left alone, games that are
 only backed up are not written to), lists the games synced lately and what waits for upload, and
