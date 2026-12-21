@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { GameGrid } from "@/components/game-grid";
+import { GridSort } from "@/components/game-sort";
 import { GameTable } from "@/components/game-table";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/input";
@@ -9,26 +10,60 @@ import { PageHeader, Skeleton } from "@/components/ui/misc";
 import { type GamesView, rememberedView, rememberView, ViewToggle } from "@/components/view-toggle";
 import { api } from "@/lib/api";
 import { gameName } from "@/lib/game-name";
+import {
+  type GameSort,
+  nextSort,
+  rememberedSort,
+  rememberSort,
+  type SortDir,
+  type SortKey,
+  sortFromSearch,
+  sortGames,
+} from "@/lib/game-sort";
 import { m } from "@/paraglide/messages";
 
-/** The chosen view lives in the address, so it survives a reload and a link keeps it. */
-const validateSearch = (search: Record<string, unknown>): { view?: GamesView } =>
-  search.view === "grid" || search.view === "list" ? { view: search.view } : {};
+type GamesSearch = { view?: GamesView; sort?: SortKey; dir?: SortDir };
+
+/** The chosen view and order live in the address, so they survive a reload and a link keeps them. */
+const validateSearch = (search: Record<string, unknown>): GamesSearch => {
+  const sort = sortFromSearch(search);
+  return {
+    ...(search.view === "grid" || search.view === "list" ? { view: search.view } : {}),
+    ...(sort ? { sort: sort.key, dir: sort.dir } : {}),
+  };
+};
+
+/** The view and the order from the address, else the last chosen ones, which the address then keeps. */
+function useGamesSearch() {
+  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const view = search.view ?? rememberedView();
+  const sort = sortFromSearch(search) ?? rememberedSort();
+  useEffect(() => {
+    if (search.view) rememberView(search.view);
+  }, [search.view]);
+  useEffect(() => {
+    if (search.sort && search.dir) rememberSort({ key: search.sort, dir: search.dir });
+  }, [search.sort, search.dir]);
+  const change = (next: GamesSearch) => navigate({ search: (prev) => ({ ...prev, ...next }), replace: true });
+  return {
+    view,
+    sort,
+    setView: (next: GamesView) => change({ view: next }),
+    setSort: (next: GameSort) => change({ sort: next.key, dir: next.dir }),
+  };
+}
 
 export const Route = createFileRoute("/games/")({ component: Games, validateSearch });
 
 function Games() {
   const games = useQuery({ queryKey: ["games"], queryFn: api.games, refetchInterval: 5_000 });
   const [query, setQuery] = useState("");
-  const chosen = Route.useSearch().view;
-  const view = chosen ?? rememberedView();
-  useEffect(() => {
-    if (chosen) rememberView(chosen);
-  }, [chosen]);
-  const navigate = Route.useNavigate();
-  const shown = (games.data ?? [])
-    .filter((g) => gameName(g).toLowerCase().includes(query.trim().toLowerCase()))
-    .sort((a, b) => Number(b.conflict) - Number(a.conflict) || gameName(a).localeCompare(gameName(b)));
+  const { view, sort, setView, setSort } = useGamesSearch();
+  const shown = sortGames(
+    (games.data ?? []).filter((g) => gameName(g).toLowerCase().includes(query.trim().toLowerCase())),
+    sort,
+  );
 
   return (
     <>
@@ -44,7 +79,8 @@ function Games() {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
-        <ViewToggle value={view} onChange={(next) => navigate({ search: { view: next }, replace: true })} />
+        {view === "grid" && <GridSort sort={sort} onChange={setSort} />}
+        <ViewToggle value={view} onChange={setView} />
       </PageHeader>
       <Card>
         <CardContent className="px-3 pt-3">
@@ -57,7 +93,7 @@ function Games() {
           ) : view === "grid" ? (
             <GameGrid games={shown} />
           ) : (
-            <GameTable games={shown} />
+            <GameTable games={shown} sorting={{ sort, onSort: (key) => setSort(nextSort(sort, key)) }} />
           )}
         </CardContent>
       </Card>

@@ -250,3 +250,27 @@ test("the grid view stays after going back to the games from a game", async ({ p
   await expect(view.getByRole("button", { name: "Raster" })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("list", { name: "Spiele" })).toBeVisible();
 });
+
+test("the games sort by a column, also in the grid, and the order survives a reload", async ({ page }) => {
+  await login(page, "/games");
+  const table = page.getByRole("table", { name: "Spiele" });
+  await expect(table.getByRole("columnheader", { name: "Status" })).toHaveAttribute("aria-sort", "ascending");
+  const played = table.getByRole("columnheader", { name: "Letzte Version" });
+  await played.getByRole("button").click();
+  await expect(page).toHaveURL(/sort=played&dir=desc/);
+  await expect(played).toHaveAttribute("aria-sort", "descending");
+  await expect(table.getByRole("row").nth(1).getByRole("link")).toHaveText("Hades II");
+
+  await page.getByRole("group", { name: "Ansicht" }).getByRole("button", { name: "Raster" }).click();
+  await expect(page).toHaveURL(/view=grid/);
+  await expect(page).toHaveURL(/sort=played/);
+  await expect(page.getByRole("combobox", { name: "Sortieren nach" })).toHaveText("Letzte Version");
+  const grid = page.getByRole("list", { name: "Spiele" });
+  await expect(grid.getByRole("listitem").first().getByRole("link")).toHaveText("Hades II");
+  await page.getByRole("button", { name: "Aufsteigend sortieren" }).click();
+  await expect(page).toHaveURL(/dir=asc/);
+  await expect(grid.getByRole("listitem").first().getByRole("link")).not.toHaveText("Hades II");
+
+  await page.goto("/games");
+  await expect(page.getByRole("button", { name: "Absteigend sortieren" })).toBeVisible();
+});

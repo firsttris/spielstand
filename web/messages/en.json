@@ -160,6 +160,9 @@
   "games_view_list": "List",
   "games_view_grid": "Grid",
   "games_no_match": "No game matches “{query}”.",
+  "games_sort": "Sort by",
+  "games_sort_ascending": "Sort ascending",
+  "games_sort_descending": "Sort descending",
   "games_subtitle": "Every game with saves on one of your PCs",
   "head_on": [
     {
