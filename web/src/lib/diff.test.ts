@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { diffFiles, shortPath } from "./diff";
+import { diffFiles, shortPaths } from "./diff";
 
 const f = (path: string, sha256: string, size = 1) => ({ path, sha256, size });
 
@@ -18,7 +18,26 @@ describe("diffFiles", () => {
   });
 
   it("shortens paths to the recognisable tail", () => {
-    expect(shortPath("<root:steam>/steamapps/compatdata/1/pfx/Saves/slot.sav")).toBe("Saves/slot.sav");
-    expect(shortPath("a/b")).toBe("a/b");
+    const path = "<root:steam>/steamapps/compatdata/1/pfx/Saves/slot.sav";
+    expect(shortPaths([path, "a/b"]).get(path)).toBe("Saves/slot.sav");
+    expect(shortPaths(["a/b"]).get("a/b")).toBe("a/b");
+  });
+
+  it("keeps the part that tells apart paths that would look the same", () => {
+    const short = shortPaths([
+      "<home>/.bs5/BS5Save_0.000",
+      "/var/home/tristan/.bs5/BS5Save_0.000",
+      "<home>/.bs5/vt7.ini",
+      "<root:steam>/userdata/1/remote/slot.sav",
+      "<root:steam>/userdata/2/remote/slot.sav",
+    ]);
+    expect(Object.fromEntries(short)).toEqual({
+      "<home>/.bs5/BS5Save_0.000": "<home>/.bs5/BS5Save_0.000",
+      "/var/home/tristan/.bs5/BS5Save_0.000": "tristan/.bs5/BS5Save_0.000",
+      "<home>/.bs5/vt7.ini": ".bs5/vt7.ini",
+      "<root:steam>/userdata/1/remote/slot.sav": "1/remote/slot.sav",
+      "<root:steam>/userdata/2/remote/slot.sav": "2/remote/slot.sav",
+    });
+    expect(Object.fromEntries(shortPaths(["a/b", "/a/b"]))).toEqual({ "a/b": "a/b", "/a/b": "/a/b" });
   });
 });

@@ -3,13 +3,11 @@
 use std::{fmt, path::PathBuf, time::Duration};
 
 use chrono::Utc;
-use spielstand_core::{
-    pack::{self, Fingerprint, PackError, Packed},
-    portable,
-};
+use spielstand_core::pack::{self, Fingerprint, PackError, Packed};
 use spielstand_protocol::{Trigger, VersionMeta};
 
 use crate::{
+    anchored,
     config::Dirs,
     disk::{self, Found},
     engine::Scanner,
@@ -165,7 +163,7 @@ async fn record(request: &Request<'_>, base: Option<Base>, capture: Captured) ->
     let prefix_hint = prefix
         .as_deref()
         .filter(|_| crate::emulators::title_id(request.game).is_none())
-        .map(|p| portable::to_portable(p, &request.scanner.anchors()));
+        .map(|p| anchored::portable_path(p, &request.scanner.anchors()));
     let meta = VersionMeta {
         id: id.clone(),
         game: request.game.into(),

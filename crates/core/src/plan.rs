@@ -41,8 +41,20 @@ pub struct Plan {
 pub fn plan(local: Local<'_>, known: Option<Known<'_>>, remote: Remote<'_>, mode: SyncMode) -> Plan {
     let changed = local.disk_hash.is_some() && local.disk_hash != local.base_hash;
     let recognised = known.filter(|k| changed && Some(k.version) != local.base);
+    // The server knows the base by the disk's content hash now: its file list was rewritten
+    // (a written-out home became `<home>/…`) or this agent names the files as the server does
+    // only now. The disk still holds the base; recording the new hash changes nothing else.
+    let base_renamed = known.is_some_and(|k| changed && Some(k.version) == local.base);
 
     let (local, adopt, overwritten) = match recognised {
+        _ if base_renamed => (
+            Local {
+                base_hash: local.disk_hash,
+                ..local
+            },
+            local.base.map(str::to_string),
+            None,
+        ),
         Some(k) => {
             let overwritten = (!k.descends_from_base)
                 .then(|| local.base.map(str::to_string))
@@ -162,6 +174,33 @@ mod tests {
         );
         assert_eq!(p.overwritten.as_deref(), Some("v6"));
         assert_eq!(p.decision, Decision::FastForward { version: "v6".into() });
+    }
+
+    #[test]
+    fn a_base_the_server_knows_by_a_new_hash_is_still_the_base() {
+        // The server rewrote v5's paths (`/var/home/t/…` → `<home>/…`); the agent now names the
+        // files the same way. The head moved on: that is a fast-forward, not a conflict.
+        for (mode, decision) in [
+            (SyncMode::Sync, Decision::FastForward { version: "v6".into() }),
+            (SyncMode::Backup, Decision::Nothing),
+        ] {
+            let p = plan(
+                local(Some("v5"), Some("h5-old"), Some("h5")),
+                Some(known("v5", false)),
+                remote("v6", "h6"),
+                mode,
+            );
+            assert_eq!(p.adopt.as_deref(), Some("v5"), "the new hash is recorded");
+            assert_eq!(p.overwritten, None, "nothing was lost");
+            assert_eq!(p.decision, decision);
+        }
+        let p = plan(
+            local(Some("v5"), Some("h5-old"), Some("h5")),
+            Some(known("v5", false)),
+            remote("v5", "h5"),
+            SyncMode::Sync,
+        );
+        assert_eq!((p.adopt.as_deref(), p.decision), (Some("v5"), Decision::Nothing));
     }
 
     #[test]
