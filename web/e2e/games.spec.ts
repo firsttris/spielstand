@@ -223,3 +223,18 @@ test("the focused game in the table is visible", async ({ page }) => {
   const ring = await link.evaluate((el) => getComputedStyle(el, "::after").boxShadow);
   expect(ring).not.toBe("none");
 });
+
+test("the games show as a grid of covers, and the view survives a reload", async ({ page }) => {
+  await login(page, "/games");
+  const view = page.getByRole("group", { name: "Ansicht" });
+  await expect(view.getByRole("button", { name: "Liste" })).toHaveAttribute("aria-pressed", "true");
+  await view.getByRole("button", { name: "Raster" }).click();
+  await expect(page).toHaveURL(/view=grid/);
+  const grid = page.getByRole("list", { name: "Spiele" });
+  await expect(grid.getByRole("link", { name: "Hollow Knight", exact: true })).toBeVisible();
+  await expect(page.getByRole("table", { name: "Spiele" })).toHaveCount(0);
+  await page.reload();
+  await expect(view.getByRole("button", { name: "Raster" })).toHaveAttribute("aria-pressed", "true");
+  await grid.getByRole("link", { name: "Hollow Knight", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Hollow Knight", level: 1 })).toBeVisible();
+});

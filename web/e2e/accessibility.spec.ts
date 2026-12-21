@@ -24,3 +24,9 @@ for (const path of PAGES) {
     expect(await violations(page)).toEqual([]);
   });
 }
+
+test("the games grid has no accessibility violations", async ({ page }) => {
+  await login(page, "/games?view=grid");
+  await expect(page.getByRole("list", { name: "Spiele" })).toBeVisible();
+  expect(await violations(page)).toEqual([]);
+});
