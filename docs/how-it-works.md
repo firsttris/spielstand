@@ -46,6 +46,10 @@ different.
 4. **The server moves the current state only by compare-and-swap.** An upload says which version it
    is based on; the server makes it the current state only if that is still the current state. Two
    PCs uploading at the same moment cannot overwrite each other: the second becomes a *branch*.
+   What counts is the saves, not the version's name: an upload that holds the current state's
+   saves is kept without a conflict, and one whose parent holds them continues the current state.
+   So two PCs that got the same saves another way (copied, or a home written differently before
+   the server rewrote it) are not asked to choose.
    The same holds for the web UI: a choice or a load says which state the page showed, and the
    server refuses it if a PC uploaded meanwhile; the page then shows the new state.
 5. **A running game is never touched.** The agent sees running games (also under Proton) and loads
@@ -143,6 +147,9 @@ parent):
 - how long was played on each side since the common ancestor, in how many versions,
 - which files each side changed, added or removed since then, with their sizes, and which file
   both sides changed differently (only one of those changes can be kept).
+
+A branch whose saves later become the current state (the other PC got them another way) has
+nothing left to choose; its conflict closes by itself.
 
 If no common ancestor is known (it was removed by [retention](#retention), the history was
 imported, or one side is a PC's first state), the states are only compared with each other.

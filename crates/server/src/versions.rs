@@ -1,5 +1,6 @@
 //! Heads move only here, and only by compare-and-swap. A version whose parent is not the head
-//! is kept as a branch with an open conflict; nothing is ever dropped.
+//! is kept as a branch with an open conflict, unless the saves say otherwise (`same_saves`);
+//! nothing is ever dropped.
 
 use spielstand_core::pack::content_hash;
 use spielstand_protocol::EventKind;
@@ -12,6 +13,7 @@ use crate::{
     app::AppState,
     blobs, db,
     error::{ApiResult, AppError},
+    same_saves::{self, Placement},
 };
 
 pub struct NewVersion {
@@ -155,30 +157,16 @@ pub async fn upload(
 
     let mut tx = state.db.begin().await?;
     insert(&mut tx, &version, false).await?;
-    let moved = try_move_head(&mut tx, &game, &id, version.meta.parent.as_deref()).await?;
-    if !moved {
-        sqlx::query("UPDATE versions SET branch = 1 WHERE id = ?")
-            .bind(&id)
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("INSERT INTO conflicts (version, game, device, created_at) VALUES (?, ?, ?, ?)")
-            .bind(&id)
-            .bind(&game)
-            .bind(device)
-            .bind(db::now())
-            .execute(&mut *tx)
-            .await?;
-    }
+    let status = place(&mut tx, device, &version.meta).await?;
     set_base(&mut tx, device, &game, &id).await?;
     tx.commit().await?;
 
-    let text = if moved {
-        EventKind::Uploaded
-    } else {
-        EventKind::Branched
+    let text = match status {
+        UploadStatus::Branch => EventKind::Branched,
+        _ => EventKind::Uploaded,
     };
     db::event(&state.db, Some(device), Some(&game), text).await?;
-    if moved {
+    if status == UploadStatus::Head {
         state.hub.broadcast_except(
             Some(device),
             ServerMessage::NewHead {
@@ -189,15 +177,45 @@ pub async fn upload(
         );
     }
     state.mirror_wake.notify_one();
-    let status = if moved {
-        UploadStatus::Head
-    } else {
-        UploadStatus::Branch
-    };
     Ok(UploadOutcome {
         status,
         head: head_of(&state.db, &game).await?,
     })
+}
+
+/// Moves the head to the stored upload `m` if its parent is the head, or by content
+/// (`same_saves`); otherwise keeps it as a branch with an open conflict. Holding the head's
+/// saves, it is `Known`: the server had this state already.
+async fn place(
+    tx: &mut sqlx::SqliteConnection,
+    device: &str,
+    m: &VersionMeta,
+) -> anyhow::Result<UploadStatus> {
+    if try_move_head(tx, &m.game, &m.id, m.parent.as_deref()).await? {
+        same_saves::settle(tx, &m.game, &m.content_hash).await?;
+        return Ok(UploadStatus::Head);
+    }
+    match same_saves::place(tx, &m.game, m.parent.as_deref(), &m.content_hash).await? {
+        Placement::SameAsHead => Ok(UploadStatus::Known),
+        Placement::OnHead(head) if try_move_head(tx, &m.game, &m.id, Some(&head)).await? => {
+            same_saves::settle(tx, &m.game, &m.content_hash).await?;
+            Ok(UploadStatus::Head)
+        }
+        _ => {
+            sqlx::query("UPDATE versions SET branch = 1 WHERE id = ?")
+                .bind(&m.id)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("INSERT INTO conflicts (version, game, device, created_at) VALUES (?, ?, ?, ?)")
+                .bind(&m.id)
+                .bind(&m.game)
+                .bind(device)
+                .bind(db::now())
+                .execute(&mut *tx)
+                .await?;
+            Ok(UploadStatus::Branch)
+        }
+    }
 }
 
 /// Inserts a version that did not come from an agent (import, mirror restore). It never moves
@@ -249,6 +267,11 @@ pub async fn promote(
             .execute(&mut *tx)
             .await?;
         resolve_conflicts(&mut tx, &game, Some(device)).await?;
+        let (hash,): (String,) = sqlx::query_as("SELECT content_hash FROM versions WHERE id = ?")
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
+        same_saves::settle(&mut tx, &game, &hash).await?;
         set_base(&mut tx, device, &game, id).await?;
     }
     tx.commit().await?;

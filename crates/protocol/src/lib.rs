@@ -117,11 +117,12 @@ shared! {
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
     #[serde(rename_all = "camelCase")]
     pub enum UploadStatus {
-        /// The parent was the head, so this version is the new head.
+        /// The parent was the head (or held its saves), so this version is the new head.
         Head,
         /// The head had moved on; kept as a branch, a conflict is open.
         Branch,
-        /// The server already had this version (retried upload).
+        /// The server already had this version (retried upload), or its saves as the current
+        /// state: stored, no conflict.
         Known,
     }
 
