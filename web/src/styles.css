@@ -131,6 +131,7 @@
      (react-remove-scroll-bar); the stable gutter already keeps that room, so the margin would
      push the page sideways. */
   body[data-scroll-locked] {
+    /* biome-ignore lint/complexity/noImportantStyles: the library's own margin is !important */
     margin-right: 0 !important;
   }
   body {
