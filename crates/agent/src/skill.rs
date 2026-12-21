@@ -28,8 +28,8 @@ pub fn install(skills: &Path) -> anyhow::Result<PathBuf> {
 /// none. Returns the file when it was rewritten.
 pub fn refresh(skills: &Path) -> anyhow::Result<Option<PathBuf>> {
     let file = skills.join("spielstand/SKILL.md");
-    match std::fs::read_to_string(&file) {
-        Ok(text) if text == SKILL => Ok(None),
+    match std::fs::read(&file) {
+        Ok(bytes) if bytes == SKILL.as_bytes() => Ok(None),
         Ok(_) => install(skills).map(Some),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e.into()),
