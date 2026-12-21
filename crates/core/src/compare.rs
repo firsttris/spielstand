@@ -13,11 +13,18 @@ use crate::portable::linux_home_to_portable;
 
 type Files<'a> = BTreeMap<String, &'a FileEntry>;
 
+/// Files by path, a written-out home as `<home>`; by their own paths when that would put two
+/// files on one path (such a version keeps its paths on the server too), so none is dropped.
 fn by_path(files: &[FileEntry]) -> Files<'_> {
-    files
+    let portable: Files<'_> = files
         .iter()
         .map(|f| (linux_home_to_portable(&f.path), f))
-        .collect()
+        .collect();
+    if portable.len() == files.len() {
+        portable
+    } else {
+        files.iter().map(|f| (f.path.clone(), f)).collect()
+    }
 }
 
 fn sha<'a>(files: &Files<'a>, path: &str) -> Option<&'a str> {
