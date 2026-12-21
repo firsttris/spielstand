@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { applyTheme, loadTheme, parseTheme, saveTheme } from "./theme";
+import {
+  applyTheme,
+  chooseTheme,
+  currentTheme,
+  loadTheme,
+  parseTheme,
+  saveTheme,
+  subscribeTheme,
+} from "./theme";
 
 const memory = (): Storage => {
   const items = new Map<string, string>();
@@ -49,5 +57,19 @@ describe("theme", () => {
     expect(root.dataset.theme).toBe("dark");
     applyTheme(root, "auto");
     expect(root.dataset.theme).toBe("auto");
+  });
+
+  it("tells every subscriber when a theme is chosen, and reads it back from the root", () => {
+    const root = document.createElement("html");
+    const storage = memory();
+    let calls = 0;
+    const stop = subscribeTheme(() => calls++);
+    chooseTheme("light", storage, root);
+    expect(currentTheme(root)).toBe("light");
+    expect(loadTheme(storage)).toBe("light");
+    expect(calls).toBe(1);
+    stop();
+    chooseTheme("dark", storage, root);
+    expect(calls).toBe(1);
   });
 });

@@ -1,6 +1,6 @@
 import { MonitorIcon, MoonIcon, SunIcon } from "lucide-react";
-import { useState } from "react";
-import { applyTheme, loadTheme, saveTheme, type Theme } from "@/lib/theme";
+import { useSyncExternalStore } from "react";
+import { chooseTheme, currentTheme, subscribeTheme, type Theme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
 import { getLocale, type Locale, locales, setLocale } from "@/paraglide/runtime";
@@ -44,12 +44,7 @@ const themeOptions: { theme: Theme; label: () => string; Icon: typeof SunIcon }[
 
 /** Auto | light | dark, next to the language and in the same style; kept in the browser. */
 export function ThemeSwitch() {
-  const [theme, setTheme] = useState(() => loadTheme(localStorage));
-  const choose = (next: Theme) => {
-    setTheme(next);
-    saveTheme(localStorage, next);
-    applyTheme(document.documentElement, next);
-  };
+  const theme = useSyncExternalStore(subscribeTheme, () => currentTheme());
   return (
     <fieldset className={group}>
       <legend className="sr-only">{m.theme()}</legend>
@@ -59,7 +54,7 @@ export function ThemeSwitch() {
           type="button"
           aria-pressed={theme === option}
           title={label()}
-          onClick={() => choose(option)}
+          onClick={() => chooseTheme(option)}
           className={segment(theme === option)}
         >
           <Icon className="size-3.5" aria-hidden="true" />

@@ -127,6 +127,16 @@ test("the colour scheme can be chosen and is kept", async ({ page }) => {
   await expect(html).toHaveAttribute("data-theme", "auto");
 });
 
+test("the theme switch shown after a resize shows the chosen theme", async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await login(page);
+  await page.getByRole("group", { name: "Farbschema" }).getByRole("button", { name: "Dunkel" }).click();
+  await page.setViewportSize({ width: 800, height: 900 });
+  await expect(
+    page.getByRole("group", { name: "Farbschema" }).getByRole("button", { name: "Dunkel" }),
+  ).toHaveAttribute("aria-pressed", "true");
+});
+
 test("logging out from the sidebar leads to the login", async ({ page }) => {
   await login(page);
   await page.getByRole("button", { name: "Abmelden" }).click();

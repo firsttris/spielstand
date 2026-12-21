@@ -3,7 +3,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createRouter, RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { applyTheme, loadTheme } from "@/lib/theme";
 import { getLocale } from "@/paraglide/runtime";
 import { routeTree } from "./routeTree.gen";
 
@@ -20,7 +19,6 @@ declare module "@tanstack/react-router" {
 }
 
 document.documentElement.lang = getLocale();
-applyTheme(document.documentElement, loadTheme(localStorage));
 
 const root = document.getElementById("root");
 if (root) {
