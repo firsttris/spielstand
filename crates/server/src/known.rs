@@ -60,6 +60,16 @@ pub async fn known(state: &AppState, req: &KnownRequest) -> anyhow::Result<Known
         }
         fallback.get_or_insert((id.clone(), *open));
     }
+    // The base itself under the content hash its rewritten file list has now
+    // (`home_paths`): the disk still holds it, nothing was lost. Another version with the same
+    // files that does not descend from the base would read as an overwrite.
+    if let Some((id, open)) = candidates.iter().find(|(id, _)| id == base) {
+        return Ok(KnownResponse {
+            version: Some(id.clone()),
+            descends_from_base: true,
+            is_open_branch: *open,
+        });
+    }
     Ok(match fallback {
         Some((id, open)) => KnownResponse {
             version: Some(id),

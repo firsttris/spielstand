@@ -54,19 +54,7 @@ struct ImportedGame {
 
 /// `/home/<user>/…` and `/var/home/<user>/…` (Bazzite, Silverblue) become `<home>/…`.
 pub fn portable_original(original: &str) -> String {
-    let path = original.replace('\\', "/");
-    portable_home(&path)
-}
-
-fn portable_home(path: &str) -> String {
-    for prefix in ["/var/home/", "/home/"] {
-        if let Some(rest) = path.strip_prefix(prefix)
-            && let Some((_user, tail)) = rest.split_once('/')
-        {
-            return format!("<home>/{tail}");
-        }
-    }
-    path.to_string()
+    portable::linux_home_to_portable(&original.replace('\\', "/"))
 }
 
 /// A save inside a Wine prefix becomes `<prefix>/drive_c/…`, with the prefix's own folder as
@@ -76,9 +64,9 @@ pub fn portable_import(original: &str) -> (String, Option<String>) {
     match portable::split_at_drive_c(&path) {
         Some((prefix, rest)) => (
             format!("{}/{}", portable::PREFIX, portable::normalize_profile(rest)),
-            Some(portable_home(prefix)),
+            Some(portable::linux_home_to_portable(prefix)),
         ),
-        None => (portable_home(&path), None),
+        None => (portable::linux_home_to_portable(&path), None),
     }
 }
 

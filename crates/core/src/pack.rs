@@ -105,6 +105,15 @@ fn entry_name(portable: &str) -> String {
     format!("files/{}", portable.trim_start_matches('/'))
 }
 
+/// The name a file packed under a written-out Linux home (`files/var/home/<user>/…`) has since its
+/// version's paths were made portable (`files/<home>/…`): the server rewrites stored file lists,
+/// never the packages (`spielstand_server::home_paths`).
+fn home_entry(name: &str) -> Option<String> {
+    let path = format!("/{}", name.strip_prefix("files/")?);
+    let portable = crate::portable::linux_home_to_portable(&path);
+    (portable != path).then(|| entry_name(&portable))
+}
+
 /// A `..` segment leaves the package; a file name like `Slot..1.sav` does not.
 fn climbs(name: &str) -> bool {
     name.split(['/', '\\']).any(|segment| segment == "..")
@@ -126,7 +135,12 @@ pub fn unpack(blob: &Path, expected: &[FileEntry]) -> Result<BTreeMap<String, Ve
         if climbs(&name) {
             return Err(PackError::UnsafeEntry(name));
         }
-        let Some(meta) = by_entry.get(&name) else { continue };
+        let Some(meta) = by_entry.get(&name).or_else(|| by_entry.get(&home_entry(&name)?)) else {
+            continue;
+        };
+        if out.contains_key(&meta.path) {
+            continue;
+        }
         let mut bytes = Vec::with_capacity(meta.size as usize);
         entry.read_to_end(&mut bytes)?;
         let actual = sha256_hex(&bytes);
@@ -188,6 +202,36 @@ mod tests {
             content_hash(&[f("b", "2"), f("a", "1")])
         );
         assert_ne!(content_hash(&[f("a", "1")]), content_hash(&[f("a", "2")]));
+    }
+
+    #[test]
+    fn a_file_packed_under_a_written_out_home_is_found_by_its_portable_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("a.sav");
+        std::fs::write(&a, b"alpha").unwrap();
+        let out = dir.path().join("v.tar.zst");
+        let packed = pack(
+            &[Source {
+                portable: "/var/home/tristan/.bs5/BS5Save_0.000".into(),
+                path: a,
+            }],
+            &out,
+        )
+        .unwrap();
+        let mut rewritten = packed.files.clone();
+        rewritten[0].path = "<home>/.bs5/BS5Save_0.000".into();
+        let back = unpack(&out, &rewritten).unwrap();
+        assert_eq!(back["<home>/.bs5/BS5Save_0.000"], b"alpha");
+        assert_eq!(
+            unpack(&out, &packed.files).unwrap().len(),
+            1,
+            "the original list still works"
+        );
+        rewritten[0].sha256 = "0".repeat(64);
+        assert!(
+            matches!(unpack(&out, &rewritten), Err(PackError::HashMismatch { .. })),
+            "the bytes are still checked"
+        );
     }
 
     #[test]

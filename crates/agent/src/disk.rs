@@ -23,7 +23,7 @@ use spielstand_protocol::{FileEntry, VersionMeta};
 
 pub use crate::snapshot::{UnstableSnapshot, snapshot};
 
-use crate::{config::Dirs, engine::Scanner, hashes::Hashes, prefixes};
+use crate::{anchored, config::Dirs, engine::Scanner, hashes::Hashes, prefixes};
 
 pub struct DiskState {
     pub sources: Vec<Source>,
@@ -105,7 +105,7 @@ fn portable_of(path: &Path, place: Place<'_>, anchors: &Anchors) -> String {
         Place::Prefix(prefix) => portable::to_portable_in_prefix(&real_path(path), &real_path(prefix)),
         Place::None => None,
     };
-    found.unwrap_or_else(|| portable::to_portable(path, anchors))
+    found.unwrap_or_else(|| anchored::portable_path(path, anchors))
 }
 
 pub fn read(scanner: &dyn Scanner, game: &str) -> anyhow::Result<DiskState> {
@@ -232,7 +232,7 @@ pub fn targets(
             }
             .ok_or_else(|| anyhow::anyhow!("no place for {} on this device", f.path))?;
             anyhow::ensure!(
-                portable::is_allowed_target(&target, anchors, prefix),
+                anchored::is_allowed_target(&target, anchors, prefix),
                 "refusing to write {}",
                 target.display()
             );

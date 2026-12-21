@@ -36,6 +36,12 @@ docker/       the image: server, agent binaries, rclone
   test holds it to that.
 - **Wine prefixes** (`core/src/portable.rs`, `agent/src/prefixes.rs`): saves in a prefix are stored
   as `<prefix>/drive_c/users/<user>/…` and resolved into this PC's prefix when written.
+- **Home paths** (`agent/src/anchored.rs`, `server/src/home_paths.rs`): a save the anchors don't
+  name as found is compared again by real paths, so a home reached through a link (Fedora Atomic's
+  `/home` → `/var/home`) is `<home>/…` too. At every start the server rewrites file lists that still
+  have a reported home written out (content hash recomputed, packages untouched; `pack::unpack`
+  finds the old entry names). With a known content hash equal to the disk's, the plan keeps the
+  base instead of seeing a change.
 - **The agent** (`agent/src/agent.rs`) holds what a PC knows: settings from the server, where saves
   are, which games are installed here (`games_to_follow`). `sync.rs` has the flows, `watch.rs` the
   save-folder watcher, `report.rs` what goes to the web UI, `foreign.rs` Syncthing and Stellwerk.

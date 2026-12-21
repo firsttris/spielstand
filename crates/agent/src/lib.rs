@@ -2,6 +2,7 @@
 //! uploads to the server and, for games it synchronises, loads newer states from other PCs.
 
 pub mod agent;
+pub mod anchored;
 pub mod choices;
 pub mod client;
 pub mod config;

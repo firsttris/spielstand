@@ -22,8 +22,24 @@ export function diffFiles(current: FileEntry[], next: FileEntry[]): FileChange[]
   return changes.sort((a, b) => order[a.change] - order[b.change] || a.path.localeCompare(b.path));
 }
 
-/** `<root:steam>/steamapps/…/Game/Save/x.sav` → `Save/x.sav`: the part a person recognises. */
-export function shortPath(path: string): string {
+/** The last `n` parts of `path`, or all of it. */
+function tail(path: string, n: number): string {
   const parts = path.split("/");
-  return parts.length <= 2 ? path : parts.slice(-2).join("/");
+  return parts.length <= n ? path : parts.slice(-n).join("/");
+}
+
+/** Each path shortened to the part a person recognises, `<root:steam>/steamapps/…/Game/Save/x.sav`
+ * → `Save/x.sav`; where different paths would look the same (`<home>/.bs5/x` and
+ * `/var/home/t/.bs5/x`), with as many more folders as tell them apart. */
+export function shortPaths(paths: readonly string[], n = 2): Map<string, string> {
+  const byTail = new Map<string, string[]>();
+  for (const path of new Set(paths)) {
+    const short = tail(path, n);
+    byTail.set(short, [...(byTail.get(short) ?? []), path]);
+  }
+  return new Map(
+    [...byTail].flatMap(([short, group]): [string, string][] =>
+      group.length === 1 ? [[group[0] ?? short, short]] : [...shortPaths(group, n + 1)],
+    ),
+  );
 }

@@ -2,7 +2,7 @@ import type { ConflictView } from "@/bindings/ConflictView";
 import type { VersionRow } from "@/bindings/VersionRow";
 import { Badge } from "@/components/ui/badge";
 import { type Cell, cell } from "@/lib/conflict";
-import { shortPath } from "@/lib/diff";
+import { shortPaths } from "@/lib/diff";
 import { bytes } from "@/lib/format";
 import { m } from "@/paraglide/messages";
 
@@ -19,6 +19,7 @@ const cellBadge: Record<Cell, { variant: "default" | "info" | "warning" | "succe
 /** Each file that differs, with what every side did to it since the common ancestor. */
 export function ConflictFiles({ view, sides }: { view: ConflictView; sides: VersionRow[] }) {
   if (view.files.length === 0) return null;
+  const short = shortPaths(view.files.map((f) => f.path));
   return (
     <div className="flex flex-col gap-2">
       <h3 className="text-sm font-medium">{m.conflict_files_title()}</h3>
@@ -39,7 +40,7 @@ export function ConflictFiles({ view, sides }: { view: ConflictView; sides: Vers
               <tr key={f.path} className="border-b border-border/50 last:border-0">
                 <td className="px-3 py-2 align-top" title={f.path}>
                   <div className="flex flex-col gap-1">
-                    <span className="font-mono text-xs">{shortPath(f.path)}</span>
+                    <span className="font-mono text-xs">{short.get(f.path) ?? f.path}</span>
                     {f.clash && (
                       <Badge variant="warning" className="h-5 w-fit px-1.5 text-[11px]">
                         {m.conflict_clash()}

@@ -17,6 +17,7 @@ pub async fn open(path: &Path) -> anyhow::Result<Db> {
         .connect_with(options)
         .await?;
     sqlx::migrate!("./migrations").run(&pool).await?;
+    crate::home_paths::normalize(&pool).await?;
     Ok(pool)
 }
 

@@ -11,6 +11,7 @@ pub mod db;
 pub mod error;
 pub mod framing;
 pub mod gc;
+pub mod home_paths;
 pub mod hub;
 pub mod importer;
 pub mod keep_both;
