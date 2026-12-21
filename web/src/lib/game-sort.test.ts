@@ -33,7 +33,7 @@ const games = [
 ];
 
 describe("sorting the games", () => {
-  it("puts what needs you first, then goes by name, as before it could be chosen", () => {
+  it("by default puts what needs you first, in the order of the status column, then goes by name", () => {
     expect(ids(sortGames(games, defaultSort))).toEqual([
       "Stardew Valley",
       "Hades II",

@@ -8,7 +8,7 @@ export type SortKey = (typeof sortKeys)[number];
 export type SortDir = "asc" | "desc";
 export type GameSort = { key: SortKey; dir: SortDir };
 
-/** The order before it could be chosen: what needs you first, then by name. */
+/** The order without a choice: what needs you first, in the order of the status column, then by name. */
 export const defaultSort: GameSort = { key: "status", dir: "asc" };
 
 /** The direction a column starts with: the last played first, everything else from the top. */
