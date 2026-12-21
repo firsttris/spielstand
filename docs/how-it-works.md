@@ -85,7 +85,8 @@ and the page says so: look at the new state first.
 
 Another program (a sync tool, a copy by hand, a cloud restore) can put an older save over a newer
 one. The agent notices when a PC's saves become a version the server already knows that is not
-descended from what the PC last had. It then:
+descended from what the PC last had (a state grown from the same saves counts as descended). It
+then:
 
 - records the change as a version, so nothing is lost,
 - raises an alert on the game's page and a row in *Needs you* on the overview: *on PC X the state from … was replaced by an
