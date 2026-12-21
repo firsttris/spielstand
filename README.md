@@ -99,8 +99,9 @@ restores and checks that no save state is ever lost.
 A game whose saves Spielstand does not find on its own becomes a custom game: a name and the paths
 of its saves, in the web UI or with `spielstand-agent custom add`. Or let
 [Claude Code](https://claude.com/claude-code) find them: `spielstand-agent skill install` gives it a
-skill and a command line with `--dry-run` and JSON output. A proposal is only backed up on its PC
-until you take it over in the web UI ([Custom games and Claude Code](https://firsttris.github.io/spielstand/custom-games.html)).
+skill, kept up to date with every agent update, and a command line with `--dry-run` and JSON
+output. A proposal is only backed up on its PC until you take it over in the web UI
+([Custom games and Claude Code](https://firsttris.github.io/spielstand/custom-games.html)).
 
 ## Screenshots
 
