@@ -269,6 +269,46 @@ mod tests {
         assert!(!files[0].sides_agree);
     }
 
+    #[test]
+    fn two_files_one_written_out_home_would_merge_into_are_both_kept() {
+        // A version the server leaves alone because two of its files would get one path
+        // (`home_paths::rewritten`): keeping both sides must still keep both files.
+        let both = |h: &str| {
+            vec![
+                f("/home/tristan/.game/slot", "a"),
+                f("/var/home/tristan/.game/slot", "b"),
+                f("<home>/.game/index", h),
+            ]
+        };
+        let ancestor = both("i");
+        let head = both("i2");
+        let mut branch = both("i");
+        branch.push(f("<home>/.game/new", "n"));
+        let merged = merge(&ancestor, &head, &branch).unwrap();
+        let paths: BTreeSet<&str> = merged.iter().map(|(f, _)| f.path.as_str()).collect();
+        assert_eq!(
+            paths,
+            BTreeSet::from([
+                "/home/tristan/.game/slot",
+                "/var/home/tristan/.game/slot",
+                "<home>/.game/index",
+                "<home>/.game/new"
+            ])
+        );
+        assert_eq!(
+            compare(Some(&ancestor), &[&head, &branch]).len(),
+            2,
+            "index and new differ, the two slots do not"
+        );
+        let mut other = both("i");
+        other[0].sha256 = "c".into();
+        assert_eq!(
+            compare(Some(&ancestor), &[&ancestor, &other]).len(),
+            1,
+            "a changed slot is a difference"
+        );
+    }
+
     proptest! {
         /// A file is listed exactly when some side has other content than the ancestor, or,
         /// without one, when the sides disagree; it clashes only if two sides changed it to
