@@ -81,7 +81,7 @@ In short per area; the details are on the linked page of the [documentation](htt
 | 📦 [Coming from Ludusavi](https://firsttris.github.io/spielstand/ludusavi.html) | Takes over simple and differential backups, folders and ZIPs, also from Google Drive, with their date and comment |
 
 Also: an overview with one card for what needs you, [cover art](https://firsttris.github.io/spielstand/configuration.html#cover-art) for every
-Steam game, fetched once by the server (off with one setting) and shown in the games list or as a grid of covers, and with your own
+Steam game, fetched once by the server (off with one setting), and with your own
 [SteamGridDB](https://firsttris.github.io/spielstand/configuration.html#covers-from-steamgriddb) key also for Switch,
 GOG, Epic and custom games, chosen by hand where the name is not a sure match; a live view of which PC plays what
 right now and which PCs are behind,

@@ -23,7 +23,7 @@ Every setting is an environment variable (or the matching command-line flag, e.g
 
 ### Cover art
 
-The web UI shows each game's portrait cover, small in the games list or large in its grid view. The server takes the game's Steam id from the
+The web UI shows each game's portrait cover. The server takes the game's Steam id from the
 [Ludusavi manifest](https://github.com/mtkennerly/ludusavi-manifest), asks Steam where the cover
 is and downloads it once into `<data>/covers`; the browser loads it only from the server, never from
 Steam. At most one picture a second and 100 games per round; a game Steam has no cover for is asked

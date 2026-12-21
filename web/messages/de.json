@@ -156,9 +156,6 @@
   "game_folders_title": "Spiele-Ordner",
   "game_missing": "Dieses Spiel gibt es (noch) nicht.",
   "games_empty": "Noch keine Spiele. Sobald ein Agent läuft, erscheinen sie hier.",
-  "games_view": "Ansicht",
-  "games_view_list": "Liste",
-  "games_view_grid": "Raster",
   "games_no_match": "Kein Spiel passt zu „{query}“.",
   "games_subtitle": "Jedes Spiel mit Spielständen auf einem deiner PCs",
   "head_on": [
