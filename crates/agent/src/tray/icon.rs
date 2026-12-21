@@ -1,6 +1,7 @@
-//! The tray icon, drawn in code: the shield of the logo (`docs/logo.svg`), filled in the colour of
-//! the state, with a white sign in it. Carried as pixmaps in the protocol, so the icon comes
-//! with the binary and an update that replaces only the binary keeps it right.
+//! The tray icon, drawn in code: a rounded square filled in the colour of the state, with a white
+//! gamepad in it. The gamepad says which program it is: Stellwerk carries the same square in the
+//! same colours, but with a folder. Carried as pixmaps in the protocol, so the icon comes with the
+//! binary and an update that replaces only the binary keeps it right.
 
 use std::sync::OnceLock;
 
@@ -17,39 +18,71 @@ const SAMPLES: u32 = 4;
 
 type Point = (f32, f32);
 
-/// The shield of the logo in its 32×32 box: `M16 6l8 3.5v6.5c0 5-3.4 8.4-8 10-4.6-1.6-8-5-8-10V9.5z`,
-/// widened a little to fill the small tray sizes.
-fn shield() -> Vec<Point> {
-    let cubic = |p0: Point, p1: Point, p2: Point, p3: Point| {
-        (1..=8).map(move |i| {
-            let t = i as f32 / 8.0;
-            let u = 1.0 - t;
-            let at = |a: f32, b: f32, c: f32, d: f32| {
-                u * u * u * a + 3.0 * u * u * t * b + 3.0 * u * t * t * c + t * t * t * d
-            };
-            (at(p0.0, p1.0, p2.0, p3.0), at(p0.1, p1.1, p2.1, p3.1))
-        })
-    };
-    let mut outline = vec![(16.0, 2.5), (27.0, 6.8), (27.0, 15.5)];
-    outline.extend(cubic((27.0, 15.5), (27.0, 22.0), (22.5, 26.5), (16.0, 29.5)));
-    outline.extend(cubic((16.0, 29.5), (9.5, 26.5), (5.0, 22.0), (5.0, 15.5)));
-    outline.push((5.0, 6.8));
-    outline
+/// A rectangle from `(left, top)` to `(right, bottom)` with the corner radius `radius`.
+struct Rounded {
+    from: Point,
+    to: Point,
+    radius: f32,
 }
 
-/// The sign in the shield, as strokes (polylines) in the same box.
-fn sign(look: Look) -> Vec<Vec<Point>> {
-    match look {
-        Look::Connected => vec![vec![(10.5, 16.0), (14.5, 20.0), (21.5, 13.0)]],
-        Look::Offline => vec![vec![(11.0, 16.0), (21.0, 16.0)]],
-        Look::Working => vec![
-            vec![(16.0, 22.0), (16.0, 10.5)],
-            vec![(11.5, 15.0), (16.0, 10.5), (20.5, 15.0)],
-        ],
-        Look::Conflict | Look::Problem => {
-            vec![vec![(16.0, 9.5), (16.0, 17.5)], vec![(16.0, 22.0), (16.0, 22.0)]]
-        }
+impl Rounded {
+    fn contains(&self, (x, y): Point) -> bool {
+        let nearest = |v: f32, lo: f32, hi: f32| v.clamp(lo + self.radius, hi - self.radius);
+        let (dx, dy) = (
+            x - nearest(x, self.from.0, self.to.0),
+            y - nearest(y, self.from.1, self.to.1),
+        );
+        (self.from.0..=self.to.0).contains(&x)
+            && (self.from.1..=self.to.1).contains(&y)
+            && dx * dx + dy * dy <= self.radius * self.radius
     }
+}
+
+/// The square, 1.5 in from the edge of the 32×32 box like Stellwerk's, so both icons are the same
+/// size in the panel.
+const BADGE: Rounded = Rounded {
+    from: (1.5, 1.5),
+    to: (30.5, 30.5),
+    radius: 7.0,
+};
+
+fn in_circle((x, y): Point, (cx, cy): Point, radius: f32) -> bool {
+    (x - cx).powi(2) + (y - cy).powi(2) <= radius * radius
+}
+
+fn distance_to_segment((px, py): Point, (ax, ay): Point, (bx, by): Point) -> f32 {
+    let (dx, dy) = (bx - ax, by - ay);
+    let t = (((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+    ((px - ax - t * dx).powi(2) + (py - ay - t * dy).powi(2)).sqrt()
+}
+
+/// The gamepad's body: `M10.5 10.5h11a5.5 5.5 0 0 1 5.5 5.5v3.6a3.4 3.4 0 0 1-6 2.2l-1.6-1.8h-6.8
+/// l-1.6 1.8a3.4 3.4 0 0 1-6-2.2V16a5.5 5.5 0 0 1 5.5-5.5z`, as a top with round corners (cut
+/// off at the bottom edge, 20), a straight lower half and the two grips.
+fn in_gamepad(point: Point) -> bool {
+    const TOP: Rounded = Rounded {
+        from: (5.0, 10.5),
+        to: (27.0, 21.5),
+        radius: 5.5,
+    };
+    const LOWER: Rounded = Rounded {
+        from: (5.0, 16.0),
+        to: (27.0, 20.0),
+        radius: 0.0,
+    };
+    (TOP.contains(point) && point.1 <= 20.0)
+        || LOWER.contains(point)
+        || in_circle(point, (8.4, 19.6), 3.4)
+        || in_circle(point, (23.6, 19.6), 3.4)
+}
+
+/// The d-pad and the two buttons, cut out of the gamepad in the colour of the state.
+fn in_controls(point: Point) -> bool {
+    const ARM: f32 = 1.9 / 2.0;
+    distance_to_segment(point, (11.0, 13.6), (11.0, 18.2)) <= ARM
+        || distance_to_segment(point, (8.7, 15.9), (13.3, 15.9)) <= ARM
+        || in_circle(point, (21.2, 14.6), 1.35)
+        || in_circle(point, (23.4, 17.2), 1.35)
 }
 
 /// The fill: green when all is well, grey offline, blue at work, orange for a conflict, red for a
@@ -64,68 +97,31 @@ fn colour(look: Look) -> [u8; 3] {
     }
 }
 
-const STROKE: f32 = 3.2;
-
-fn inside(polygon: &[Point], (x, y): Point) -> bool {
-    let mut crossings = false;
-    for (i, &(x1, y1)) in polygon.iter().enumerate() {
-        let (x2, y2) = polygon[(i + 1) % polygon.len()];
-        if (y1 > y) != (y2 > y) && x < x1 + (y - y1) / (y2 - y1) * (x2 - x1) {
-            crossings = !crossings;
-        }
-    }
-    crossings
-}
-
-fn distance_to_segment((px, py): Point, (ax, ay): Point, (bx, by): Point) -> f32 {
-    let (dx, dy) = (bx - ax, by - ay);
-    let length = dx * dx + dy * dy;
-    let t = if length == 0.0 {
-        0.0
-    } else {
-        (((px - ax) * dx + (py - ay) * dy) / length).clamp(0.0, 1.0)
-    };
-    let (cx, cy) = (ax + t * dx, ay + t * dy);
-    ((px - cx).powi(2) + (py - cy).powi(2)).sqrt()
-}
-
-fn on_stroke(strokes: &[Vec<Point>], point: Point) -> bool {
-    strokes.iter().any(|line| {
-        line.iter()
-            .zip(line.iter().skip(1).chain(line.last()))
-            .any(|(&a, &b)| distance_to_segment(point, a, b) <= STROKE / 2.0)
-    })
+/// One pixel: how many of its samples fall in the square and how many of those on the gamepad.
+fn coverage((px, py): (u32, u32), scale: f32) -> (u32, u32) {
+    let offset = |pixel: u32, sample: u32| (pixel as f32 + (sample as f32 + 0.5) / SAMPLES as f32) * scale;
+    (0..SAMPLES * SAMPLES)
+        .map(|i| (offset(px, i % SAMPLES), offset(py, i / SAMPLES)))
+        .filter(|&point| BADGE.contains(point))
+        .fold((0, 0), |(fill, white), point| {
+            let on_gamepad = in_gamepad(point) && !in_controls(point);
+            (fill + 1, white + u32::from(on_gamepad))
+        })
 }
 
 /// Draws one state at one size.
 pub fn render(look: Look, size: u32) -> Pixmap {
-    let (outline, strokes, [r, g, b]) = (shield(), sign(look), colour(look));
+    let [r, g, b] = colour(look);
     let scale = 32.0 / size as f32;
-    let mut data = Vec::with_capacity((size * size * 4) as usize);
-    for py in 0..size {
-        for px in 0..size {
-            let (mut fill, mut white) = (0u32, 0u32);
-            for sy in 0..SAMPLES {
-                for sx in 0..SAMPLES {
-                    let point = (
-                        (px as f32 + (sx as f32 + 0.5) / SAMPLES as f32) * scale,
-                        (py as f32 + (sy as f32 + 0.5) / SAMPLES as f32) * scale,
-                    );
-                    if inside(&outline, point) {
-                        fill += 1;
-                        if on_stroke(&strokes, point) {
-                            white += 1;
-                        }
-                    }
-                }
-            }
-            let samples = SAMPLES * SAMPLES;
-            // Straight (not premultiplied) alpha; the sign blends from the fill to white.
+    let data = (0..size * size)
+        .flat_map(|i| {
+            let (fill, white) = coverage((i % size, i / size), scale);
+            // Straight (not premultiplied) alpha; the gamepad blends from the fill to white.
             let mix = |c: u8| ((c as u32 * (fill - white) + 255 * white) / fill.max(1)) as u8;
-            let alpha = (fill * 255 / samples) as u8;
-            data.extend([alpha, mix(r), mix(g), mix(b)]);
-        }
-    }
+            let alpha = (fill * 255 / (SAMPLES * SAMPLES)) as u8;
+            [alpha, mix(r), mix(g), mix(b)]
+        })
+        .collect();
     (size as i32, size as i32, data)
 }
 
@@ -171,14 +167,35 @@ mod tests {
     }
 
     #[test]
-    fn the_corners_are_transparent_and_the_shield_is_filled_in_the_state_colour() {
+    fn a_square_in_the_state_colour_with_room_to_the_edge() {
         let drawn = render(Look::Conflict, 32);
+        // The corners are round, and the edge of the box stays free.
         assert_eq!(pixel(&drawn, 0, 0)[0], 0);
         assert_eq!(pixel(&drawn, 31, 31)[0], 0);
-        // Left of the sign, inside the shield
-        assert_eq!(pixel(&drawn, 9, 14), [255, 0xea, 0x58, 0x0c]);
-        // On the exclamation mark
-        assert_eq!(pixel(&drawn, 16, 13), [255, 255, 255, 255]);
+        assert_eq!(pixel(&drawn, 0, 16)[0], 0);
+        // Right next to it, left of the gamepad, the square is filled.
+        assert_eq!(pixel(&drawn, 3, 16), [255, 0xea, 0x58, 0x0c]);
+    }
+
+    #[test]
+    fn every_state_shows_the_gamepad_with_its_controls_cut_out() {
+        for look in [
+            Look::Connected,
+            Look::Offline,
+            Look::Working,
+            Look::Conflict,
+            Look::Problem,
+        ] {
+            let drawn = render(look, 32);
+            let [r, g, b] = colour(look);
+            // On the body between the d-pad and the buttons, and on a grip.
+            assert_eq!(pixel(&drawn, 16, 15), [255, 255, 255, 255], "{look:?}");
+            assert_eq!(pixel(&drawn, 7, 21), [255, 255, 255, 255], "{look:?}");
+            // The centre of the d-pad and of a button are cut out; above the gamepad is the fill.
+            assert_eq!(pixel(&drawn, 10, 15), [255, r, g, b], "{look:?}");
+            assert_eq!(pixel(&drawn, 20, 14), [255, r, g, b], "{look:?}");
+            assert_eq!(pixel(&drawn, 16, 7), [255, r, g, b], "{look:?}");
+        }
     }
 
     #[test]
