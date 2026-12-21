@@ -7,7 +7,7 @@ each PC reads and writes on its own.
 
 ## Taking over existing backups
 
-In the web UI: **Settings → Take over from Ludusavi**. The source is either
+In the web UI: **Settings → Data → Take over from Ludusavi**. The source is either
 
 - a folder on the server (mount it into the container), or
 - an rclone remote, e.g. `gdrive:ludusavi-backup` when the backups are on Google Drive.

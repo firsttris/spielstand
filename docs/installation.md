@@ -69,7 +69,7 @@ docker compose run --rm --entrypoint rclone spielstand config
 Choose *Google Drive*. Scope *drive.file* is enough for the mirror; to take over Ludusavi
 backups that another program put on the Drive, choose the full *drive* scope. The configuration lands in
 `/data/rclone/rclone.conf`, inside the volume. With `SPIELSTAND_MIRROR=gdrive:Spielstand` every new
-version is copied there within seconds; *Settings* shows when the mirror was last current.
+version is copied there within seconds; *Settings → Data* shows when the mirror was last current.
 
 Any other rclone remote works the same way, and so does a plain folder (`SPIELSTAND_MIRROR=/backup/spielstand`).
 

@@ -40,7 +40,7 @@ games, games only on GOG, Epic or elsewhere. It needs an API key of your own:
 
 1. Sign in on steamgriddb.com (free; with a Steam account).
 2. **Preferences → API** (`https://www.steamgriddb.com/profile/preferences/api`): copy the key.
-3. In Spielstand, **Settings → Covers from SteamGridDB**: paste it and save. Or set
+3. In Spielstand, **Settings → Games → Covers from SteamGridDB**: paste it and save. Or set
    `SPIELSTAND_STEAMGRIDDB_KEY`; then the web UI shows that it is set there and cannot change it.
 
 The key stays on the server: the web UI shows only that one is saved, and lets you replace or

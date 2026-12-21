@@ -20,7 +20,9 @@ function NeedRow({ need, serverVersion }: { need: Need; serverVersion: string })
         </span>
         <p className="min-w-48 flex-1 text-sm">{m.needs_mirror({ error: need.error })}</p>
         <Button size="sm" variant="outline" className={actionClass} asChild>
-          <Link to="/settings">{m.needs_mirror_action()}</Link>
+          <Link to="/settings" search={{ tab: "data" }}>
+            {m.needs_mirror_action()}
+          </Link>
         </Button>
       </li>
     );
