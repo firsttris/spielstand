@@ -1,9 +1,20 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { login } from "./helpers";
 
 // Pictures for the README and the docs. Started by hand (bun run screenshots) or by the
 // Screenshots workflow; the files are committed.
 const dir = "../docs/screenshots";
+
+// The sidebar sticks to the window, so `fullPage` would show its foot at the window's edge, in the
+// middle of a long page. Make the window as tall as the page instead, then put it back.
+async function wholePage(page: Page, name: string) {
+  const viewport = page.viewportSize();
+  if (!viewport) throw new Error("no viewport");
+  const height = await page.evaluate(() => document.documentElement.scrollHeight);
+  await page.setViewportSize({ ...viewport, height: Math.max(viewport.height, height) });
+  await page.screenshot({ path: `${dir}/${name}.png` });
+  await page.setViewportSize(viewport);
+}
 
 test.beforeEach(async ({ page }) => {
   await login(page);
@@ -25,20 +36,20 @@ test("top of the README: a game with two states", async ({ page }) => {
 test("game with two states", async ({ page }) => {
   await page.goto("/games/Stardew%20Valley");
   await expect(page.getByText("Played on two PCs")).toBeVisible();
-  await page.screenshot({ path: `${dir}/conflict.png`, fullPage: true });
+  await wholePage(page, "conflict");
 });
 
 test("versions of a game", async ({ page }) => {
   await page.goto("/games/ELDEN%20RING");
   await expect(page.getByRole("button", { name: "Load this version" })).toBeVisible();
-  await page.screenshot({ path: `${dir}/versions.png`, fullPage: true });
+  await wholePage(page, "versions");
 });
 
 test("where each device keeps the save", async ({ page }) => {
   await page.goto("/games/Stardew%20Valley");
   await expect(page.getByRole("heading", { name: "On your devices" })).toBeVisible();
   await page.getByRole("heading", { name: "On your devices" }).scrollIntoViewIfNeeded();
-  await page.screenshot({ path: `${dir}/locations.png`, fullPage: true });
+  await wholePage(page, "locations");
 });
 
 test("an older save put back", async ({ page }) => {
@@ -50,7 +61,7 @@ test("an older save put back", async ({ page }) => {
 test("devices", async ({ page }) => {
   await page.goto("/devices");
   await expect(page.getByRole("region", { name: "Steam Deck" })).toBeVisible();
-  await page.screenshot({ path: `${dir}/devices.png`, fullPage: true });
+  await wholePage(page, "devices");
 });
 
 test("pairing", async ({ page }) => {
