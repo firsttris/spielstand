@@ -27,11 +27,11 @@ test("the overview shows the games and the open conflict", async ({ page }) => {
   await expect(games.getByText("Läuft auf Steam Deck")).toBeVisible();
 });
 
-test("the navigation shows the server's version", async ({ page }) => {
+test("the sidebar shows the server's version, linked to its release notes", async ({ page }) => {
   await login(page);
-  await expect(
-    page.getByRole("navigation", { name: "Hauptnavigation" }).getByText(/^Version \d+\.\d+\.\d+/),
-  ).toBeVisible();
+  const version = page.getByRole("complementary").getByRole("link", { name: /^Version \d+\.\d+\.\d+/ });
+  await expect(version).toBeVisible();
+  await expect(version).toHaveAttribute("href", /github\.com\/firsttris\/spielstand\/releases\/tag\/v\d/);
 });
 
 test("searching narrows the game list", async ({ page }) => {
@@ -102,12 +102,35 @@ test("a version can be named and kept", async ({ page }) => {
 
 test("the language can be switched", async ({ page }) => {
   await login(page, "/settings");
-  await page.getByRole("combobox", { name: "Sprache" }).click();
-  await page.getByRole("option", { name: "English" }).click();
+  const language = page.getByRole("group", { name: "Sprache" });
+  await expect(language.getByRole("button", { name: "de" })).toHaveAttribute("aria-pressed", "true");
+  await language.getByRole("button", { name: "en" }).click();
   await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
-  await page.getByRole("combobox", { name: "Language" }).click();
-  await page.getByRole("option", { name: "Deutsch" }).click();
+  await page.getByRole("group", { name: "Language" }).getByRole("button", { name: "de" }).click();
   await expect(page.getByRole("heading", { name: "Einstellungen" })).toBeVisible();
+});
+
+test("the colour scheme can be chosen and is kept", async ({ page }) => {
+  await login(page);
+  const html = page.locator("html");
+  await expect(html).toHaveAttribute("data-theme", "auto");
+  const theme = page.getByRole("group", { name: "Farbschema" });
+  await theme.getByRole("button", { name: "Dunkel" }).click();
+  await expect(html).toHaveAttribute("data-theme", "dark");
+  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(15, 17, 19)");
+  await page.reload();
+  await expect(html).toHaveAttribute("data-theme", "dark");
+  await expect(theme.getByRole("button", { name: "Dunkel" })).toHaveAttribute("aria-pressed", "true");
+  await theme.getByRole("button", { name: "Hell" }).click();
+  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(245, 246, 248)");
+  await theme.getByRole("button", { name: "Wie das System" }).click();
+  await expect(html).toHaveAttribute("data-theme", "auto");
+});
+
+test("logging out from the sidebar leads to the login", async ({ page }) => {
+  await login(page);
+  await page.getByRole("button", { name: "Abmelden" }).click();
+  await expect(page.getByLabel("Passwort")).toBeVisible();
 });
 
 test("the chooser compares both states from where they split", async ({ page }) => {
