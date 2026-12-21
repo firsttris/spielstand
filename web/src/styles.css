@@ -122,6 +122,11 @@
   * {
     @apply border-border outline-ring/50;
   }
+  /* Keeps room for the scrollbar on every page, so the layout doesn't shift sideways when moving
+     between a short page and one that scrolls. */
+  html {
+    scrollbar-gutter: stable;
+  }
   body {
     @apply bg-background text-foreground font-sans antialiased;
   }
