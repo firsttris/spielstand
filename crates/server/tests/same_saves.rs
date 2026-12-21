@@ -78,7 +78,12 @@ async fn a_pc_holding_the_head_s_saves_is_current_not_behind() {
         .unwrap();
     assert_eq!(pc_row["isCurrent"], true, "{pc_row}");
     let games = s.detail("/api/games").await;
-    let game = games.as_array().unwrap().iter().find(|g| g["id"] == GAME).unwrap();
+    let game = games
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|g| g["id"] == GAME)
+        .unwrap();
     assert_eq!(game["behind"], json!([]));
 }
 
@@ -106,5 +111,8 @@ async fn a_disk_reaching_the_state_a_pc_continued_by_saves_is_no_overwrite() {
         .await
         .unwrap();
     assert_eq!(known.version.as_deref(), Some(p2.id.as_str()));
-    assert!(known.descends_from_base, "the head continues v1's saves: {known:?}");
+    assert!(
+        known.descends_from_base,
+        "the head continues v1's saves: {known:?}"
+    );
 }

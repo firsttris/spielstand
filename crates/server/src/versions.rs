@@ -157,8 +157,8 @@ pub async fn upload(
 
     let mut tx = state.db.begin().await?;
     insert(&mut tx, &version, false).await?;
-    let status = place(&mut tx, device, &version.meta).await?;
-    set_base(&mut tx, device, &game, &id).await?;
+    let (status, held) = place(&mut tx, device, &version.meta).await?;
+    set_base(&mut tx, device, &game, &held).await?;
     tx.commit().await?;
 
     let text = match status {
@@ -185,21 +185,22 @@ pub async fn upload(
 
 /// Moves the head to the stored upload `m` if its parent is the head, or by content
 /// (`same_saves`); otherwise keeps it as a branch with an open conflict. Holding the head's
-/// saves, it is `Known`: the server had this state already.
+/// saves, it is `Known`: the server had this state already, and the device holds the head.
+/// Returns the status and the version the device's disk now holds.
 async fn place(
     tx: &mut sqlx::SqliteConnection,
     device: &str,
     m: &VersionMeta,
-) -> anyhow::Result<UploadStatus> {
+) -> anyhow::Result<(UploadStatus, String)> {
     if try_move_head(tx, &m.game, &m.id, m.parent.as_deref()).await? {
         same_saves::settle(tx, &m.game, &m.content_hash).await?;
-        return Ok(UploadStatus::Head);
+        return Ok((UploadStatus::Head, m.id.clone()));
     }
     match same_saves::place(tx, &m.game, m.parent.as_deref(), &m.content_hash).await? {
-        Placement::SameAsHead => Ok(UploadStatus::Known),
+        Placement::SameAsHead(head) => Ok((UploadStatus::Known, head)),
         Placement::OnHead(head) if try_move_head(tx, &m.game, &m.id, Some(&head)).await? => {
             same_saves::settle(tx, &m.game, &m.content_hash).await?;
-            Ok(UploadStatus::Head)
+            Ok((UploadStatus::Head, m.id.clone()))
         }
         _ => {
             sqlx::query("UPDATE versions SET branch = 1 WHERE id = ?")
@@ -213,7 +214,7 @@ async fn place(
                 .bind(db::now())
                 .execute(&mut *tx)
                 .await?;
-            Ok(UploadStatus::Branch)
+            Ok((UploadStatus::Branch, m.id.clone()))
         }
     }
 }

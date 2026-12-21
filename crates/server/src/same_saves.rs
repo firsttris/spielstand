@@ -7,8 +7,8 @@
 /// Where an upload goes whose parent is not the head.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Placement {
-    /// The head holds the same saves: the version is kept, there is nothing to choose.
-    SameAsHead,
+    /// The head (this id) holds the same saves: the version is kept, there is nothing to choose.
+    SameAsHead(String),
     /// The parent holds the head's saves: the version continues the head with this id.
     OnHead(String),
     /// A second state: kept as a branch, a conflict is open.
@@ -32,7 +32,7 @@ pub async fn place(
         return Ok(Placement::Branch);
     };
     if head_hash == content_hash {
-        return Ok(Placement::SameAsHead);
+        return Ok(Placement::SameAsHead(head));
     }
     let parent_hash: Option<(String,)> = sqlx::query_as("SELECT content_hash FROM versions WHERE id = ?")
         .bind(parent)
