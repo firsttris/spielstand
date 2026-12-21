@@ -168,3 +168,17 @@ test("the settings are split into tabs, and the open tab survives a reload", asy
   await tabs.getByRole("tab", { name: "Spiele" }).click();
   await expect(page.getByRole("heading", { name: "Eigene Spiele" })).toBeVisible();
 });
+
+test("what is typed in a settings tab is still there after a look at another tab", async ({ page }) => {
+  await login(page, "/settings?tab=games");
+  const tabs = page.getByRole("tablist", { name: "Bereiche der Einstellungen" });
+  await page.getByLabel("Name des Spiels").fill("Tiny Farm");
+  await tabs.getByRole("tab", { name: "Daten" }).click();
+  await page.getByLabel("Ludusavi-Backup-Ordner oder rclone-Ziel").fill("gdrive:ludusavi-backup");
+  await tabs.getByRole("tab", { name: "Spiele" }).click();
+  await expect(page.getByLabel("Name des Spiels")).toHaveValue("Tiny Farm");
+  await tabs.getByRole("tab", { name: "Daten" }).click();
+  await expect(page.getByLabel("Ludusavi-Backup-Ordner oder rclone-Ziel")).toHaveValue(
+    "gdrive:ludusavi-backup",
+  );
+});
