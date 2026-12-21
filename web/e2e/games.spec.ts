@@ -238,3 +238,15 @@ test("the games show as a grid of covers, and the view survives a reload", async
   await grid.getByRole("link", { name: "Hollow Knight", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Hollow Knight", level: 1 })).toBeVisible();
 });
+
+test("the grid view stays after going back to the games from a game", async ({ page }) => {
+  await login(page, "/games?view=grid");
+  await page
+    .getByRole("list", { name: "Spiele" })
+    .getByRole("link", { name: "Hollow Knight", exact: true })
+    .click();
+  await page.getByRole("navigation", { name: "Brotkrumen" }).getByRole("link", { name: "Spiele" }).click();
+  const view = page.getByRole("group", { name: "Ansicht" });
+  await expect(view.getByRole("button", { name: "Raster" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("list", { name: "Spiele" })).toBeVisible();
+});
