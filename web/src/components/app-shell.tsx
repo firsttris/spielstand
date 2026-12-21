@@ -133,15 +133,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       >
         {m.nav_skip()}
       </a>
-      <aside className="flex flex-wrap items-center gap-3 border-b border-line-2 bg-sidebar px-4 py-3 lg:sticky lg:top-0 lg:h-dvh lg:w-[232px] lg:shrink-0 lg:flex-col lg:flex-nowrap lg:items-stretch lg:gap-7 lg:overflow-y-auto lg:border-r lg:border-b-0 lg:px-4 lg:py-6">
-        <Link to="/" className="px-2">
-          <Brand />
-        </Link>
-        <Switches className="ml-auto lg:hidden" />
-        <NavLinks items={items} />
-        <div className="flex basis-full flex-col gap-3 lg:mt-auto lg:basis-auto">
-          <Switches className="hidden lg:flex" />
-          <StatusBox />
+      {/* The column keeps the sidebar's colour down the whole page; its content stays in view */}
+      <aside className="border-b border-line-2 bg-sidebar lg:w-[232px] lg:shrink-0 lg:border-r lg:border-b-0">
+        <div className="flex flex-wrap items-center gap-3 px-4 py-3 lg:sticky lg:top-0 lg:h-dvh lg:flex-col lg:flex-nowrap lg:items-stretch lg:gap-7 lg:overflow-y-auto lg:px-4 lg:py-6">
+          <Link to="/" className="px-2">
+            <Brand />
+          </Link>
+          <Switches className="ml-auto lg:hidden" />
+          <NavLinks items={items} />
+          <div className="flex basis-full flex-col gap-3 lg:mt-auto lg:basis-auto">
+            <Switches className="hidden lg:flex" />
+            <StatusBox />
+          </div>
         </div>
       </aside>
       <main id="main" tabIndex={-1} className="min-w-0 flex-1 px-4 py-6 outline-none sm:px-8">

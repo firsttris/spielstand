@@ -137,6 +137,18 @@ test("the theme switch shown after a resize shows the chosen theme", async ({ pa
   ).toHaveAttribute("aria-pressed", "true");
 });
 
+test("the sidebar runs the whole page down and its entries stay in view", async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 500 });
+  await login(page, "/devices");
+  const aside = page.getByRole("complementary");
+  await expect(page.getByText("Wohnzimmer-PC").first()).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight)).toBeGreaterThan(800);
+  const pageHeight = await page.evaluate(() => document.documentElement.scrollHeight);
+  expect((await aside.boundingBox())?.height).toBeGreaterThan(pageHeight - 1);
+  await page.mouse.wheel(0, pageHeight);
+  await expect(page.getByRole("link", { name: "Geräte" })).toBeInViewport();
+});
+
 test("logging out from the sidebar leads to the login", async ({ page }) => {
   await login(page);
   await page.getByRole("button", { name: "Abmelden" }).click();
