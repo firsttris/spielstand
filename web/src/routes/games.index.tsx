@@ -1,26 +1,30 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { GameGrid } from "@/components/game-grid";
 import { GameTable } from "@/components/game-table";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/input";
 import { PageHeader, Skeleton } from "@/components/ui/misc";
-import { type GamesView, ViewToggle } from "@/components/view-toggle";
+import { type GamesView, rememberedView, rememberView, ViewToggle } from "@/components/view-toggle";
 import { api } from "@/lib/api";
 import { gameName } from "@/lib/game-name";
 import { m } from "@/paraglide/messages";
 
 /** The chosen view lives in the address, so it survives a reload and a link keeps it. */
 const validateSearch = (search: Record<string, unknown>): { view?: GamesView } =>
-  search.view === "grid" ? { view: "grid" } : {};
+  search.view === "grid" || search.view === "list" ? { view: search.view } : {};
 
 export const Route = createFileRoute("/games/")({ component: Games, validateSearch });
 
 function Games() {
   const games = useQuery({ queryKey: ["games"], queryFn: api.games, refetchInterval: 5_000 });
   const [query, setQuery] = useState("");
-  const view = Route.useSearch().view ?? "list";
+  const chosen = Route.useSearch().view;
+  const view = chosen ?? rememberedView();
+  useEffect(() => {
+    if (chosen) rememberView(chosen);
+  }, [chosen]);
   const navigate = Route.useNavigate();
   const shown = (games.data ?? [])
     .filter((g) => gameName(g).toLowerCase().includes(query.trim().toLowerCase()))
@@ -40,10 +44,7 @@ function Games() {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
-        <ViewToggle
-          value={view}
-          onChange={(next) => navigate({ search: next === "grid" ? { view: "grid" } : {}, replace: true })}
-        />
+        <ViewToggle value={view} onChange={(next) => navigate({ search: { view: next }, replace: true })} />
       </PageHeader>
       <Card>
         <CardContent className="px-3 pt-3">

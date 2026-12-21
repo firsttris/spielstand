@@ -9,6 +9,25 @@ const views = [
   { view: "grid", icon: LayoutGridIcon, label: m.games_view_grid },
 ] as const;
 
+const storageKey = "spielstand.games-view";
+
+/** The last chosen view, so links to the games without one (sidebar, breadcrumb) keep it. */
+export const rememberedView = (): GamesView => {
+  try {
+    return localStorage.getItem(storageKey) === "grid" ? "grid" : "list";
+  } catch {
+    return "list"; // storage access can be denied
+  }
+};
+
+export const rememberView = (view: GamesView): void => {
+  try {
+    localStorage.setItem(storageKey, view);
+  } catch {
+    // Without storage the view is only kept in the address.
+  }
+};
+
 /** Switches the games page between the table and the cover grid. */
 export function ViewToggle({ value, onChange }: { value: GamesView; onChange: (view: GamesView) => void }) {
   return (
