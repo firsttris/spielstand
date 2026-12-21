@@ -1,9 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { ShieldCheckIcon } from "lucide-react";
 import { useState } from "react";
+import { Brand } from "@/components/app-shell";
+import { Switches } from "@/components/app-switches";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/input";
 import { ApiError, api } from "@/lib/api";
 import { m } from "@/paraglide/messages";
@@ -22,25 +22,26 @@ function Login() {
   const error =
     submit.error instanceof ApiError && submit.error.status === 401 ? m.login_wrong() : submit.error?.message;
 
+  // As in haul and namarr: the name, then language and theme, then the form
   return (
-    <main className="flex min-h-screen items-center justify-center p-4">
-      <Card className="flex w-full max-w-sm flex-col gap-5 p-6">
-        <div className="flex items-center gap-3">
-          <span className="flex size-10 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-            <ShieldCheckIcon className="size-5" />
-          </span>
-          <div>
-            <h1 className="text-lg font-semibold">{setup ? m.setup_title() : m.login_title()}</h1>
-            <p className="text-sm text-muted-foreground">{setup ? m.setup_text() : m.login_text()}</p>
-          </div>
+    <main className="flex min-h-dvh items-center justify-center bg-background p-4">
+      <form
+        className="flex w-full max-w-[380px] flex-col gap-4 rounded-[14px] border border-border bg-card p-6"
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit.mutate();
+        }}
+      >
+        <Brand size="lg" />
+        <Switches />
+        <div className="flex flex-col gap-1">
+          {/* The login's title is the app's name, which the brand above already shows */}
+          <h1 className={setup ? "text-base font-semibold" : "sr-only"}>
+            {setup ? m.setup_title() : m.login_title()}
+          </h1>
+          <p className="text-[13px] text-muted-foreground">{setup ? m.setup_text() : m.login_text()}</p>
         </div>
-        <form
-          className="flex flex-col gap-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            submit.mutate();
-          }}
-        >
+        <div className="flex flex-col gap-2">
           <Label htmlFor="password">{m.login_password()}</Label>
           <Input
             id="password"
@@ -52,16 +53,16 @@ function Login() {
             required
             autoFocus
           />
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
-          <Button type="submit" disabled={submit.isPending}>
-            {setup ? m.setup_submit() : m.login_submit()}
-          </Button>
-        </form>
-      </Card>
+        </div>
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
+        <Button type="submit" className="h-11" disabled={submit.isPending}>
+          {setup ? m.setup_submit() : m.login_submit()}
+        </Button>
+      </form>
     </main>
   );
 }

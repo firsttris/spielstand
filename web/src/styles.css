@@ -1,121 +1,74 @@
 @import "tailwindcss";
+/* Fonts, colours and radii from @firsttris/design, shared with stellwerk (and, with an amber accent,
+   with haul and namarr). cyan.css carries the cyan accent; the package checks the contrast (WCAG AA)
+   of every token in both themes. Its base.css is left out: the components here style their own
+   links, fields and checkboxes (shadcn/ui). */
+@import "@firsttris/design/fonts.css";
+@import "@firsttris/design/cyan.css";
 
-/* Colours "D Neutral": neutral greys, exactly one accent (cyan, `primary`), semantic colours apart
-   from it. Dark by default, light when the system asks for it. shadcn/ui's names stay: `accent` is
-   its hover surface, the accent colour is `primary`. */
-@custom-variant dark (&:where(.dark, .dark *));
-
-:root {
-  --radius: 0.625rem;
-  --background: #f5f6f7;
-  --foreground: #16181b;
-  --sidebar: #eef0f2;
-  --card: #ffffff;
-  --card-foreground: #16181b;
-  --popover: #ffffff;
-  --popover-foreground: #16181b;
-  --raised: #e6e9ec;
-  --primary: #0a6a8e;
-  --primary-foreground: #ffffff;
-  --primary-muted: #dbeff7;
-  --secondary: #e6e9ec;
-  --secondary-foreground: #16181b;
-  --muted: #e6e9ec;
-  /* #646b75 of the brief reads 4.4:1 on raised surfaces; this one 4.8:1 */
-  --muted-foreground: #5f6670;
-  --subtle-foreground: #454b53;
-  --accent: #e6e9ec;
-  --accent-foreground: #16181b;
-  --destructive: #b42318;
-  --destructive-muted: #fde8e6;
-  --border: #e0e3e7;
-  --border-strong: #c2c7ce;
-  --input: #c2c7ce;
-  --ring: #0a6a8e;
-  --success: #136c45;
-  --success-muted: #dff2e7;
-  --warning: #7d5200;
-  --warning-muted: #fbf0d8;
-  --warning-border: #e2c684;
-  /* "Playing" and other news are the accent: one accent colour, no extra blue */
-  --info: #0a6a8e;
-  --info-muted: #dbeff7;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #111214;
-    --foreground: #f2f3f5;
-    --sidebar: #141517;
-    --card: #1a1c1f;
-    --card-foreground: #f2f3f5;
-    --popover: #1a1c1f;
-    --popover-foreground: #f2f3f5;
-    --raised: #24272b;
-    --primary: #7fd0ee;
-    --primary-foreground: #0c1418;
-    --primary-muted: #14303a;
-    --secondary: #24272b;
-    --secondary-foreground: #f2f3f5;
-    --muted: #24272b;
-    --muted-foreground: #9399a3;
-    --subtle-foreground: #bcc0c7;
-    --accent: #24272b;
-    --accent-foreground: #f2f3f5;
-    --destructive: #f28b82;
-    --destructive-muted: #2f1715;
-    --border: #2a2d31;
-    --border-strong: #454a51;
-    --input: #454a51;
-    --ring: #7fd0ee;
-    --success: #7fd6a4;
-    --success-muted: #152a1e;
-    --warning: #f0b65a;
-    --warning-muted: #2b2212;
-    --warning-border: #5c4722;
-    --info: #7fd0ee;
-    --info-muted: #14303a;
+/* The theme comes from data-theme on <html> (lib/theme.ts): "auto" follows the system, "light" and
+   "dark" are fixed. The package's tokens pick their value by it; Tailwind's dark: follows the same. */
+@custom-variant dark {
+  &:where([data-theme="dark"], [data-theme="dark"] *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where([data-theme="auto"], [data-theme="auto"] *) {
+      @slot;
+    }
   }
 }
 
+/* shadcn/ui's names, mapped to the package's tokens: `accent` is shadcn's hover surface, the accent
+   colour is `primary`. The components keep their utilities. */
 @theme inline {
-  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "Geist Mono Variable", ui-monospace, monospace;
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
-  --color-popover: var(--popover);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-primary-muted: var(--primary-muted);
-  --color-raised: var(--raised);
-  --color-subtle-foreground: var(--subtle-foreground);
-  --color-border-strong: var(--border-strong);
-  --color-destructive-muted: var(--destructive-muted);
-  --color-warning-border: var(--warning-border);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-muted: var(--muted);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-accent: var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-destructive: var(--destructive);
-  --color-border: var(--border);
-  --color-input: var(--input);
-  --color-ring: var(--ring);
+  --font-sans: var(--font);
+  --font-mono: var(--mono);
+  --radius-sm: var(--radius-item);
+  --radius-md: var(--radius-control);
+  --radius-lg: calc(var(--radius-control) + 2px);
+  --radius-xl: var(--radius);
+  --color-background: var(--bg);
+  --color-foreground: var(--text);
   --color-sidebar: var(--sidebar);
-  --color-success: var(--success);
-  --color-success-muted: var(--success-muted);
-  --color-warning: var(--warning);
-  --color-warning-muted: var(--warning-muted);
+  --color-card: var(--surface);
+  --color-card-foreground: var(--text);
+  --color-popover: var(--dialog);
+  --color-popover-foreground: var(--text);
+  --color-raised: var(--chip);
+  --color-primary: var(--accent-fill);
+  --color-primary-foreground: var(--on-accent);
+  --color-primary-muted: var(--selected);
+  --color-secondary: var(--chip);
+  --color-secondary-foreground: var(--text);
+  --color-muted: var(--chip);
+  --color-muted-foreground: var(--muted);
+  --color-subtle-foreground: var(--text-3);
+  --color-accent: var(--hover);
+  --color-accent-foreground: var(--text-strong);
+  --color-destructive: var(--err);
+  --color-destructive-muted: var(--err-bg);
+  --color-border: var(--line);
+  --color-border-strong: var(--line-3);
+  --color-input: var(--control-line);
+  --color-ring: var(--accent);
+  --color-success: var(--ok);
+  --color-success-muted: color-mix(in srgb, var(--ok) 15%, var(--surface));
+  --color-warning: var(--warn);
+  --color-warning-muted: var(--warn-bg);
+  --color-warning-border: var(--warn-line);
   --color-info: var(--info);
-  --color-info-muted: var(--info-muted);
+  --color-info-muted: var(--selected);
+  /* The design's names, for the shell and the login (as in haul and namarr) */
+  --color-hover: var(--hover);
+  --color-active: var(--active);
+  --color-strong: var(--text-strong);
+  --color-dim: var(--dim);
+  --color-line-2: var(--line-2);
+  --color-brand: var(--brand);
+  --color-on-brand: var(--on-brand);
+  --color-link: var(--accent);
+  --color-link-hover: var(--accent-hover);
 }
 
 @layer base {

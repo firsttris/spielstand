@@ -12,12 +12,12 @@ test.use({
 });
 
 test("opening a select doesn't shift the page sideways", async ({ page }) => {
-  await login(page, "/settings");
+  await login(page, "/games/Stardew%20Valley");
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   const scrollbar = await page.evaluate(() => window.innerWidth - document.documentElement.clientWidth);
   expect(scrollbar, "the test needs a real scrollbar").toBeGreaterThan(0);
   const before = await page.locator("main").boundingBox();
-  await page.getByRole("combobox", { name: /Sprache|Language/ }).click();
+  await page.getByRole("combobox", { name: /^(Modus|Mode)$/ }).click();
   await expect(page.getByRole("listbox")).toBeVisible();
   const after = await page.locator("main").boundingBox();
   expect(after?.width).toBe(before?.width);

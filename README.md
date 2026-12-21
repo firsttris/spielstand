@@ -90,7 +90,7 @@ shows whether the agent is connected and keeps a conflict in sight until it is r
 [agent updates](https://firsttris.github.io/spielstand/installation.html#updating) from the web UI,
 [every setting](https://firsttris.github.io/spielstand/configuration.html) of server and agent,
 a [password reset](https://firsttris.github.io/spielstand/recovery.html#forgotten-password),
-light and dark, German and English;
+light and dark (or like the system) and German and English, switched in the sidebar;
 tested hard: a property-based simulation plays thousands of random histories of PCs, outages and
 restores and checks that no save state is ever lost.
 
@@ -270,7 +270,7 @@ Architecture, tests, checks and releases are in [Development](https://firsttris.
 | `crates/core` | Pure logic: the sync decision, packing, portable paths, retention |
 | `crates/server` | axum + SQLite: API, web UI (embedded), mirror, Ludusavi import, retention |
 | `crates/agent` | The PC side: Ludusavi scanner, disk writes, sync, daemon, launch wrapper, Switch emulators |
-| `web` | The web UI: React 19, TanStack Router and Query, Tailwind 4, shadcn/ui-style components, Paraglide |
+| `web` | The web UI: React 19, TanStack Router and Query, Tailwind 4, shadcn/ui-style components, Paraglide; colours and fonts from [`@firsttris/design`](https://github.com/firsttris/design), shared with Stellwerk |
 | `install` | `install.sh`, served by the server with its own address filled in |
 | `docker` | The image: server, agent binaries, rclone |
 | `docs` | The documentation, built with Zensical |

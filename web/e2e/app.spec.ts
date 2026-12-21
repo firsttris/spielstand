@@ -27,11 +27,11 @@ test("the overview shows the games and the open conflict", async ({ page }) => {
   await expect(games.getByText("Läuft auf Steam Deck")).toBeVisible();
 });
 
-test("the navigation shows the server's version", async ({ page }) => {
+test("the sidebar shows the server's version, linked to its release notes", async ({ page }) => {
   await login(page);
-  await expect(
-    page.getByRole("navigation", { name: "Hauptnavigation" }).getByText(/^Version \d+\.\d+\.\d+/),
-  ).toBeVisible();
+  const version = page.getByRole("complementary").getByRole("link", { name: /^Version \d+\.\d+\.\d+/ });
+  await expect(version).toBeVisible();
+  await expect(version).toHaveAttribute("href", /github\.com\/firsttris\/spielstand\/releases\/tag\/v\d/);
 });
 
 test("searching narrows the game list", async ({ page }) => {
@@ -102,12 +102,57 @@ test("a version can be named and kept", async ({ page }) => {
 
 test("the language can be switched", async ({ page }) => {
   await login(page, "/settings");
-  await page.getByRole("combobox", { name: "Sprache" }).click();
-  await page.getByRole("option", { name: "English" }).click();
+  const language = page.getByRole("group", { name: "Sprache" });
+  await expect(language.getByRole("button", { name: "de" })).toHaveAttribute("aria-pressed", "true");
+  await language.getByRole("button", { name: "en" }).click();
   await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
-  await page.getByRole("combobox", { name: "Language" }).click();
-  await page.getByRole("option", { name: "Deutsch" }).click();
+  await page.getByRole("group", { name: "Language" }).getByRole("button", { name: "de" }).click();
   await expect(page.getByRole("heading", { name: "Einstellungen" })).toBeVisible();
+});
+
+test("the colour scheme can be chosen and is kept", async ({ page }) => {
+  await login(page);
+  const html = page.locator("html");
+  await expect(html).toHaveAttribute("data-theme", "auto");
+  const theme = page.getByRole("group", { name: "Farbschema" });
+  await theme.getByRole("button", { name: "Dunkel" }).click();
+  await expect(html).toHaveAttribute("data-theme", "dark");
+  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(15, 17, 19)");
+  await page.reload();
+  await expect(html).toHaveAttribute("data-theme", "dark");
+  await expect(theme.getByRole("button", { name: "Dunkel" })).toHaveAttribute("aria-pressed", "true");
+  await theme.getByRole("button", { name: "Hell" }).click();
+  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(245, 246, 248)");
+  await theme.getByRole("button", { name: "Wie das System" }).click();
+  await expect(html).toHaveAttribute("data-theme", "auto");
+});
+
+test("the theme switch shown after a resize shows the chosen theme", async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await login(page);
+  await page.getByRole("group", { name: "Farbschema" }).getByRole("button", { name: "Dunkel" }).click();
+  await page.setViewportSize({ width: 800, height: 900 });
+  await expect(
+    page.getByRole("group", { name: "Farbschema" }).getByRole("button", { name: "Dunkel" }),
+  ).toHaveAttribute("aria-pressed", "true");
+});
+
+test("the sidebar runs the whole page down and its entries stay in view", async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 500 });
+  await login(page, "/devices");
+  const aside = page.getByRole("complementary");
+  await expect(page.getByText("Wohnzimmer-PC").first()).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight)).toBeGreaterThan(800);
+  const pageHeight = await page.evaluate(() => document.documentElement.scrollHeight);
+  expect((await aside.boundingBox())?.height).toBeGreaterThan(pageHeight - 1);
+  await page.mouse.wheel(0, pageHeight);
+  await expect(page.getByRole("link", { name: "Geräte" })).toBeInViewport();
+});
+
+test("logging out from the sidebar leads to the login", async ({ page }) => {
+  await login(page);
+  await page.getByRole("button", { name: "Abmelden" }).click();
+  await expect(page.getByLabel("Passwort")).toBeVisible();
 });
 
 test("the chooser compares both states from where they split", async ({ page }) => {
@@ -181,4 +226,25 @@ test("what is typed in a settings tab is still there after a look at another tab
   await expect(page.getByLabel("Ludusavi-Backup-Ordner oder rclone-Ziel")).toHaveValue(
     "gdrive:ludusavi-backup",
   );
+});
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  test("language, colour scheme, version and logout are a finger high", async ({ page }) => {
+    await login(page);
+    const aside = page.getByRole("complementary");
+    const targets = [
+      ...(await aside.getByRole("group", { name: "Sprache" }).getByRole("button").all()),
+      ...(await aside.getByRole("group", { name: "Farbschema" }).getByRole("button").all()),
+      aside.getByRole("link", { name: /^Version/ }),
+      aside.getByRole("button", { name: "Abmelden" }),
+    ];
+    expect(targets.length).toBe(7);
+    for (const target of targets) {
+      expect((await target.boundingBox())?.height, (await target.textContent()) ?? "").toBeGreaterThanOrEqual(
+        44,
+      );
+    }
+  });
 });
