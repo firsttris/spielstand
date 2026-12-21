@@ -122,6 +122,18 @@
   * {
     @apply border-border outline-ring/50;
   }
+  /* Keeps room for the scrollbar on every page, so the layout doesn't shift sideways when moving
+     between a short page and one that scrolls. */
+  html {
+    scrollbar-gutter: stable;
+  }
+  /* Radix locks scrolling for selects and dialogs and adds the scrollbar's width as a margin
+     (react-remove-scroll-bar); the stable gutter already keeps that room, so the margin would
+     push the page sideways. */
+  body[data-scroll-locked] {
+    /* biome-ignore lint/complexity/noImportantStyles: the library's own margin is !important */
+    margin-right: 0 !important;
+  }
   body {
     @apply bg-background text-foreground font-sans antialiased;
   }
