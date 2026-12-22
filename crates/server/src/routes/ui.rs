@@ -371,6 +371,7 @@ async fn remove_device(
         .execute(&state.db)
         .await?;
     state.hub.close(&id);
+    state.mirror_wake.notify_one();
     db::event(&state.db, Some(&id), None, EventKind::Removed).await?;
     Ok(())
 }

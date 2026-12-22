@@ -24,7 +24,9 @@ use crate::{
     custom_games::{self, By},
     db,
     error::{ApiResult, AppError},
-    framing, known, modes, presence, reports,
+    framing,
+    importer::IMPORT_DEVICE,
+    known, modes, presence, reports,
     versions::{self, NewVersion},
 };
 
@@ -162,7 +164,8 @@ async fn pair(State(state): State<AppState>, Json(req): Json<PairRequest>) -> Ap
 }
 
 /// A PC that pairs again while its pairing is still valid keeps its device (bases, prefix
-/// choices, history) and gets a new token, instead of showing up twice.
+/// choices, history) and gets a new token, instead of showing up twice. So does one a rebuilt
+/// server knows from the mirror, which holds no tokens: the pairing code speaks for it.
 async fn rekey_previous(
     state: &AppState,
     req: &PairRequest,
@@ -174,7 +177,7 @@ async fn rekey_previous(
     };
     let done = sqlx::query(
         "UPDATE devices SET name = ?, hostname = ?, os = ?, agent_version = ?, token_hash = ?, last_seen = ?
-         WHERE id = ? AND token_hash = ? AND removed_at IS NULL",
+         WHERE id = ? AND id != ? AND (token_hash = ? OR token_hash IS NULL) AND removed_at IS NULL",
     )
     .bind(name)
     .bind(&req.hostname)
@@ -183,6 +186,7 @@ async fn rekey_previous(
     .bind(auth::token_hash(token))
     .bind(db::now())
     .bind(&previous.device_id)
+    .bind(IMPORT_DEVICE)
     .bind(auth::token_hash(&previous.token))
     .execute(&state.db)
     .await?;

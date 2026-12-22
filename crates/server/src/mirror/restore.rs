@@ -8,7 +8,7 @@ use std::{
 };
 
 use super::{
-    Record, Remote,
+    Record, Remote, settings,
     state::{self, Heads, Mark, MirrorState},
 };
 use crate::{
@@ -19,7 +19,8 @@ use crate::{
     versions::{self, NewVersion, is_version_id},
 };
 
-/// Restores every version with its marks, then the current states. Devices come back without
+/// Restores what people chose, every version with its marks, then the current states. The choices
+/// come first: cut off after them, no game is synced that was only backed up. Devices come back without
 /// tokens: pair them again. Returns how many versions were added; with anything missing, an
 /// error that names it, after everything else was restored.
 pub async fn restore(state: &AppState, remote: &dyn Remote) -> anyhow::Result<usize> {
@@ -40,6 +41,7 @@ pub async fn restore(state: &AppState, remote: &dyn Remote) -> anyhow::Result<us
         .iter()
         .map(|file| format!("{file} is damaged, so what it says is missing here"))
         .collect();
+    problems.extend(settings::restore(state, remote).await?);
     for (_, record) in &records {
         match restore_one(state, remote, record, &mirrored, tmp.path()).await {
             Ok(added) => restored += usize::from(added),

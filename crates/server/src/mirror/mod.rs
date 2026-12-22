@@ -4,6 +4,7 @@
 mod kept;
 mod remotes;
 mod restore;
+mod settings;
 mod state;
 
 use std::time::Duration;
@@ -105,6 +106,7 @@ pub async fn sync_once(state: &AppState, remote: &dyn Remote) -> anyhow::Result<
     // The marks go before the versions and the current states after them: whenever a round is
     // cut off, the mirror knows the marks of all it holds and names no state it lacks. Until the
     // marks are written again, they announce the versions as pending.
+    settings::write(state, remote).await?;
     let marks = state::still_told(state, remote, before.marks).await?;
     state::write_marks(state, remote, marks.clone()).await?;
     let mut problems = vec![];
