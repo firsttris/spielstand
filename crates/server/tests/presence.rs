@@ -200,7 +200,7 @@ async fn a_pc_that_downloads_for_long_stays_connected() {
     let s = start_with(|settings| settings.silence = SILENCE).await;
     let a = s.pair("deck").await;
     // More than the network holds between the server and a slow PC, and nothing to compress.
-    let save: String = (0u64..700_000)
+    let save: String = (0u64..1_500_000)
         .map(|i| {
             format!(
                 "{:016x}",
