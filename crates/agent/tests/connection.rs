@@ -159,3 +159,54 @@ async fn until(what: &str, holds: impl Fn() -> bool) {
     }
     panic!("timed out waiting for: {what}");
 }
+
+/// A server that takes uploads and never answers them, and ends the first live connection right
+/// away. Says how many live connections there were.
+async fn deaf_to_uploads() -> (String, mpsc::UnboundedReceiver<usize>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let (counted, count) = mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        let mut n = 0;
+        while let Ok((stream, _)) = listener.accept().await {
+            let mut start = [0; 32];
+            stream.readable().await.unwrap();
+            let read = stream.peek(&mut start).await.unwrap_or_default();
+            let is_upload = String::from_utf8_lossy(&start[..read])
+                .starts_with(&format!("POST {} ", spielstand_protocol::paths::VERSIONS));
+            if is_upload {
+                tokio::spawn(async move {
+                    std::future::pending::<()>().await;
+                    drop(stream);
+                });
+                continue;
+            }
+            let Ok(ws) = tokio_tungstenite::accept_async(stream).await else {
+                continue;
+            };
+            n += 1;
+            let _ = counted.send(n);
+            if n > 1 {
+                tokio::spawn(async move { ws.for_each(|_| std::future::ready(())).await });
+            }
+        }
+    });
+    (url, count)
+}
+
+/// While an upload is on its way for minutes, the server still reaches this PC.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stuck_upload_does_not_keep_the_agent_from_connecting_again() {
+    let s = server().await;
+    let mut deck = pc(&s, "deck", false).await;
+    deck.write_save("played offline");
+    deck.offline().after_session(GAME, 60).await.unwrap();
+    let (url, mut connections) = deaf_to_uploads().await;
+    deck.agent.client = Client::new(&url, deck.agent.client.token());
+    let daemon = start(&deck);
+    for n in [1, 2] {
+        let connected = tokio::time::timeout(Duration::from_secs(5), connections.recv()).await;
+        assert_eq!(connected, Ok(Some(n)), "connection {n}");
+    }
+    daemon.abort();
+}
