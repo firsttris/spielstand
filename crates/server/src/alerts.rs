@@ -3,23 +3,25 @@
 
 use spielstand_protocol::{Alert, EventKind, OverwriteReport};
 
-use crate::{app::AppState, db, known, versions};
+use crate::{app::AppState, db, known};
 
 pub async fn record(state: &AppState, device: &str, report: &OverwriteReport) -> anyhow::Result<()> {
-    let lost = versions::meta(&state.db, &report.lost).await?;
-    let found = versions::meta(&state.db, &report.found).await?;
-    let (Some(lost), Some(found)) = (lost, found) else {
-        anyhow::bail!("unknown version");
-    };
-    anyhow::ensure!(
-        lost.game == report.game && found.game == report.game,
-        "versions of another game"
-    );
-    let mut conn = state.db.acquire().await?;
-    if !open_one(&mut conn, device, &report.game, &report.lost, &report.found).await? {
+    // Dropped on an error, the transaction leaves both where they are.
+    let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
+    for version in [&report.lost, &report.found] {
+        // One can be in the trash: the server learns only now that the PC had it.
+        anyhow::ensure!(known::keep(&mut tx, version).await?, "unknown version");
+        let (game,): (String,) = sqlx::query_as("SELECT game FROM versions WHERE id = ?")
+            .bind(version)
+            .fetch_one(&mut *tx)
+            .await?;
+        anyhow::ensure!(game == report.game, "versions of another game");
+    }
+    let new = open_one(&mut tx, device, &report.game, &report.lost, &report.found).await?;
+    tx.commit().await?;
+    if !new {
         return Ok(());
     }
-    drop(conn);
     db::event(
         &state.db,
         Some(device),
