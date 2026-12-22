@@ -1,6 +1,7 @@
 //! Offsite copy of every version (Google Drive through rclone, or any folder). The server is the
 //! only writer; the mirror is read back only to rebuild a lost server (`restore`).
 
+mod kept;
 mod remotes;
 mod restore;
 mod state;
@@ -18,6 +19,7 @@ use crate::{
     versions::{self, is_version_id},
 };
 
+pub use kept::earlier_states;
 pub use remotes::{LocalDir, Rclone, Remote, remote};
 pub use restore::restore;
 

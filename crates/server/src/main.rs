@@ -46,8 +46,10 @@ async fn main() -> anyhow::Result<()> {
             let rclone = cli.settings.rclone.clone();
             let state = AppState::open(cli.settings).await?;
             tokio::fs::create_dir_all(state.settings.tmp_dir()).await?;
-            let n = mirror::restore(&state, mirror::remote(&spec, &rclone).as_ref()).await?;
-            println!("restored {n} versions; pair the devices again");
+            let remote = mirror::remote(&spec, &rclone);
+            let restored = mirror::restore(&state, remote.as_ref()).await;
+            print_earlier_states(&state, remote.as_ref()).await;
+            println!("restored {} versions; pair the devices again", restored?);
             Ok(())
         }
         Command::ImportLudusavi { source } => {
@@ -70,6 +72,19 @@ async fn main() -> anyhow::Result<()> {
             println!("password changed");
             Ok(())
         }
+    }
+}
+
+/// Current states a server from an old backup replaced in the mirror: worth a look, no failure.
+async fn print_earlier_states(state: &AppState, remote: &dyn mirror::Remote) {
+    match mirror::earlier_states(state, remote).await {
+        Ok(earlier) if earlier.is_empty() => {}
+        Ok(earlier) => println!(
+            "a server from an older backup replaced these current states in the mirror. To continue from \
+             the earlier one, open the game in the web UI and load it:\n- {}",
+            earlier.join("\n- ")
+        ),
+        Err(e) => eprintln!("the earlier current states in the mirror could not be read: {e:#}"),
     }
 }
 

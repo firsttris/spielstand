@@ -6,6 +6,7 @@ mod common;
 use common::{mirror::*, *};
 use serde_json::{Value, json};
 use spielstand_protocol::VersionMeta;
+use spielstand_server::{mirror::earlier_states, versions};
 
 /// The lists of current states the mirror kept: name and content.
 fn kept(m: &Mirror) -> Vec<(String, Value)> {
@@ -105,4 +106,27 @@ async fn an_empty_mark_goes_with_its_version() {
     m.sync(&fresh).await.unwrap();
     let marks = std::fs::read_to_string(m.path("_state/server.json")).unwrap();
     assert!(!marks.contains(&v3.id), "{marks}");
+}
+
+#[tokio::test]
+async fn a_restore_tells_which_state_was_current_before_an_old_backup_went_on() {
+    let (old, m, v1, v2) = old_backup().await;
+    let nothing = earlier_states(&old.state, m.remote.as_ref()).await.unwrap();
+    assert!(nothing.is_empty(), "{nothing:?}");
+    m.sync(&old).await.unwrap();
+
+    let fresh = start().await;
+    assert_eq!(m.restore(&fresh).await.unwrap(), 2);
+    assert_eq!(fresh.detail(DETAIL).await["head"], v1.id);
+    let told = earlier_states(&fresh.state, m.remote.as_ref()).await.unwrap();
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].contains(GAME) && told[0].contains(&v2.id), "{told:?}");
+
+    // Once the person continues from it, there is nothing left to say.
+    let seen = serde_json::from_value(seen(&fresh.detail(DETAIL).await)).unwrap();
+    let done = versions::continue_from(&fresh.state, GAME, &v2.id, &seen).await;
+    assert!(done.is_ok());
+    assert_eq!(fresh.detail(DETAIL).await["head"], v2.id);
+    let told = earlier_states(&fresh.state, m.remote.as_ref()).await.unwrap();
+    assert!(told.is_empty(), "{told:?}");
 }

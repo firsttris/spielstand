@@ -10,10 +10,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-use super::Remote;
+use super::{Remote, kept};
 use crate::{app::AppState, importer::IMPORT_DEVICE};
 
-const DIR: &str = "_state";
+pub const DIR: &str = "_state";
 const HEADS: &str = "_state/heads.json";
 const SERVER: &str = "_state/server.json";
 const SERVER_ID: &str = "server_id";
@@ -55,7 +55,7 @@ pub struct MirrorState {
     pub marks: Marks,
     pub heads: Heads,
     /// The files that are there but not readable as what they should be.
-    pub damaged: Vec<&'static str>,
+    pub damaged: Vec<String>,
 }
 
 pub async fn put_json(
@@ -71,12 +71,12 @@ pub async fn put_json(
 
 /// The JSON file `rel`, or its default if it is not among `files` or damaged. That it could not
 /// be fetched is an error: it may well hold something. A damaged one is added to `damaged`.
-async fn get_json<T: DeserializeOwned + Default>(
+pub async fn get_json<T: DeserializeOwned + Default>(
     state: &AppState,
     remote: &dyn Remote,
     files: &[String],
-    rel: &'static str,
-    damaged: &mut Vec<&'static str>,
+    rel: &str,
+    damaged: &mut Vec<String>,
 ) -> anyhow::Result<T> {
     if !files.iter().any(|f| f == rel) {
         return Ok(T::default());
@@ -87,7 +87,7 @@ async fn get_json<T: DeserializeOwned + Default>(
     Ok(
         serde_json::from_slice(&std::fs::read(&local)?).unwrap_or_else(|e| {
             tracing::warn!("mirror: {rel} is damaged: {e}");
-            damaged.push(rel);
+            damaged.push(rel.to_string());
             T::default()
         }),
     )
@@ -281,13 +281,14 @@ pub async fn write_marks(state: &AppState, remote: &dyn Remote, before: Marks) -
 }
 
 /// Writes the current states whose version is in the mirror. For any other game what the mirror
-/// said `before` stays: a restore can use it, and this server knows nothing better.
+/// said `before` stays: a restore can use it, and this server knows nothing better. A replaced one it does not know is kept in a list of its own.
 pub async fn write_heads(state: &AppState, remote: &dyn Remote, before: Heads) -> anyhow::Result<()> {
     let own: Vec<(String, String)> = sqlx::query_as(
         "SELECT g.id, g.head FROM games g JOIN versions v ON v.id = g.head WHERE v.mirrored_at IS NOT NULL",
     )
     .fetch_all(&state.db)
     .await?;
-    let heads: Heads = before.into_iter().chain(own).collect();
+    let heads: Heads = before.clone().into_iter().chain(own).collect();
+    kept::keep_unknown(state, remote, &before, &heads).await?;
     put_json(state, remote, &heads, HEADS).await
 }
