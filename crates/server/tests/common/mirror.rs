@@ -9,7 +9,7 @@ use reqwest::Method;
 use serde_json::Value;
 use spielstand_protocol::VersionMeta;
 use spielstand_server::{
-    blobs,
+    blobs, db,
     mirror::{self, Remote},
 };
 
@@ -100,4 +100,24 @@ pub async fn mirrored() -> (TestServer, TestAgent, Mirror, VersionMeta, VersionM
     let v2 = save(&s, &a, GAME, "two", Some(&v1.id)).await;
     assert_eq!(m.sync(&s).await.unwrap(), 2);
     (s, a, m, v1, v2)
+}
+
+/// A server on the database `s` has now, as from a backup put back later (without its packages:
+/// what the mirror holds is not read from them again).
+pub async fn backup_of(s: &TestServer) -> TestServer {
+    let backup = s.dir.path().join("backup.db");
+    sqlx::query("VACUUM INTO ?")
+        .bind(backup.to_string_lossy().to_string())
+        .execute(&s.state.db)
+        .await
+        .unwrap();
+    let copy = db::open(&backup).await.unwrap();
+    // `start_with` sets the password.
+    sqlx::query("DELETE FROM admin").execute(&copy).await.unwrap();
+    copy.close().await;
+    start_with(|settings| {
+        std::fs::create_dir_all(&settings.data_dir).unwrap();
+        std::fs::copy(&backup, settings.data_dir.join("spielstand.db")).unwrap();
+    })
+    .await
 }

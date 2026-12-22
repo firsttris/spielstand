@@ -6,7 +6,7 @@ mod common;
 use common::{mirror::*, *};
 use serde_json::json;
 use spielstand_protocol::VersionMeta;
-use spielstand_server::{blobs, home_paths, importer, mirror, versions};
+use spielstand_server::{blobs, gc, home_paths, importer, mirror, versions};
 
 #[tokio::test]
 async fn an_empty_server_started_on_the_mirror_leaves_it_whole_for_the_restore() {
@@ -237,4 +237,126 @@ async fn the_rules_hold_through_rclone() {
     let detail = fresh.detail(DETAIL).await;
     assert_eq!(detail["head"], v.id);
     assert_eq!(row(&detail, &v.id)["pinned"], true);
+}
+
+#[tokio::test]
+async fn a_version_the_mirror_only_announced_is_copied_when_the_mirror_is_back() {
+    let (s, a, m, _, v2) = mirrored().await;
+    let v3 = save(&s, &a, GAME, "three", Some(&v2.id)).await;
+    // The disk goes away in the middle of the round: the marks are written, the version is not.
+    let away = m.path("away");
+    std::fs::rename(m.path("hades"), &away).unwrap();
+    std::fs::write(m.path("hades"), "").unwrap();
+    assert!(m.sync(&s).await.is_err());
+    // Until it is back, the server writes into the empty mount point.
+    let mount_point = Mirror::new();
+    mount_point.sync(&s).await.unwrap();
+    std::fs::remove_file(m.path("hades")).unwrap();
+    std::fs::rename(&away, m.path("hades")).unwrap();
+
+    m.sync(&s).await.unwrap();
+    assert!(m.path(&format!("hades/{}.tar.zst", v3.id)).exists());
+    assert_eq!(m.restore(&start().await).await.unwrap(), 3);
+}
+
+/// A WebDAV server without times or checksums, as rclone knows several.
+struct WebDav(std::process::Child, String);
+
+impl WebDav {
+    async fn start(root: &std::path::Path) -> Option<Self> {
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let address = format!("127.0.0.1:{port}");
+        let child = std::process::Command::new("rclone")
+            .args(["serve", "webdav", "--addr", &address])
+            .arg(root)
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .ok()?;
+        let server = Self(
+            child,
+            format!(":webdav,url='http://{address}',vendor=other:Spielstand"),
+        );
+        for _ in 0..100 {
+            if std::net::TcpStream::connect(&address).is_ok() {
+                return Some(server);
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        panic!("rclone serve webdav does not answer");
+    }
+}
+
+impl Drop for WebDav {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[tokio::test]
+async fn a_new_current_state_reaches_a_remote_without_times_and_checksums() {
+    let dir = tempfile::tempdir().unwrap();
+    let Some(dav) = WebDav::start(dir.path()).await else {
+        eprintln!("rclone is not installed; skipped (CI installs it)");
+        return;
+    };
+    let remote = mirror::remote(&dav.1, "rclone");
+    let s = start().await;
+    let a = s.pair("desktop").await;
+    let v1 = save(&s, &a, GAME, "one", None).await;
+    mirror::sync_once(&s.state, remote.as_ref()).await.unwrap();
+    let v2 = save(&s, &a, GAME, "two", Some(&v1.id)).await;
+    mirror::sync_once(&s.state, remote.as_ref()).await.unwrap();
+
+    let fresh = start().await;
+    assert_eq!(mirror::restore(&fresh.state, remote.as_ref()).await.unwrap(), 2);
+    assert_eq!(fresh.detail(DETAIL).await["head"], v2.id);
+}
+
+#[tokio::test]
+async fn importing_all_the_mirror_holds_does_not_cost_its_labels() {
+    let (s, m) = (start().await, Mirror::new());
+    let (backup, blob) = version(s.dir.path(), GAME, "peak", None);
+    import(&s, &backup, &blob).await;
+    m.sync(&s).await.unwrap();
+    patch(&s, &backup.id, json!({ "pinned": true, "label": "the end" })).await;
+    m.sync(&s).await.unwrap();
+
+    let fresh = start().await;
+    import(&fresh, &backup, &blob).await;
+    let _ = m.sync(&fresh).await;
+    let rebuilt = start().await;
+    m.restore(&rebuilt).await.unwrap();
+    let detail = rebuilt.detail(DETAIL).await;
+    assert_eq!(row(&detail, &backup.id)["label"], "the end");
+    // The marks come back to a server that has the import already, too.
+    m.restore(&fresh).await.unwrap();
+    let detail = fresh.detail(DETAIL).await;
+    assert_eq!(row(&detail, &backup.id)["label"], "the end");
+    assert_eq!(row(&detail, &backup.id)["pinned"], true);
+}
+
+#[tokio::test]
+async fn retention_deletes_nothing_from_the_mirror_of_another_server() {
+    let (s, m) = (start().await, Mirror::new());
+    let a = s.pair("desktop").await;
+    save(&s, &a, GAME, "one", None).await;
+    let (backup, blob) = version(s.dir.path(), "Celeste", "peak", None);
+    import(&s, &backup, &blob).await;
+    m.sync(&s).await.unwrap();
+
+    let spec = m.dir.path().to_string_lossy().to_string();
+    let fresh = start_with(|settings| settings.mirror = Some(spec)).await;
+    import(&fresh, &backup, &blob).await;
+    assert!(m.sync(&fresh).await.is_err());
+    sqlx::query("UPDATE versions SET deleted_at = '2020-01-01T00:00:00.000Z'")
+        .execute(&fresh.state.db)
+        .await
+        .unwrap();
+    assert_eq!(gc::purge(&fresh.state).await.unwrap(), 1);
+    assert!(m.path(&format!("celeste/{}.tar.zst", backup.id)).exists());
 }

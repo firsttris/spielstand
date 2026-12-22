@@ -168,3 +168,65 @@ async fn imported_versions_alone_need_no_current_state() {
     row(&fresh.detail(DETAIL).await, &v.id);
     assert_eq!(m.sync(&fresh).await.unwrap(), 0);
 }
+
+#[tokio::test]
+async fn a_server_from_an_old_backup_is_told_that_the_mirror_has_a_newer_current_state() {
+    let (s, m) = (start().await, Mirror::new());
+    let a = s.pair("desktop").await;
+    let v1 = save(&s, &a, GAME, "one", None).await;
+    m.sync(&s).await.unwrap();
+    let old = backup_of(&s).await;
+    let v2 = save(&s, &a, GAME, "two", Some(&v1.id)).await;
+    m.sync(&s).await.unwrap();
+
+    let result = m.restore(&old).await;
+    let detail = old.detail(DETAIL).await;
+    row(&detail, &v2.id);
+    let told = result.is_err_and(|e| e.to_string().contains(&v2.id));
+    assert!(told || detail["head"] == v2.id, "silently stays at the old state");
+}
+
+#[tokio::test]
+async fn a_package_whose_record_is_gone_is_named() {
+    let (_lost, _, m, v1, v2) = mirrored().await;
+    std::fs::remove_file(m.path(&format!("hades/{}.json", v1.id))).unwrap();
+    let fresh = start().await;
+    let result = m.restore(&fresh).await;
+    assert_eq!(fresh.detail(DETAIL).await["head"], v2.id);
+    let error = result.unwrap_err().to_string();
+    assert!(error.contains(&v1.id), "{error}");
+}
+
+#[tokio::test]
+async fn damaged_marks_are_named() {
+    let (s, _, m, v1, v2) = mirrored().await;
+    patch(&s, &v1.id, json!({ "label": "before the boss" })).await;
+    m.sync(&s).await.unwrap();
+    cut_off(&m.path("_state/server.json"));
+    let fresh = start().await;
+    let result = m.restore(&fresh).await;
+    assert_eq!(fresh.detail(DETAIL).await["head"], v2.id);
+    let error = result.unwrap_err().to_string();
+    assert!(error.contains("_state/server.json"), "{error}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_folder_that_cannot_be_read_is_named() {
+    use std::os::unix::fs::PermissionsExt;
+    let (s, a, m, _, _) = mirrored().await;
+    save(&s, &a, "Celeste", "peak", None).await;
+    m.sync(&s).await.unwrap();
+    // The game has no current state, as an imported one.
+    let heads = json!({ GAME: m.heads()[GAME] }).to_string();
+    std::fs::write(m.path("_state/heads.json"), heads).unwrap();
+    let locked = m.path("celeste");
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let readable = std::fs::read_dir(&locked).is_ok(); // root reads everything
+    let result = m.restore(&start().await).await;
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+    if !readable {
+        let error = result.unwrap_err().to_string();
+        assert!(error.contains("celeste"), "{error}");
+    }
+}
