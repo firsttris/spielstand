@@ -294,6 +294,7 @@ async fn patch_version(
             .execute(&state.db)
             .await?;
     }
+    state.mirror_wake.notify_one();
     Ok(())
 }
 
