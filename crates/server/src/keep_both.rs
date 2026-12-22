@@ -126,20 +126,10 @@ pub async fn keep_both(state: &AppState, game: &str, seen: &SeenState) -> ApiRes
         label: None,
     };
     if let Err(e) = versions::insert_as_head(state, &version, seen).await {
-        remove_unused_blob(state, &version.meta.blob_sha256).await;
+        // A package no version names is not kept.
+        let sha = &version.meta.blob_sha256;
+        let _ = blobs::remove_unused(&state.db, &state.settings.blobs_dir(), sha).await;
         return Err(e);
     }
     Ok(version.meta.id)
-}
-
-/// A package no version names (the merge was refused after packing) is not kept.
-async fn remove_unused_blob(state: &AppState, sha: &str) {
-    let used: Result<Option<(String,)>, _> =
-        sqlx::query_as("SELECT id FROM versions WHERE blob_sha256 = ? LIMIT 1")
-            .bind(sha)
-            .fetch_optional(&state.db)
-            .await;
-    if let Ok(None) = used {
-        let _ = tokio::fs::remove_file(blobs::path(&state.settings.blobs_dir(), sha)).await;
-    }
 }

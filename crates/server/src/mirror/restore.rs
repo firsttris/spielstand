@@ -46,6 +46,7 @@ pub async fn restore(state: &AppState, remote: &dyn Remote) -> anyhow::Result<us
         }
     }
     problems.extend(without_record(&files));
+    state::restore_removed(state, &mirrored.removed).await?;
     problems.extend(restore_heads(state, &mirrored.heads, &ids).await?);
     anyhow::ensure!(
         problems.is_empty(),
@@ -171,7 +172,7 @@ async fn insert(state: &AppState, record: Record, mirrored: &MirrorState) -> any
         pinned: mark.pinned,
         label: mark.label,
     };
-    versions::insert(&mut tx, &version, mark.branch).await?;
+    versions::insert(&mut tx, &state.settings.blobs_dir(), &version, mark.branch).await?;
     sqlx::query("UPDATE versions SET mirrored_at = ? WHERE id = ?")
         .bind(db::now())
         .bind(&id)

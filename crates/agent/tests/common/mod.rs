@@ -229,13 +229,14 @@ pub async fn pc_with_scanner(
     }
 }
 
-/// Every save content the server holds for the game, across all versions.
+/// Every save content the server holds for the game, across all versions a person can load.
 pub async fn server_contents(server: &Server, game: &str) -> Vec<String> {
-    let rows: Vec<(String,)> = sqlx::query_as("SELECT id FROM versions WHERE game = ?")
-        .bind(game)
-        .fetch_all(&server.state.db)
-        .await
-        .unwrap();
+    let rows: Vec<(String,)> =
+        sqlx::query_as("SELECT id FROM versions WHERE game = ? AND deleted_at IS NULL")
+            .bind(game)
+            .fetch_all(&server.state.db)
+            .await
+            .unwrap();
     let mut out = vec![];
     for (id,) in rows {
         let meta = spielstand_server::versions::meta(&server.state.db, &id)

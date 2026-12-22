@@ -16,14 +16,17 @@ struct Row {
     session_seconds: Option<i64>,
 }
 
-/// Every version of `game` ever stored (trash included) with the versions it grew from: its
-/// parent and, for one that kept both sides of a conflict, the branch it took in.
+/// Every version of `game` ever stored (trash included, and what is left of removed ones) with
+/// the versions it grew from: its parent and, for one that kept both sides of a conflict, the
+/// branch it took in.
 pub async fn parents(state: &AppState, game: &str) -> anyhow::Result<ancestry::Parents> {
-    let rows: Vec<(String, Option<String>, Option<String>)> =
-        sqlx::query_as("SELECT id, parent, merged_from FROM versions WHERE game = ?")
-            .bind(game)
-            .fetch_all(&state.db)
-            .await?;
+    let rows: Vec<(String, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT id, parent, merged_from FROM versions WHERE game = ?1
+         UNION ALL SELECT id, parent, merged_from FROM removed_versions WHERE game = ?1",
+    )
+    .bind(game)
+    .fetch_all(&state.db)
+    .await?;
     Ok(rows
         .into_iter()
         .map(|(id, parent, merged_from)| (id, parent.into_iter().chain(merged_from).collect()))
@@ -111,7 +114,7 @@ pub async fn view(
         .chain(branches.into_iter().map(String::as_str))
         .filter(|id| rows.contains_key(*id))
         .collect();
-    // An ancestor removed for good is named by its children but has no files left to compare.
+    // An ancestor removed for good is still in the graph but has no files left to compare.
     let ancestor = ancestry::common_ancestor(&parents, &sides).filter(|a| rows.contains_key(a));
     let ancestor_files = match &ancestor {
         Some(id) => files(state, id).await?,

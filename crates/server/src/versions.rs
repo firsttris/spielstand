@@ -1,5 +1,5 @@
 //! Heads move only here, and only by compare-and-swap. A version whose parent is not the head
-//! is kept as a branch with an open conflict, unless the saves say otherwise (`same_saves`);
+//! is kept as a branch with an open conflict, unless the saves say otherwise (`placement`);
 //! nothing is ever dropped.
 
 use spielstand_core::pack::content_hash;
@@ -13,7 +13,9 @@ use crate::{
     app::AppState,
     blobs, db,
     error::{ApiResult, AppError},
-    same_saves::{self, Placement},
+    known,
+    placement::{self, Placed},
+    same_saves,
 };
 
 pub struct NewVersion {
@@ -47,8 +49,10 @@ pub fn is_version_id(id: &str) -> bool {
     (1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
+/// Stores the row of a version whose package is in place.
 pub(crate) async fn insert(
     tx: &mut sqlx::SqliteConnection,
+    blobs_dir: &std::path::Path,
     v: &NewVersion,
     branch: bool,
 ) -> anyhow::Result<()> {
@@ -82,10 +86,22 @@ pub(crate) async fn insert(
     .bind(&m.merged_from)
     .execute(&mut *tx)
     .await?;
+    // It may have been removed for good before and come again.
+    sqlx::query("DELETE FROM removed_versions WHERE id = ?")
+        .bind(&m.id)
+        .execute(&mut *tx)
+        .await?;
+    // Looked up with the write lock held, see `blobs::remove_unused`.
+    anyhow::ensure!(
+        tokio::fs::try_exists(blobs::path(blobs_dir, &m.blob_sha256)).await?,
+        "the package of {} is gone; send it again",
+        m.id
+    );
     Ok(())
 }
 
-async fn try_move_head(
+/// A head does not stay in the trash.
+pub(crate) async fn try_move_head(
     tx: &mut sqlx::SqliteConnection,
     game: &str,
     to: &str,
@@ -98,9 +114,14 @@ async fn try_move_head(
         .bind(expected)
         .execute(&mut *tx)
         .await?;
-    Ok(done.rows_affected() == 1)
+    if done.rows_affected() != 1 {
+        return Ok(false);
+    }
+    anyhow::ensure!(known::keep(tx, to).await?, "version {to} was removed");
+    Ok(true)
 }
 
+/// A version a device holds does not stay in the trash.
 async fn set_base(
     tx: &mut sqlx::SqliteConnection,
     device: &str,
@@ -117,6 +138,7 @@ async fn set_base(
     .bind(db::now())
     .execute(&mut *tx)
     .await?;
+    anyhow::ensure!(known::keep(tx, version).await?, "version {version} was removed");
     Ok(())
 }
 
@@ -168,12 +190,17 @@ pub async fn upload(
     blobs::store(&state.settings.blobs_dir(), received).await?;
 
     let mut tx = state.db.begin().await?;
-    insert(&mut tx, &version, false).await?;
-    let (status, held) = place(&mut tx, device, &version.meta).await?;
+    insert(&mut tx, &state.settings.blobs_dir(), &version, false).await?;
+    let Placed {
+        status,
+        held,
+        overwritten,
+    } = placement::place(&mut tx, device, &version.meta).await?;
     set_base(&mut tx, device, &game, &held).await?;
     tx.commit().await?;
 
     let text = match status {
+        _ if overwritten => EventKind::Overwritten,
         UploadStatus::Branch => EventKind::Branched,
         _ => EventKind::Uploaded,
     };
@@ -195,42 +222,6 @@ pub async fn upload(
     })
 }
 
-/// Moves the head to the stored upload `m` if its parent is the head, or by content
-/// (`same_saves`); otherwise keeps it as a branch with an open conflict. Holding the head's
-/// saves, it is `Known`: the server had this state already, and the device holds the head.
-/// Returns the status and the version the device's disk now holds.
-async fn place(
-    tx: &mut sqlx::SqliteConnection,
-    device: &str,
-    m: &VersionMeta,
-) -> anyhow::Result<(UploadStatus, String)> {
-    if try_move_head(tx, &m.game, &m.id, m.parent.as_deref()).await? {
-        same_saves::settle(tx, &m.game, &m.content_hash).await?;
-        return Ok((UploadStatus::Head, m.id.clone()));
-    }
-    match same_saves::place(tx, &m.game, m.parent.as_deref(), &m.content_hash).await? {
-        Placement::SameAsHead(head) => Ok((UploadStatus::Known, head)),
-        Placement::OnHead(head) if try_move_head(tx, &m.game, &m.id, Some(&head)).await? => {
-            same_saves::settle(tx, &m.game, &m.content_hash).await?;
-            Ok((UploadStatus::Head, m.id.clone()))
-        }
-        _ => {
-            sqlx::query("UPDATE versions SET branch = 1 WHERE id = ?")
-                .bind(&m.id)
-                .execute(&mut *tx)
-                .await?;
-            sqlx::query("INSERT INTO conflicts (version, game, device, created_at) VALUES (?, ?, ?, ?)")
-                .bind(&m.id)
-                .bind(&m.game)
-                .bind(device)
-                .bind(db::now())
-                .execute(&mut *tx)
-                .await?;
-            Ok((UploadStatus::Branch, m.id.clone()))
-        }
-    }
-}
-
 /// Inserts a version that did not come from an agent (import). It never moves
 /// a head: imported history is offered in the timeline, loading it is the user's choice.
 pub async fn insert_external(state: &AppState, version: NewVersion, branch: bool) -> anyhow::Result<bool> {
@@ -242,7 +233,7 @@ pub async fn insert_external(state: &AppState, version: NewVersion, branch: bool
     if exists.is_some() {
         return Ok(false);
     }
-    insert(&mut tx, &version, branch).await?;
+    insert(&mut tx, &state.settings.blobs_dir(), &version, branch).await?;
     tx.commit().await?;
     Ok(true)
 }
@@ -375,7 +366,7 @@ pub async fn continue_from(state: &AppState, game: &str, id: &str, seen: &SeenSt
 pub async fn insert_as_head(state: &AppState, version: &NewVersion, seen: &SeenState) -> ApiResult<()> {
     let m = &version.meta;
     let mut tx = state.db.begin().await?;
-    insert(&mut tx, version, false).await?;
+    insert(&mut tx, &state.settings.blobs_dir(), version, false).await?;
     move_head_from_seen(&mut tx, &m.game, &m.id, seen).await?;
     tx.commit().await?;
     db::event(&state.db, None, Some(&m.game), EventKind::KeptBoth).await?;

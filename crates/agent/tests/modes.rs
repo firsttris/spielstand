@@ -323,3 +323,66 @@ async fn a_report_goes_by_the_places_known_and_does_not_look_at_the_disk() {
     deck.agent.effective_mode(GAME);
     assert_eq!(looks(), 1, "what a sync decides by is looked for");
 }
+
+/// The desktop has v1 and v2; then something puts v1 back while the server is not reachable.
+async fn an_older_save_comes_back_offline(s: &common::Server) -> (common::Pc, serde_json::Value) {
+    let desktop = pc(s, "desktop", false).await;
+    for v in ["v1", "v2"] {
+        desktop.write_save(v);
+        desktop.agent.after_session(GAME, 60).await.unwrap();
+    }
+    let v2 = s.game(GAME).await["head"].clone();
+    desktop.write_save("v1");
+    desktop.offline().sync_game(GAME, Mode::Background).await.unwrap();
+    (desktop, v2)
+}
+
+#[tokio::test]
+async fn an_older_save_put_back_offline_does_not_become_the_current_state() {
+    let s = server().await;
+    let (desktop, v2) = an_older_save_comes_back_offline(&s).await;
+    desktop.agent.flush().await.unwrap();
+    let game = s.game(GAME).await;
+    assert_eq!(game["head"], v2);
+    assert_eq!(game["alerts"][0]["lostVersion"], v2);
+
+    let outcome = desktop.agent.sync_game(GAME, Mode::Background).await.unwrap();
+    assert!(matches!(outcome, Outcome::Loaded(_)), "{outcome:?}");
+    assert_eq!(desktop.read_save().as_deref(), Some("v2"));
+    assert!(s.game(GAME).await["alerts"].as_array().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn playing_on_from_an_older_save_put_back_offline_asks_which_state_counts() {
+    let s = server().await;
+    let (desktop, v2) = an_older_save_comes_back_offline(&s).await;
+    desktop.write_save("v1 played on");
+    desktop.offline().after_session(GAME, 60).await.unwrap();
+    desktop.agent.flush().await.unwrap();
+    let game = s.game(GAME).await;
+    assert_eq!(game["head"], v2);
+    assert_eq!(game["conflict"], true);
+    assert!(
+        server_contents(&s, GAME)
+            .await
+            .contains(&"v1 played on".to_string())
+    );
+}
+
+#[tokio::test]
+async fn a_new_game_with_the_same_first_save_becomes_the_current_state() {
+    let s = server().await;
+    let desktop = pc(&s, "desktop", false).await;
+    for v in ["start", "far", "start"] {
+        desktop.write_save(v);
+        desktop.agent.after_session(GAME, 60).await.unwrap();
+    }
+    let game = s.game(GAME).await;
+    assert_eq!(game["versions"].as_array().unwrap().len(), 3);
+    assert_eq!(game["head"], game["versions"][0]["meta"]["id"]);
+    assert_eq!(
+        desktop.agent.sync_game(GAME, Mode::Background).await.unwrap(),
+        Outcome::UpToDate
+    );
+    assert_eq!(desktop.read_save().as_deref(), Some("start"));
+}

@@ -41,11 +41,23 @@ pub struct Mark {
     pub pending: bool,
 }
 
+/// What is left of a version removed for good (`gc`): its place in the history.
+#[derive(Serialize, Deserialize, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct Removed {
+    id: String,
+    game: String,
+    parent: Option<String>,
+    merged_from: Option<String>,
+    content_hash: Option<String>,
+}
+
 #[derive(Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 struct ServerState {
     id: String,
     versions: Marks,
+    removed: Vec<Removed>,
 }
 
 /// What `_state/` held; empty where a file is missing or not readable as what it should be.
@@ -53,6 +65,7 @@ struct ServerState {
 pub struct MirrorState {
     server: String,
     pub marks: Marks,
+    pub removed: Vec<Removed>,
     pub heads: Heads,
     /// The files that are there but not readable as what they should be.
     pub damaged: Vec<String>,
@@ -101,6 +114,7 @@ pub async fn read(state: &AppState, remote: &dyn Remote) -> anyhow::Result<Mirro
     Ok(MirrorState {
         server: server.id,
         marks: server.versions,
+        removed: server.removed,
         heads,
         damaged,
     })
@@ -241,6 +255,36 @@ async fn marks(state: &AppState) -> anyhow::Result<Marks> {
         .collect())
 }
 
+async fn removed(state: &AppState) -> anyhow::Result<Vec<Removed>> {
+    Ok(
+        sqlx::query_as(
+            "SELECT id, game, parent, merged_from, content_hash FROM removed_versions ORDER BY id",
+        )
+        .fetch_all(&state.db)
+        .await?,
+    )
+}
+
+/// Brings the history of removed versions back, except of those that are here.
+pub async fn restore_removed(state: &AppState, removed: &[Removed]) -> anyhow::Result<()> {
+    let mut tx = state.db.begin().await?;
+    for r in removed {
+        sqlx::query(
+            "INSERT OR IGNORE INTO removed_versions (id, game, parent, merged_from, content_hash)
+             SELECT ?1, ?2, ?3, ?4, ?5 WHERE NOT EXISTS (SELECT 1 FROM versions WHERE id = ?1)",
+        )
+        .bind(&r.id)
+        .bind(&r.game)
+        .bind(&r.parent)
+        .bind(&r.merged_from)
+        .bind(&r.content_hash)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
 /// The marks of `before` worth writing again for versions this server lacks: a restore may still
 /// bring them back. An empty one says that a mark was taken away; it stays as long as the mirror
 /// holds the version. Only if there are such marks, the mirror is listed to find out.
@@ -276,6 +320,7 @@ pub async fn write_marks(state: &AppState, remote: &dyn Remote, before: Marks) -
     let server = ServerState {
         id: server_id(state).await?,
         versions: before.into_iter().chain(marks(state).await?).collect(),
+        removed: removed(state).await?,
     };
     put_json(state, remote, &server, SERVER).await
 }

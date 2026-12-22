@@ -3,7 +3,7 @@
 
 use spielstand_protocol::{Alert, EventKind, OverwriteReport};
 
-use crate::{app::AppState, db, versions};
+use crate::{app::AppState, db, known, versions};
 
 pub async fn record(state: &AppState, device: &str, report: &OverwriteReport) -> anyhow::Result<()> {
     let lost = versions::meta(&state.db, &report.lost).await?;
@@ -15,25 +15,11 @@ pub async fn record(state: &AppState, device: &str, report: &OverwriteReport) ->
         lost.game == report.game && found.game == report.game,
         "versions of another game"
     );
-    let open: Option<(i64,)> = sqlx::query_as(
-        "SELECT id FROM alerts WHERE game = ? AND device = ? AND lost = ? AND dismissed_at IS NULL",
-    )
-    .bind(&report.game)
-    .bind(device)
-    .bind(&report.lost)
-    .fetch_optional(&state.db)
-    .await?;
-    if open.is_some() {
+    let mut conn = state.db.acquire().await?;
+    if !open_one(&mut conn, device, &report.game, &report.lost, &report.found).await? {
         return Ok(());
     }
-    sqlx::query("INSERT INTO alerts (game, device, lost, found, created_at) VALUES (?, ?, ?, ?, ?)")
-        .bind(&report.game)
-        .bind(device)
-        .bind(&report.lost)
-        .bind(&report.found)
-        .bind(db::now())
-        .execute(&state.db)
-        .await?;
+    drop(conn);
     db::event(
         &state.db,
         Some(device),
@@ -41,6 +27,29 @@ pub async fn record(state: &AppState, device: &str, report: &OverwriteReport) ->
         EventKind::Overwritten,
     )
     .await
+}
+
+/// Opens the alert unless it is open already; whether it is new.
+pub async fn open_one(
+    conn: &mut sqlx::SqliteConnection,
+    device: &str,
+    game: &str,
+    lost: &str,
+    found: &str,
+) -> anyhow::Result<bool> {
+    let done = sqlx::query(
+        "INSERT INTO alerts (game, device, lost, found, created_at) SELECT ?1, ?2, ?3, ?4, ?5
+         WHERE NOT EXISTS (SELECT 1 FROM alerts
+             WHERE game = ?1 AND device = ?2 AND lost = ?3 AND dismissed_at IS NULL)",
+    )
+    .bind(game)
+    .bind(device)
+    .bind(lost)
+    .bind(found)
+    .bind(db::now())
+    .execute(&mut *conn)
+    .await?;
+    Ok(done.rows_affected() == 1)
 }
 
 type AlertRow = (
@@ -94,7 +103,7 @@ pub async fn dismiss(state: &AppState, id: i64) -> anyhow::Result<bool> {
 /// state is `version` or one it descends from are settled. The device has that state again, or
 /// a newer one built on it; bringing the lost one back would now roll the device back.
 pub async fn settle(state: &AppState, device: &str, game: &str, version: &str) -> anyhow::Result<()> {
-    let mut held = crate::known::ancestors(state, version).await?;
+    let mut held = known::ancestors(&mut *state.db.acquire().await?, version).await?;
     held.push(version.to_string());
     for lost in held {
         sqlx::query(

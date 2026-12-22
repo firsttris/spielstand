@@ -7,6 +7,7 @@ use common::{mirror::*, *};
 use reqwest::Method;
 use serde_json::{Value, json};
 use spielstand_protocol::UploadStatus;
+use spielstand_server::{gc, known};
 
 #[tokio::test]
 async fn marks_set_after_the_copy_come_back() {
@@ -229,4 +230,26 @@ async fn a_folder_that_cannot_be_read_is_named() {
         let error = result.unwrap_err().to_string();
         assert!(error.contains("celeste"), "{error}");
     }
+}
+
+#[tokio::test]
+async fn a_version_removed_for_good_still_connects_its_neighbours_after_a_restore() {
+    let (s, a, m, v1, v2) = mirrored().await;
+    let v3 = save(&s, &a, GAME, "three", Some(&v2.id)).await;
+    sqlx::query("UPDATE versions SET deleted_at = '2020-01-01T00:00:00Z' WHERE id = ?")
+        .bind(&v2.id)
+        .execute(&s.state.db)
+        .await
+        .unwrap();
+    assert_eq!(gc::purge(&s.state).await.unwrap(), 1);
+    // A server with its mirror configured removes the copy as well.
+    for end in ["json", "tar.zst"] {
+        std::fs::remove_file(m.path(&format!("hades/{}.{end}", v2.id))).unwrap();
+    }
+    m.sync(&s).await.unwrap();
+
+    let fresh = start().await;
+    m.restore(&fresh).await.unwrap();
+    let mut db = fresh.state.db.acquire().await.unwrap();
+    assert_eq!(known::ancestors(&mut db, &v3.id).await.unwrap(), [v2.id, v1.id]);
 }

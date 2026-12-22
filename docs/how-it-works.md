@@ -99,6 +99,21 @@ then:
 - in *Synchronize* mode, does not upload the older state as the current one; the PC catches up with
   the current state again.
 
+The server checks this too, for a PC that noticed the change while it had no connection: a known
+older state that arrives later is stored and raises the alert, but does not become the current one.
+It is recognised even if its version was [removed](#retention) in the meantime.
+
+Two ways back to an older state are meant, and work as before:
+
+- **You load an old version.** It is the current state from then on.
+- **You start over**, and the new game's first save is the same, byte for byte, as an old one. What
+  a play session leaves behind always counts as progress. Only if the service notices the file
+  while the game is still running does it look like an old save put back: then dismiss the alert,
+  and choose the new game when the page asks which of the two states counts.
+
+If you play on from an older save that another program put back while the PC was offline, the page
+asks as well: both states are kept, neither replaces the other on its own.
+
 The alert offers to load the newer state back onto that PC, or to dismiss it. It goes away on its
 own once the PC holds the newer state again, or a state built on it.
 
@@ -217,4 +232,10 @@ Old versions are thinned out, never the ones that matter:
 - older: one per week.
 
 Never removed: versions you marked *keep*, the current state, every PC's base, open branches and the
-newest version of every PC. Removed versions stay in the server's trash for 30 days.
+newest version of every PC, and the newer state an open alert offers to bring back. Removed versions
+stay in the server's trash for 30 days. If a PC turns out to hold the saves of one of them again, it
+comes back out.
+
+After that the files are gone, but the server still knows where the version stood in the history and
+which saves it held (a checksum). So the versions before and after it stay connected, and its saves
+are still recognised as old if they turn up again.

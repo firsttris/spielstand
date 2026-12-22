@@ -24,11 +24,15 @@ docker/       the image: server, agent binaries, rclone
 
 - **Conflicts** (`core/src/ancestry.rs`, `core/src/compare.rs`, `server/src/conflicts.rs`): the
   chooser's view, every side measured from the common ancestor (`parent`, never time) and compared
-  file by file by SHA-256; versions in the trash still count, ones removed for good end the walk.
+  file by file by SHA-256; versions in the trash still count, and so does
+  the place of ones removed for good, but such an ancestor has no files to compare with.
   "Keep both" (`server/src/keep_both.rs`, `compare::merge`) packs a new version from both
   packages; it has two parents (`parent` = the head, `merged_from` = the branch), which
   `known::ancestors` and `conflicts::parents` follow. An upload's `merged_from` is dropped: only the
   server makes such versions, as the device `spielstand`.
+- **History** (`server/src/known.rs`): which version holds given saves, and whether it grew from what
+  a PC had. `gc.rs` leaves a row in `removed_versions` for every version it removes for good (id,
+  parents, content hash), so everything that follows parents reads both tables.
 - **The decision** (`core/src/decide.rs`) is a pure function of the PC's base, the disk and the
   server's current state; everything around it only collects these and carries out the result.
 - **The plan** (`core/src/plan.rs`) turns the decision and the game's mode into what to do: adopt a
@@ -130,8 +134,10 @@ cargo test -p spielstand-protocol --features ts
 The simulation checks the central promise: whatever happens, every state a game's saves were ever
 in on any PC is still a version. It also clicks the web UI's conflict chooser, sometimes on a
 view that is out of date: a choice or "keep both" must go through exactly when nothing changed
-since, and "keep both" must hold each file as the side that changed it. CI runs 64 histories, a
-nightly job 3000.
+since, and "keep both" must hold each file as the side that changed it. In between, retention
+removes versions and older saves come back: only retention may take a state away, never one in use,
+and an older save becomes the current state only through a play session or a person's choice.
+CI runs 64 histories, a nightly job 3000.
 
 ## Checks
 

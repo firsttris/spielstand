@@ -6,6 +6,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use crate::db::Db;
+
 pub fn path(blobs_dir: &Path, sha: &str) -> PathBuf {
     let prefix = sha.get(..2).unwrap_or("00");
     blobs_dir.join(prefix).join(format!("{sha}.tar.zst"))
@@ -32,6 +34,22 @@ pub async fn store(blobs_dir: &Path, received: Received) -> anyhow::Result<PathB
     }
     received.tmp.persist(&target)?;
     Ok(target)
+}
+
+/// Removes the package `sha` unless a version holds it. Under the database's write lock: an
+/// upload of the same saves either stored its version already, or looks for the package after
+/// this and finds it gone (`versions::insert`).
+pub async fn remove_unused(db: &Db, blobs_dir: &Path, sha: &str) -> anyhow::Result<()> {
+    let mut lock = db.begin_with("BEGIN IMMEDIATE").await?;
+    let (used,): (bool,) = sqlx::query_as("SELECT EXISTS (SELECT 1 FROM versions WHERE blob_sha256 = ?)")
+        .bind(sha)
+        .fetch_one(&mut *lock)
+        .await?;
+    if !used {
+        let _ = tokio::fs::remove_file(path(blobs_dir, sha)).await;
+    }
+    lock.rollback().await?;
+    Ok(())
 }
 
 /// Whether the store holds the package `sha`, whole.

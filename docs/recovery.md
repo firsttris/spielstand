@@ -10,7 +10,7 @@ Spielstand/
     20261017T092958939Z-0a2f18349905.tar.zst   the save files
     20261017T092958939Z-0a2f18349905.json      PC, time, parent, files, hashes
   _state/heads.json                            the current state of every game
-  _state/server.json                           labels, kept versions, open conflicts
+  _state/server.json                           labels, kept versions, open conflicts, the history of removed versions
   _state/heads-20261017T093000000Z-….json      an earlier list of current states (rarely there)
 ```
 

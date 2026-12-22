@@ -18,6 +18,7 @@ pub mod keep_both;
 pub mod known;
 pub mod mirror;
 pub mod modes;
+mod placement;
 pub mod presence;
 pub mod queries;
 pub mod reports;
