@@ -6,13 +6,13 @@ use spielstand_protocol::{AgentSettings, SaveMode, ServerMessage};
 
 use crate::{app::AppState, custom_games, db};
 
-const DEFAULT_MODE: &str = "default_mode";
+pub const DEFAULT_MODE: &str = "default_mode";
 
-fn parse(text: &str) -> SaveMode {
+pub fn parse(text: &str) -> SaveMode {
     serde_json::from_value(serde_json::Value::String(text.into())).unwrap_or_default()
 }
 
-fn name(mode: SaveMode) -> &'static str {
+pub fn name(mode: SaveMode) -> &'static str {
     match mode {
         SaveMode::Sync => "sync",
         SaveMode::Backup => "backup",
@@ -152,6 +152,7 @@ pub async fn agent_settings(state: &AppState, device: &str) -> anyhow::Result<Ag
 pub async fn push(state: &AppState, device: &str) -> anyhow::Result<()> {
     let settings = agent_settings(state, device).await?;
     state.hub.send(device, ServerMessage::Settings { settings });
+    state.mirror_wake.notify_one();
     Ok(())
 }
 
@@ -162,5 +163,6 @@ pub async fn push_all(state: &AppState) -> anyhow::Result<()> {
     for (device,) in devices {
         push(state, &device).await?;
     }
+    state.mirror_wake.notify_one();
     Ok(())
 }

@@ -49,6 +49,7 @@ async fn main() -> anyhow::Result<()> {
             let remote = mirror::remote(&spec, &rclone);
             let restored = mirror::restore(&state, remote.as_ref()).await;
             print_earlier_states(&state, remote.as_ref()).await;
+            print_earlier_settings(remote.as_ref()).await;
             println!("restored {} versions; pair the devices again", restored?);
             Ok(())
         }
@@ -85,6 +86,19 @@ async fn print_earlier_states(state: &AppState, remote: &dyn mirror::Remote) {
             earlier.join("\n- ")
         ),
         Err(e) => eprintln!("the earlier current states in the mirror could not be read: {e:#}"),
+    }
+}
+
+/// Settings a server from an old backup replaced in the mirror.
+async fn print_earlier_settings(remote: &dyn mirror::Remote) {
+    match mirror::earlier_settings(remote).await {
+        Ok(earlier) if earlier.is_empty() => {}
+        Ok(earlier) => println!(
+            "a server from an older backup replaced the settings in the mirror. Compare the modes with the \
+             earlier ones before you pair the PCs:\n- {}",
+            earlier.join("\n- ")
+        ),
+        Err(e) => eprintln!("the earlier settings in the mirror could not be listed: {e:#}"),
     }
 }
 
