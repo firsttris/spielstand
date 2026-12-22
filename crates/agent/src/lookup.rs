@@ -92,6 +92,39 @@ fn unreadable(e: walkdir::Error) -> Option<io::Error> {
     (kind != io::ErrorKind::NotFound).then(|| io::Error::new(kind, e))
 }
 
+/// The error for a folder on the way to what `pattern` matches that cannot be read: the glob leaves
+/// out what is in it. Looked at are the folders a wildcard has to list, and the names after it.
+fn unreadable_on_the_way(pattern: &str, case_sensitive: bool) -> Option<io::Error> {
+    let refused = |e: io::Error| (e.kind() == io::ErrorKind::PermissionDenied).then_some(e);
+    let is_wildcard = |part: &str| part.contains(['*', '?', '[']);
+    let parts: Vec<&str> = pattern.trim_end_matches('/').split('/').collect();
+    let mut from = 0;
+    let ends = (1..parts.len()).filter(|i| is_wildcard(parts[*i]));
+    for end in ends.chain([parts.len()]) {
+        let folders = match from {
+            0 => vec![PathBuf::from("/")],
+            _ => StrictPath::new(parts[..=from].join("/"))
+                .glob_case_sensitive(case_sensitive)
+                .iter()
+                .filter_map(|p| p.as_std_path_buf().ok())
+                .collect(),
+        };
+        let below: PathBuf = parts[from + 1..end].iter().collect();
+        for folder in folders {
+            let folder = folder.join(&below);
+            let looked = match end < parts.len() {
+                true => std::fs::read_dir(&folder).map(|_| ()),
+                false => std::fs::metadata(&folder).map(|_| ()),
+            };
+            if let Some(e) = looked.err().and_then(refused) {
+                return Some(io::Error::new(e.kind(), format!("{}: {e}", folder.display())));
+            }
+        }
+        from = end;
+    }
+    None
+}
+
 type Candidates = HashSet<(StrictPath, Option<bool>)>;
 
 impl Lookup<'_> {
@@ -126,6 +159,16 @@ impl Lookup<'_> {
 
     /// Every save file; an error when a folder cannot be read, as its files are not gone.
     pub fn files(&self, name: &str, game: &Game) -> io::Result<Vec<PathBuf>> {
+        let refused = self
+            .candidates(name, game)
+            .iter()
+            .filter(|(path, _)| !self.filter.is_path_ignored(path))
+            .map(|(path, cs)| (path.render(), cs.unwrap_or(cfg!(target_os = "linux"))))
+            .filter(|(pattern, _)| pattern.starts_with('/'))
+            .find_map(|(pattern, cs)| unreadable_on_the_way(&pattern, cs));
+        if let Some(e) = refused {
+            return Err(e);
+        }
         let mut files = BTreeSet::new();
         let mut unreadable = None;
         self.visit(name, game, |file| match file {
