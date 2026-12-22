@@ -7,6 +7,12 @@
 //! changed on both sides, and then holds each slot as the side that changed it. No conflict is
 //! left open between two states that hold the same saves.
 //!
+//! Each PC has two agents, as in life: the service and the launch wrapper are processes of their
+//! own, with only the files and the database in common. Whatever changes a save here in the
+//! end is the agent loading the server's current state: a step that leaves the disk changed
+//! leaves it with exactly that, and while a game runs no step changes it. A PC's uploads can fail
+//! while the server answers everything else.
+//!
 //! Old versions are also removed in between, at once or after their time in the trash. Only that
 //! may take a state away, never one that is in use, and an older save that comes back never
 //! becomes the current state unless a game wrote it or a person chose it.
@@ -17,11 +23,13 @@ mod common;
 
 use common::{GAME, Pc, pc, server, server_contents};
 use proptest::prelude::*;
-use spielstand_core::retention::Policy;
-use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use spielstand_core::{pack::sha256_hex, retention::Policy};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
-use spielstand_agent::{Choice, Mode, pass::Pass};
+use spielstand_agent::{Agent, Choice, Mode, pass::Pass, running};
 use spielstand_protocol::FileEntry;
 use spielstand_server::gc;
 
@@ -33,14 +41,17 @@ enum Run {
 
 #[derive(Clone, Debug)]
 enum Op {
-    /// Start, play in one of the two save slots, end, through the wrapper.
-    Play(usize, Choice, usize),
+    /// Start, play in one of the two save slots, end, through the wrapper; the service may look at
+    /// the game while it runs, before and after it saved.
+    Play(usize, Choice, usize, bool),
     /// Without the server: play in a slot, end; then the PC is back online and catches up.
     PlayAway(usize, usize),
     /// A slot changes, but the session end is missed (crash, power cut).
     Missed(usize, usize),
     /// The PC loses or regains the server.
     Toggle(usize),
+    /// The server begins or stops refusing the PC's uploads; everything else works.
+    ToggleUploads(usize),
     /// The background service runs its catch-up.
     Background(usize),
     /// The file watcher saw a change and the files went quiet.
@@ -66,6 +77,13 @@ enum Op {
     DecideNow(Option<usize>),
 }
 
+/// Which of a PC's agents takes a step.
+#[derive(Clone, Copy, Debug)]
+enum Process {
+    Service,
+    Wrapper,
+}
+
 /// Every game in the simulation keeps two save slots, one file each.
 const SLOTS: usize = 2;
 
@@ -80,10 +98,12 @@ fn slot(p: usize) -> impl Strategy<Value = usize> {
 
 fn op(pcs: usize) -> impl Strategy<Value = Op> {
     prop_oneof![
-        4 => (0..pcs, choice()).prop_flat_map(|(p, c)| slot(p).prop_map(move |s| Op::Play(p, c, s))),
+        4 => (0..pcs, choice(), any::<bool>())
+            .prop_flat_map(|(p, c, looks)| slot(p).prop_map(move |s| Op::Play(p, c, s, looks))),
         2 => (0..pcs).prop_flat_map(|p| slot(p).prop_map(move |s| Op::PlayAway(p, s))),
         1 => (0..pcs).prop_flat_map(|p| slot(p).prop_map(move |s| Op::Missed(p, s))),
         2 => (0..pcs).prop_map(Op::Toggle),
+        1 => (0..pcs).prop_map(Op::ToggleUploads),
         2 => (0..pcs).prop_map(Op::Background),
         2 => (0..pcs).prop_map(Op::Observe),
         2 => (0..pcs, 0..pcs).prop_map(|(a, b)| Op::Copy(a, b)),
@@ -123,7 +143,11 @@ struct World {
     server: common::Server,
     run: Run,
     pcs: Vec<Pc>,
+    /// The launch wrapper of each PC.
+    wrappers: Vec<Agent>,
     online: Vec<bool>,
+    /// Whose uploads go through.
+    uploads: Vec<bool>,
     /// Every state an agent must keep.
     written: Vec<String>,
     /// One pass per PC for the whole history: background syncs and observations share the
@@ -139,11 +163,15 @@ struct World {
 }
 
 impl World {
-    fn agent(&self, p: usize) -> spielstand_agent::Agent {
+    fn agent(&self, p: usize, process: Process) -> Agent {
+        let agent = match process {
+            Process::Service => &self.pcs[p].agent,
+            Process::Wrapper => &self.wrappers[p],
+        };
         if self.online[p] {
-            self.pcs[p].agent.clone()
+            agent.clone()
         } else {
-            self.pcs[p].offline()
+            common::offline(agent)
         }
     }
 
@@ -180,11 +208,11 @@ impl World {
     /// than a game brought it, and nobody chose it.
     async fn unasked_step<F, Fut>(&mut self, p: usize, label: &str, step: F) -> Result<(), String>
     where
-        F: FnOnce(spielstand_agent::Agent) -> Fut,
+        F: FnOnce(Agent) -> Fut,
         Fut: std::future::Future<Output = Result<(), String>>,
     {
         let (before, seen) = (head(&self.server).await, seen_contents(&self.server).await);
-        self.agent_step(p, label, step).await?;
+        self.agent_step((p, Process::Service), label, step).await?;
         match head(&self.server).await {
             Some(now) if Some(&now.0) != before.as_ref().map(|(id, ..)| id) => {
                 let (id, content, trigger) = now;
@@ -197,15 +225,22 @@ impl World {
         Ok(())
     }
 
-    /// Runs an agent step. What was on the disk has to be kept from then on; in backup mode the
-    /// disk must be the same afterwards.
-    async fn agent_step<F, Fut>(&mut self, p: usize, label: &str, step: F) -> Result<(), String>
+    /// Runs an agent step. What was on the disk has to be kept from then on. Afterwards the disk
+    /// is the same, or, in sync mode, holds the server's current state.
+    async fn agent_step<F, Fut>(
+        &mut self,
+        (p, process): (usize, Process),
+        label: &str,
+        step: F,
+    ) -> Result<(), String>
     where
-        F: FnOnce(spielstand_agent::Agent) -> Fut,
+        F: FnOnce(Agent) -> Fut,
         Fut: std::future::Future<Output = Result<(), String>>,
     {
         let before = self.pcs[p].read_slots();
-        step(self.agent(p)).await.map_err(|e| format!("{label}: {e}"))?;
+        step(self.agent(p, process))
+            .await
+            .map_err(|e| format!("{label}: {e}"))?;
         self.unobserved[p] = Default::default();
         for content in before.values() {
             if !self.written.contains(content) {
@@ -221,13 +256,33 @@ impl World {
         in_use_is_kept(&self.server)
             .await
             .map_err(|e| format!("{label}: {e}"))?;
-        if self.run == Run::Backup && self.pcs[p].read_slots() != before {
+        let after = self.pcs[p].read_slots();
+        if after == before {
+            return Ok(());
+        }
+        if self.run == Run::Backup {
             return Err(format!(
-                "{label}: backup mode changed pc{p}'s saves from {before:?} to {:?}",
-                self.pcs[p].read_slots()
+                "{label}: backup mode changed pc{p}'s saves from {before:?} to {after:?}"
             ));
         }
-        Ok(())
+        let head = match head(&self.server).await {
+            Some((id, ..)) => files_of(&self.server, &id).await,
+            None => BTreeMap::new(),
+        };
+        let expected: BTreeMap<&str, &String> = head
+            .iter()
+            .map(|(path, sha)| (path.rsplit('/').next().unwrap(), sha))
+            .collect();
+        let hashes: BTreeMap<&str, String> = after
+            .iter()
+            .map(|(name, content)| (name.as_str(), sha256_hex(content.as_bytes())))
+            .collect();
+        match hashes.iter().map(|(n, h)| (*n, h)).eq(expected) {
+            true => Ok(()),
+            false => Err(format!(
+                "{label}: pc{p}'s saves went from {before:?} to {after:?}, which is not the head"
+            )),
+        }
     }
 }
 
@@ -237,7 +292,7 @@ async fn start_in_step(w: &mut World) -> Result<(), String> {
     for slot in 0..SLOTS {
         w.replace(0, slot, &format!("start slot {slot}"), true);
     }
-    w.agent_step(0, "start", |a| async move {
+    w.agent_step((0, Process::Wrapper), "start", |a| async move {
         a.after_session(GAME, 60)
             .await
             .map(|_| ())
@@ -250,7 +305,7 @@ async fn start_in_step(w: &mut World) -> Result<(), String> {
                 w.replace(p, slot, &format!("start slot {slot}"), false);
             }
         }
-        w.agent_step(p, "start", |a| async move {
+        w.agent_step((p, Process::Service), "start", |a| async move {
             a.sync_game(GAME, Mode::Background)
                 .await
                 .map(|_| ())
@@ -259,6 +314,67 @@ async fn start_in_step(w: &mut World) -> Result<(), String> {
         .await?;
     }
     Ok(())
+}
+
+/// The game is played through the wrapper: `saved` is a slot and what it holds at the end. If the
+/// service `looks` while the game runs, it changes nothing.
+async fn play(
+    w: &mut World,
+    p: usize,
+    (slot, content): (usize, &str),
+    looks: bool,
+    label: &str,
+) -> Result<(), String> {
+    let running = running::lock(&w.pcs[p].agent.dirs, GAME).unwrap();
+    w.agent_step((p, Process::Wrapper), label, |a| async move {
+        a.prepare_launch(GAME).await;
+        Ok(())
+    })
+    .await?;
+    if looks {
+        service_looks(w, p, label).await?;
+    }
+    w.replace(p, slot, content, true);
+    if looks {
+        service_looks(w, p, label).await?;
+    }
+    w.agent_step((p, Process::Wrapper), label, |a| async move {
+        a.after_session(GAME, 60)
+            .await
+            .map(|_| ())
+            .map_err(|e| format!("{e:#}"))
+    })
+    .await?;
+    drop(running);
+    Ok(())
+}
+
+async fn service_looks(w: &mut World, p: usize, label: &str) -> Result<(), String> {
+    let before = w.pcs[p].read_slots();
+    let pass = w.passes[p].clone();
+    w.agent_step((p, Process::Service), label, |a| async move {
+        a.sync_in(GAME, Mode::Background, Some(&pass))
+            .await
+            .map(|_| ())
+            .map_err(|e| format!("{e:#}"))
+    })
+    .await?;
+    match w.pcs[p].read_slots() == before {
+        true => Ok(()),
+        false => Err(format!(
+            "{label}: the service changed pc{p}'s saves while the game ran"
+        )),
+    }
+}
+
+/// The PC finds the server again: the outbox, if its uploads go through, then the game.
+async fn back_online(agent: Agent) -> Result<(), String> {
+    let _ = agent.flush().await;
+    agent
+        .sync_game(GAME, Mode::Background)
+        .await
+        .map(|_| ())
+        .map_err(|e| format!("{e:#}"))
 }
 
 #[expect(
@@ -279,7 +395,9 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), Stri
         server: s,
         run,
         pcs,
+        wrappers: vec![],
         online: vec![true; n],
+        uploads: vec![true; n],
         written: vec![],
         unobserved: vec![Default::default(); n],
         states: vec![],
@@ -287,6 +405,9 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), Stri
         passes: vec![],
     };
     w.passes = passes(&w.pcs);
+    for pc in &w.pcs {
+        w.wrappers.push(pc.other_process().await);
+    }
     if in_step {
         start_in_step(&mut w).await?;
     }
@@ -294,42 +415,18 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), Stri
     for (step, op) in ops.iter().enumerate() {
         let label = format!("step {step} {op:?}");
         match op.clone() {
-            Op::Play(p, answer, slot) => {
+            Op::Play(p, answer, slot, looks) => {
                 w.pcs[p].ui.answers.lock().unwrap().push_back(answer);
-                w.agent_step(p, &label, |a| async move {
-                    a.prepare_launch(GAME).await;
-                    Ok(())
-                })
-                .await?;
                 let content = format!("pc{p} step {step} slot {slot}");
-                w.replace(p, slot, &content, true);
-                w.agent_step(p, &label, |a| async move {
-                    a.after_session(GAME, 60)
-                        .await
-                        .map(|_| ())
-                        .map_err(|e| format!("{e:#}"))
-                })
-                .await?;
+                play(&mut w, p, (slot, &content), looks, &label).await?;
             }
             Op::PlayAway(p, slot) => {
                 let online = w.online[p];
                 w.online[p] = false;
-                w.agent_step(p, &label, |a| async move {
-                    a.prepare_launch(GAME).await;
-                    Ok(())
-                })
-                .await?;
                 let content = format!("pc{p} step {step} slot {slot} away");
-                w.replace(p, slot, &content, true);
-                w.agent_step(p, &label, |a| async move {
-                    a.after_session(GAME, 60)
-                        .await
-                        .map(|_| ())
-                        .map_err(|e| format!("{e:#}"))
-                })
-                .await?;
+                play(&mut w, p, (slot, &content), false, &label).await?;
                 w.online[p] = true;
-                w.unasked_step(p, &label, sync_after_flush).await?;
+                w.unasked_step(p, &label, back_online).await?;
                 w.online[p] = online;
             }
             Op::Missed(p, slot) => {
@@ -337,6 +434,10 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), Stri
                 w.replace(p, slot, &content, true);
             }
             Op::Toggle(p) => w.online[p] = !w.online[p],
+            Op::ToggleUploads(p) => {
+                w.uploads[p] = !w.uploads[p];
+                w.server.accept_uploads(&w.pcs[p], w.uploads[p]);
+            }
             Op::Background(p) if w.online[p] => {
                 let pass = w.passes[p].clone();
                 w.unasked_step(p, &label, |a| async move {
@@ -379,18 +480,18 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), Stri
                 })
                 .await?;
                 w.online[p] = true;
-                w.unasked_step(p, &label, sync_after_flush).await?;
+                w.unasked_step(p, &label, back_online).await?;
                 w.online[p] = online;
             }
             Op::StartOver(p, answer, k) => {
                 w.pcs[p].ui.answers.lock().unwrap().push_back(answer);
-                w.agent_step(p, &label, |a| async move {
+                w.agent_step((p, Process::Wrapper), &label, |a| async move {
                     a.prepare_launch(GAME).await;
                     Ok(())
                 })
                 .await?;
                 w.put_back(p, k);
-                w.agent_step(p, &label, |a| async move {
+                w.agent_step((p, Process::Wrapper), &label, |a| async move {
                     a.after_session(GAME, 60)
                         .await
                         .map(|_| ())
@@ -442,6 +543,7 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), Stri
     // Everyone comes back and catches up.
     for p in 0..n {
         w.online[p] = true;
+        w.server.accept_uploads(&w.pcs[p], true);
         let label = format!("final pc{p}");
         w.unasked_step(p, &label, sync_after_flush).await?;
     }
@@ -476,7 +578,7 @@ fn passes(pcs: &[Pc]) -> Vec<Arc<Pass>> {
 }
 
 /// The PC sends what waits and catches up.
-async fn sync_after_flush(a: spielstand_agent::Agent) -> Result<(), String> {
+async fn sync_after_flush(a: Agent) -> Result<(), String> {
     let failed = |e: anyhow::Error| format!("{e:#}");
     a.flush().await.map_err(failed)?;
     a.sync_game(GAME, Mode::Background).await.map_err(failed)?;
