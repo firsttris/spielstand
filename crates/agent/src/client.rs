@@ -61,6 +61,16 @@ async fn ok(res: reqwest::Response) -> anyhow::Result<reqwest::Response> {
     .into())
 }
 
+/// What a version is to the server.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Standing {
+    /// It has it, in the trash at least.
+    There,
+    /// It had it once: the current state left it behind.
+    Gone,
+    NeverKnown,
+}
+
 impl Client {
     pub fn new(server: &str, token: &str) -> Self {
         let http = reqwest::Client::builder()
@@ -118,14 +128,13 @@ impl Client {
         Ok(ok(res).await?.json().await?)
     }
 
-    /// Whether the server has version `id`, or had it and removed it. A server too old to tell is
-    /// taken to have had it.
-    pub async fn had(&self, id: &str) -> anyhow::Result<bool> {
+    /// Whether the server has version `id`. One too old to tell is taken to have had it.
+    pub async fn standing(&self, id: &str) -> anyhow::Result<Standing> {
         match self.meta(id).await {
-            Ok(_) => Ok(true),
+            Ok(_) => Ok(Standing::There),
             Err(e) => match e.downcast_ref::<Refused>() {
-                Some(r) if r.code == Some(ErrorCode::VersionNeverKnown) => Ok(false),
-                Some(r) if r.status == 404 => Ok(true),
+                Some(r) if r.code == Some(ErrorCode::VersionNeverKnown) => Ok(Standing::NeverKnown),
+                Some(r) if r.status == 404 => Ok(Standing::Gone),
                 _ => Err(e),
             },
         }

@@ -874,7 +874,11 @@ async fn rebuild(w: &mut World) {
     for (p, slots) in held.into_iter().enumerate() {
         w.only_here[p] = match slots {
             Some(slots) if version_with(&w.server, &slots).await.is_none() => Some(slots),
-            _ => None,
+            Some(_) => None,
+            // Lost already when the server was rebuilt before.
+            None => w.only_here[p]
+                .take()
+                .filter(|slots| *slots == w.pcs[p].read_slots()),
         };
     }
     w.passes = passes(&w.pcs);

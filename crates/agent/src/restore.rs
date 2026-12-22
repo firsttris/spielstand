@@ -103,7 +103,9 @@ impl Agent {
         let previous = match made {
             Some(meta) => Some(meta),
             None => match self.base_version(game).await {
-                Err(e) if is_gone(&e) => Some(self.record_anew(game).await?.ok_or(e)?),
+                Err(e) if is_gone(&e) => {
+                    Some(self.record_anew(game, Trigger::BeforeRestore).await?.ok_or(e)?)
+                }
                 version => version?,
             },
         };
@@ -150,16 +152,20 @@ impl Agent {
     }
 
     /// The disk holds a version the server removed, not knowing that it is in use here (the load of
-    /// it was never reported). It is a version again before it is replaced, and no more than kept:
+    /// it was never reported, or the server was rebuilt). It is a version again, and no more than kept:
     /// this PC only followed the others with it. `None`: there are no saves; the game has no base
     /// then, and the next flow treats it like one that is new here.
-    async fn record_anew(&self, game: &str) -> anyhow::Result<Option<VersionMeta>> {
+    pub(crate) async fn record_anew(
+        &self,
+        game: &str,
+        trigger: Trigger,
+    ) -> anyhow::Result<Option<VersionMeta>> {
         let Some(gone) = self.store.base(game).await? else {
             return Ok(None);
         };
         tracing::warn!("{game}: the server does not have {} any more", gone.version);
         self.store.forget_base(game, &gone.version).await?;
-        let made = self.snapshot(game, Trigger::BeforeRestore, None).await?;
+        let made = self.snapshot(game, trigger, None).await?;
         if let Some(meta) = &made {
             anyhow::ensure!(meta.content_hash == gone.content_hash, Refusal::Changed);
             self.store.set_aside_version(&meta.id).await?;

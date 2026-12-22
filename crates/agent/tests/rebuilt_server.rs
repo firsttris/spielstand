@@ -9,8 +9,12 @@ use common::*;
 use reqwest::Method;
 use serde_json::{Value, json};
 use spielstand_agent::{Agent, Choice, Mode, Outcome, client::Client};
-use spielstand_protocol::{PairRequest, PreviousPairing};
-use spielstand_server::mirror::{self, Remote};
+use spielstand_core::retention::Policy;
+use spielstand_protocol::{PairRequest, PreviousPairing, paths};
+use spielstand_server::{
+    gc,
+    mirror::{self, Remote},
+};
 
 struct Mirror {
     dir: tempfile::TempDir,
@@ -287,6 +291,33 @@ async fn a_pc_that_comes_later_keeps_the_lost_state_too() {
     }
 }
 
+/// Both PCs made the lost state a version again before either heard of the other's.
+#[tokio::test]
+async fn the_same_lost_state_from_two_pcs_is_replaced_on_neither() {
+    let (lost, m) = (server().await, Mirror::new());
+    let (a, mut b) = (pc(&lost, "desktop", false).await, pc(&lost, "deck", false).await);
+    a.write_save("old");
+    sync(&a.agent, Mode::Background).await;
+    m.copy(&lost).await;
+    a.write_save("newest");
+    sync(&a.agent, Mode::Background).await;
+    sync(&b.agent, Mode::Background).await;
+    let s = m.rebuild().await;
+    let agent_a = paired_again(&s, &a).await;
+    b.agent = paired_again(&s, &b).await;
+    // Recorded, but not sent: the server could not say what it knows.
+    s.accept(paths::KNOWN, &b, false);
+    assert_eq!(sync(&b.agent, Mode::Background).await, Outcome::Offline);
+    s.accept(paths::KNOWN, &b, true);
+    sync(&agent_a, Mode::Background).await;
+
+    for _ in 0..2 {
+        let outcome = sync(&b.agent, Mode::Background).await;
+        assert_eq!(b.read_save().as_deref(), Some("newest"), "{outcome:?}");
+    }
+    assert_eq!(s.game(GAME).await["conflict"], true);
+}
+
 /// Only one older version is missing in the mirror (its files were damaged); the current state,
 /// which grew from it, is there. A PC that still has the older one is behind, not apart.
 #[tokio::test]
@@ -374,4 +405,57 @@ async fn a_load_by_hand_keeps_the_lost_state() {
     assert_eq!(pc.read_save().as_deref(), Some("old"));
     assert!(server_contents(&s, GAME).await.contains(&"newest".to_string()));
     assert_eq!(s.game(GAME).await["conflict"], false);
+}
+
+/// A PC that is only backed up still has "old", the others went on. The rebuilt server does not
+/// know that, and retention took "old": to the trash, or for good.
+async fn what_a_pc_holds_is_kept(for_good: bool) {
+    let (lost, m) = (server().await, Mirror::new());
+    let (a, b) = (pc(&lost, "desktop", false).await, pc(&lost, "deck", false).await);
+    lost.set_mode(GAME, Some("backup"), &[&a, &b]).await;
+    for pc in [&a, &b] {
+        pc.write_save("old");
+        sync(&pc.agent, Mode::Background).await;
+    }
+    m.copy(&lost).await;
+    let s = m.rebuild().await;
+    let agent_a = paired_again(&s, &a).await;
+    a.write_save("newer");
+    sync(&agent_a, Mode::Background).await;
+    let everything = Policy {
+        keep_all_days: 0,
+        daily_days: 0,
+    };
+    assert_eq!(gc::trash_expired(&s.state, everything).await.unwrap(), 1);
+    if for_good {
+        sqlx::query("UPDATE versions SET deleted_at = '2020-01-01T00:00:00Z' WHERE deleted_at IS NOT NULL")
+            .execute(&s.state.db)
+            .await
+            .unwrap();
+        assert_eq!(gc::purge(&s.state).await.unwrap(), 1);
+    }
+
+    let agent_b = paired_again(&s, &b).await;
+    assert_eq!(sync(&agent_b, Mode::Background).await, Outcome::UpToDate);
+    gc::trash_expired(&s.state, everything).await.unwrap();
+    let old = agent_b.store.base(GAME).await.unwrap().unwrap().version;
+    let (live,): (bool,) =
+        sqlx::query_as("SELECT EXISTS (SELECT 1 FROM versions WHERE id = ? AND deleted_at IS NULL)")
+            .bind(old)
+            .fetch_one(&s.state.db)
+            .await
+            .unwrap();
+    assert!(live, "the PC's state can be loaded");
+    assert_eq!(s.game(GAME).await["conflict"], false);
+    assert_eq!(b.read_save().as_deref(), Some("old"));
+}
+
+#[tokio::test]
+async fn a_state_in_the_trash_that_a_pc_holds_comes_out_again() {
+    what_a_pc_holds_is_kept(false).await;
+}
+
+#[tokio::test]
+async fn a_removed_state_that_a_pc_holds_is_a_version_again() {
+    what_a_pc_holds_is_kept(true).await;
 }

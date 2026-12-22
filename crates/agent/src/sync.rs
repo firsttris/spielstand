@@ -251,7 +251,7 @@ impl Agent {
         }
         if let Some((base, false)) = asked.base {
             let here = (base, disk.content_hash.as_deref());
-            match self.forget_never_known(game, here, head, &planned.decision).await {
+            match self.settle_lost(game, here, head, &planned.decision).await {
                 Ok(true) => return Ok(Step::Again),
                 Ok(false) => {}
                 Err(e) => {
