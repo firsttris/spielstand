@@ -39,9 +39,9 @@ export function hasCode(error: unknown, code?: ErrorCode): boolean {
   return error instanceof ApiError && error.code !== undefined && (code === undefined || error.code === code);
 }
 
-/** The session ended, or was never there. */
+/** The session ended, or was never there. By the code: a proxy's own 401 says nothing about it. */
 export function isUnauthorized(error: unknown): boolean {
-  return error instanceof ApiError && error.status === 401;
+  return hasCode(error, "unauthorized");
 }
 
 /** What went wrong, in the person's language. */
