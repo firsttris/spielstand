@@ -102,6 +102,7 @@ pub async fn games(state: &AppState) -> anyhow::Result<Vec<GameSummary>> {
     let names = device_names(state).await?;
     let playing = playing_by_game(state).await?;
     let (default_mode, game_modes) = (modes::default_mode(state).await?, modes::game_modes(state).await?);
+    let mut stuck = reports::stuck(state).await?;
     let overwritten: BTreeSet<String> = alerts::open(state, None)
         .await?
         .into_iter()
@@ -151,6 +152,7 @@ pub async fn games(state: &AppState) -> anyhow::Result<Vec<GameSummary>> {
                 conflict: r.try_get::<i64, _>("open")? > 0,
                 playing_on: playing.get(&id).cloned(),
                 behind,
+                stuck: stuck.remove(&id).unwrap_or_default(),
                 overwritten: overwritten.contains(&id),
                 mode: game_modes.get(&id).copied().unwrap_or(default_mode),
                 cover: covers::cover_of(&state.covers, &id),

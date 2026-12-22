@@ -77,7 +77,6 @@ export const api = {
     call<void>("POST", `/api/games/${enc(game)}/resolve`, { version, seen }),
   keepBoth: (game: string, seen: SeenState) =>
     call<void>("POST", `/api/games/${enc(game)}/keep-both`, { seen }),
-  backUp: (game: string, device: string) => call<void>("POST", `/api/games/${enc(game)}/backup`, { device }),
   patchVersion: (id: string, patch: VersionPatch) => call<void>("PATCH", `/api/versions/${enc(id)}`, patch),
   /** Served by this server from its own cache; the browser never loads a picture elsewhere. `tag`
    * changes with the picture, so a new one is not hidden behind the cached one. */

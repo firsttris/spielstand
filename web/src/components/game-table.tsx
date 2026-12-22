@@ -7,6 +7,7 @@ import { GameCover } from "@/components/ui/game-cover";
 import { relative } from "@/lib/format";
 import { gameName } from "@/lib/game-name";
 import { type GameSort, type SortKey, sortKeys } from "@/lib/game-sort";
+import { useNow } from "@/lib/use-now";
 import { m } from "@/paraglide/messages";
 
 const head = "px-3 py-2 text-left text-xs font-medium text-muted-foreground";
@@ -17,6 +18,7 @@ type Sorting = { sort: GameSort; onSort: (key: SortKey) => void };
 
 /** Games as a table; the whole row is clickable through a stretched link in the first cell. */
 export function GameTable({ games, sorting }: { games: GameSummary[]; sorting?: Sorting }) {
+  const now = useNow();
   if (games.length === 0)
     return <p className="px-3 py-6 text-center text-sm text-muted-foreground">{m.games_empty()}</p>;
   return (
@@ -60,7 +62,7 @@ export function GameTable({ games, sorting }: { games: GameSummary[]; sorting?: 
                   <MonitorIcon className="size-3.5 text-muted-foreground" /> {g.headDeviceName ?? "–"}
                 </span>
               </td>
-              <td className={`${cell} text-sm`}>{g.head ? relative(g.head.createdAt) : "–"}</td>
+              <td className={`${cell} text-sm`}>{g.head ? relative(g.head.createdAt, now) : "–"}</td>
               <td className={cell}>
                 <GameStatus game={g} />
               </td>

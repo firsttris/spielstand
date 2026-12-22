@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Device } from "@/bindings/Device";
 import type { GameSummary } from "@/bindings/GameSummary";
-import { needs } from "./needs";
+import { needs, notEverywhere } from "./needs";
 
 const game = (id: string, patch: Partial<GameSummary> = {}): GameSummary => ({
   id,
@@ -12,6 +12,7 @@ const game = (id: string, patch: Partial<GameSummary> = {}): GameSummary => ({
   conflict: false,
   playingOn: null,
   behind: [],
+  stuck: [],
   overwritten: false,
   mode: "sync",
   cover: null,
@@ -33,6 +34,18 @@ describe("needs", () => {
       ["overwritten", "B"],
       ["update", "Desktop"],
     ]);
+  });
+
+  it("lists games stuck on a device after what is in danger, but not ones merely behind", () => {
+    const list = needs(
+      [game("A", { stuck: ["Deck"] }), game("B", { behind: ["Deck"] }), game("C", { overwritten: true })],
+      [device("Desktop", true)],
+    );
+    expect(list.map((n) => n.kind)).toEqual(["overwritten", "stuck", "update"]);
+  });
+
+  it("counts the games that are not at the current state everywhere", () => {
+    expect(notEverywhere([game("A"), game("B", { behind: ["Deck", "Desktop"] })])).toBe(1);
   });
 
   it("is empty when everything is fine", () => {

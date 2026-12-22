@@ -1,5 +1,7 @@
 //! What each device last told the server about its games, for the game page.
 
+use std::collections::BTreeMap;
+
 use spielstand_protocol::{DeviceReport, GameLocation};
 
 use crate::{app::AppState, db};
@@ -22,6 +24,24 @@ pub async fn of_device(state: &AppState, device: &str) -> anyhow::Result<Option<
     Ok(row
         .and_then(|(r,)| r)
         .and_then(|json| serde_json::from_str(&json).ok()))
+}
+
+/// By game, the names of the active devices that reported a problem with it.
+pub async fn stuck(state: &AppState) -> anyhow::Result<BTreeMap<String, Vec<String>>> {
+    let rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT name, report FROM devices
+         WHERE report IS NOT NULL AND removed_at IS NULL AND token_hash IS NOT NULL ORDER BY created_at",
+    )
+    .fetch_all(&state.db)
+    .await?;
+    let mut by_game = BTreeMap::<String, Vec<String>>::new();
+    for (name, json) in rows {
+        let games = serde_json::from_str::<DeviceReport>(&json).map_or_else(|_| Vec::new(), |r| r.games);
+        for report in games.into_iter().filter(|g| g.problem.is_some()) {
+            by_game.entry(report.game).or_default().push(name.clone());
+        }
+    }
+    Ok(by_game)
 }
 
 /// One row per active device: its version of the game and what it reported about it.

@@ -1,4 +1,4 @@
-import { CheckIcon, HistoryIcon, MonitorIcon, TriangleAlertIcon } from "lucide-react";
+import { CheckIcon, CircleHelpIcon, HistoryIcon, MonitorIcon, TriangleAlertIcon } from "lucide-react";
 import type { GameSummary } from "@/bindings/GameSummary";
 import { Badge } from "@/components/ui/badge";
 import { m } from "@/paraglide/messages";
@@ -15,6 +15,12 @@ export function GameStatus({ game }: { game: GameSummary }) {
     return (
       <Badge variant="warning">
         <HistoryIcon /> {m.status_overwritten()}
+      </Badge>
+    );
+  if (game.stuck.length > 0)
+    return (
+      <Badge variant="warning">
+        <CircleHelpIcon /> {m.status_stuck({ devices: game.stuck.join(", ") })}
       </Badge>
     );
   if (game.playingOn)

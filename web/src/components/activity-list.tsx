@@ -7,6 +7,7 @@ import { type DayGroup, groupByDay } from "@/lib/activity";
 import { api } from "@/lib/api";
 import { clockTime, dayName } from "@/lib/format";
 import { namesById } from "@/lib/game-name";
+import { useNow } from "@/lib/use-now";
 import { cn } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
 
@@ -28,10 +29,10 @@ const eventText: Record<EventKind, () => string> = {
   other: m.event_other,
 };
 
-function dayLabel(group: DayGroup<Activity>): string {
+function dayLabel(group: DayGroup<Activity>, now: Date): string {
   if (group.daysAgo === 0) return m.activity_today();
   if (group.daysAgo === 1) return m.activity_yesterday();
-  return dayName(group.items[0]?.item.at ?? group.day);
+  return dayName(group.items[0]?.item.at ?? group.day, now);
 }
 
 /** Events, newest first, under one heading per day; a time stands only where it changes. */
@@ -45,15 +46,16 @@ export function ActivityList({
   heading?: "h2" | "h3";
   className?: string;
 }) {
+  const now = useNow();
   const games = useQuery({ queryKey: ["games"], queryFn: api.games });
   const byId = new Map((games.data ?? []).map((g) => [g.id, g]));
   const name = namesById(games.data);
   return (
     <div className={cn("flex flex-col gap-4", className)}>
-      {groupByDay(items).map((group) => (
+      {groupByDay(items, now).map((group) => (
         <section key={group.day} aria-labelledby={`day-${group.day}`} className="flex flex-col">
           <Heading id={`day-${group.day}`} className="pb-1 text-xs font-medium text-muted-foreground">
-            {dayLabel(group)}
+            {dayLabel(group, now)}
           </Heading>
           <ol className="flex flex-col">
             {group.items.map(({ item: a, showTime }) => {

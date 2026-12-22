@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { CheckIcon, CloudOffIcon, MonitorUpIcon } from "lucide-react";
+import type { GameSummary } from "@/bindings/GameSummary";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { GameCover } from "@/components/ui/game-cover";
@@ -10,6 +11,20 @@ import { m } from "@/paraglide/messages";
 /** The warning colour sits on the button only; the row itself stays calm. */
 const actionClass =
   "border-warning-border bg-warning-muted text-warning hover:bg-warning-muted/70 hover:text-warning";
+
+type GameNeed = Extract<Need, { game: GameSummary }>["kind"];
+
+const gameNeed: Record<GameNeed, (g: GameSummary) => { text: string; action: string }> = {
+  conflict: (g) => ({ text: m.needs_conflict({ game: gameName(g) }), action: m.needs_conflict_action() }),
+  overwritten: (g) => ({
+    text: m.needs_overwritten({ game: gameName(g) }),
+    action: m.needs_overwritten_action(),
+  }),
+  stuck: (g) => ({
+    text: m.needs_stuck({ game: gameName(g), devices: g.stuck.join(", ") }),
+    action: m.needs_stuck_action(),
+  }),
+};
 
 function NeedRow({ need, serverVersion }: { need: Need; serverVersion: string }) {
   if (need.kind === "mirror") {
@@ -44,16 +59,14 @@ function NeedRow({ need, serverVersion }: { need: Need; serverVersion: string })
     );
   }
   const g = need.game;
-  const conflict = need.kind === "conflict";
+  const { text, action } = gameNeed[need.kind](g);
   return (
     <li className="flex flex-wrap items-center gap-3 border-t py-3 first:border-0">
       <GameCover game={g} title={gameName(g)} />
-      <p className="min-w-48 flex-1 text-sm">
-        {conflict ? m.needs_conflict({ game: gameName(g) }) : m.needs_overwritten({ game: gameName(g) })}
-      </p>
+      <p className="min-w-48 flex-1 text-sm">{text}</p>
       <Button size="sm" variant="outline" className={actionClass} asChild>
         <Link to="/games/$gameId" params={{ gameId: g.id }}>
-          {conflict ? m.needs_conflict_action() : m.needs_overwritten_action()}
+          {action}
         </Link>
       </Button>
     </li>
@@ -61,7 +74,16 @@ function NeedRow({ need, serverVersion }: { need: Need; serverVersion: string })
 }
 
 /** One card with everything only the person can settle, one row per case; or a calm line. */
-export function NeedsCard({ needs, serverVersion }: { needs: Need[]; serverVersion: string }) {
+export function NeedsCard({
+  needs,
+  outOfStep,
+  serverVersion,
+}: {
+  needs: Need[];
+  /** Games that are not at the current state on every device. */
+  outOfStep: number;
+  serverVersion: string;
+}) {
   if (needs.length === 0) {
     return (
       <Card className="flex items-center gap-3 px-6 py-4">
@@ -69,8 +91,10 @@ export function NeedsCard({ needs, serverVersion }: { needs: Need[]; serverVersi
           <CheckIcon className="size-4" />
         </span>
         <p className="text-sm">
-          <span className="font-medium">{m.overview_synced()}</span>{" "}
-          <span className="text-muted-foreground">{m.overview_synced_text()}</span>
+          <span className="font-medium">{outOfStep ? m.overview_calm() : m.overview_synced()}</span>{" "}
+          <span className="text-muted-foreground">
+            {outOfStep ? m.overview_out_of_step({ n: outOfStep }) : m.overview_synced_text()}
+          </span>
         </p>
       </Card>
     );

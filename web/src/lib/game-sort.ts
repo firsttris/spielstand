@@ -22,6 +22,7 @@ export const nextSort = (current: GameSort, key: SortKey): GameSort =>
 const attention: ((g: GameSummary) => boolean)[] = [
   (g) => g.conflict,
   (g) => g.overwritten,
+  (g) => g.stuck.length > 0,
   (g) => g.playingOn !== null,
   (g) => g.head === null,
   (g) => g.behind.length > 0,

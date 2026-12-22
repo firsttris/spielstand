@@ -57,6 +57,10 @@ shared! {
         pub playing_on: Option<String>,
         /// Devices whose disk holds an older version than the head.
         pub behind: Vec<String>,
+        /// Devices that reported a problem with the game: nothing is loaded there until a person
+        /// acts (chooses a prefix, starts the emulator once, …).
+        #[serde(default)]
+        pub stuck: Vec<String>,
         /// An open alert: a newer save was replaced by an older one on some device.
         pub overwritten: bool,
         pub mode: SaveMode,

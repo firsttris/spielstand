@@ -119,11 +119,21 @@ Which prefix belongs to a game on a PC is found in this order:
 3. the prefix the saves are in right now,
 4. the prefix the version came from, if the same path exists here.
 
-If several prefixes could fit, nothing is written; the game's page asks which one it is. Once the
+If several prefixes could fit, nothing is written; the game's page asks which one it is, and the
+overview lists the game under *Needs you*. Once the
 game's own prefix (1 or 2) holds saves, saves of the game in other prefixes, such as an old prefix
 it moved out of, are left alone: they are neither backed up as the game's state nor overwritten.
 
 ![Where each PC keeps a game's save](screenshots/locations.png)
+
+## What the overview says
+
+*Needs you* lists what only you can settle: open [conflicts](#conflicts), an older save put over a
+newer one, a game that loads nothing on a PC until you choose its prefix or emulator, start it once
+in the emulator, or look at why loading failed, a failing offsite copy and agents to update.
+A PC that merely holds another state than the current one is not listed: it catches up on its own,
+or is meant to differ (*Back up only*). The overview then says how many games are not at the
+current state on every PC instead of *Everything in sync*.
 
 ## A new PC
 

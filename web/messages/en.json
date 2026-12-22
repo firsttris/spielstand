@@ -76,7 +76,10 @@
   "cover_search": "Search",
   "cover_search_label": "Name",
   "cover_title": "Cover",
+  "custom_adding": "Add a custom game",
+  "custom_cancel": "Cancel",
   "custom_edit": "Edit",
+  "custom_editing": "Edit {game}",
   "custom_empty": "No custom games yet. A PC proposes one with spielstand-agent custom add, for example from Claude Code (spielstand-agent skill install).",
   "custom_everywhere": "Every PC",
   "custom_extends": "Adds to a known game",
@@ -84,9 +87,11 @@
   "custom_kind_extend": "Adds to a game of the manifest",
   "custom_kind_new": "New game",
   "custom_name": "Name of the game",
+  "custom_name_fixed": "The name stays, as the versions belong to it. For another name, add a new game.",
   "custom_paths": "Paths",
   "custom_proposed": "Proposed by {device}, in effect only there",
   "custom_remove": "Remove",
+  "custom_remove_confirm": "Remove {game} from the custom games? Its versions stay, but no PC backs up these paths any more.",
   "custom_save": "Save for every PC",
   "custom_take_over": "Take over for every PC",
   "custom_text": "Games Spielstand does not find on its own, or more places for a known game. One path per line, with the Ludusavi manifest's placeholders, e.g. <xdgData>/Game/saves or <winAppData>/Game. What is here applies on every PC.",
@@ -310,10 +315,23 @@
   "needs_mirror_action": "Go to settings",
   "needs_overwritten": "Another program put an older save of {game} over a newer one. The newer one is saved.",
   "needs_overwritten_action": "Review",
+  "needs_stuck": "{game} syncs on {devices} only once you have settled something there.",
+  "needs_stuck_action": "Settle",
   "needs_title": "Needs you",
   "needs_update": "{device} runs agent {from}, the server {to}.",
   "needs_update_action": "Go to device",
   "on_devices": "on {devices}",
+  "overview_calm": "Nothing needs you right now.",
+  "overview_out_of_step": [
+    {
+      "declarations": ["input n", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "{n} game is not at the current state on every PC.",
+        "nPlural=other": "{n} games are not at the current state on every PC."
+      }
+    }
+  ],
   "overview_synced": "Everything in sync",
   "overview_synced_text": "Nothing needs you right now.",
   "pair_done": "{device} is paired.",
@@ -397,6 +415,7 @@
   ],
   "status_overwritten": "Older state put back",
   "status_playing": "Running on {device}",
+  "status_stuck": "Needs you: {devices}",
   "status_synced": "In sync",
   "status_versions": [
     {
