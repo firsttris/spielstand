@@ -12,7 +12,7 @@ use spielstand_agent::{
     desktop::Desktop,
     emulators::{Xdg, scanner::WithEmulators},
     engine::{Download, Ludusavi, Scanner},
-    gate, inspect, settings, skill, text,
+    gate, inspect, settings, skill, stop, text,
 };
 use spielstand_protocol::CustomGame;
 
@@ -286,6 +286,7 @@ pub enum Keep {
 /// does not hold up the others; it makes the command fail at the end.
 pub async fn sync(dirs: &Dirs, game: Option<String>) -> anyhow::Result<()> {
     let agent = spielstand_agent::open(dirs.clone(), scanner(dirs)?, Arc::new(Desktop)).await?;
+    stop::only_between_writes(&agent)?;
     let games = match game {
         Some(g) => vec![g],
         None => agent.store.tracked_games().await?,
@@ -315,6 +316,7 @@ pub async fn sync(dirs: &Dirs, game: Option<String>) -> anyhow::Result<()> {
 
 pub async fn conflict(dirs: &Dirs, game: &str, keep: Keep) -> anyhow::Result<()> {
     let agent = inspector(dirs).await?;
+    stop::only_between_writes(&agent)?;
     // Loading writes the saves; a running game is never touched.
     if keep == Keep::Theirs && agent.is_running(game) {
         refuse(&format!(

@@ -50,13 +50,23 @@ pub(crate) fn save_files(scanner: &dyn Scanner, game: &str) -> Vec<PathBuf> {
     only_saves(scanner, game, scanner.save_files(game))
 }
 
-fn only_saves(scanner: &dyn Scanner, game: &str, mut files: Vec<PathBuf>) -> Vec<PathBuf> {
+/// [`save_files`] with those in other prefixes, whether or not the game's own one has any now.
+pub(crate) fn every_save_file(scanner: &dyn Scanner, game: &str) -> Vec<PathBuf> {
+    without_own_and_protected(scanner, scanner.save_files(game))
+}
+
+fn without_own_and_protected(scanner: &dyn Scanner, mut files: Vec<PathBuf>) -> Vec<PathBuf> {
     let home = scanner.anchors().home;
     files.retain(|f| {
         !is_staging(f)
             && !custom::is_protected_file(f, &home)
             && !custom::is_protected_file(&real_path(f), &real_path(&home))
     });
+    files
+}
+
+fn only_saves(scanner: &dyn Scanner, game: &str, files: Vec<PathBuf>) -> Vec<PathBuf> {
+    let mut files = without_own_and_protected(scanner, files);
     if let Some(own) = scanner.own_prefix(game)
         && files.iter().any(|f| in_prefix(f, &own))
     {

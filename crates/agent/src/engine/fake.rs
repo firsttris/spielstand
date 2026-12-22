@@ -35,7 +35,12 @@ pub struct FakeScanner {
     pub passes: Arc<std::sync::atomic::AtomicUsize>,
     /// Whether looking through the disk waits.
     pub paused: Arc<std::sync::atomic::AtomicBool>,
+    /// Asked at every look for one game's saves whether the process dies there.
+    pub dies: Dies,
 }
+
+/// Says when the process of an agent dies: unlike an error, that leaves everything as it is.
+pub type Dies = Arc<std::sync::Mutex<Option<Box<dyn FnMut() -> bool + Send>>>>;
 
 impl FakeScanner {
     fn profile_dirs(&self, game: &str) -> Vec<PathBuf> {
@@ -82,6 +87,11 @@ impl Scanner for FakeScanner {
         anchors
     }
     fn save_files(&self, game: &str) -> Vec<PathBuf> {
+        let dies = self.dies.lock().unwrap().as_mut().is_some_and(|dies| dies());
+        if dies {
+            // Without a message: nothing is wrong with the test.
+            std::panic::resume_unwind(Box::new("the process died"));
+        }
         self.looked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.save_places(game)
     }

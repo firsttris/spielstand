@@ -8,6 +8,7 @@ use spielstand_protocol::{GameProblem, Trigger, VersionMeta};
 use crate::{
     agent::Agent,
     gate::{self, Refusal},
+    journal,
     status::Work,
     store::Base,
     sync::Mode,
@@ -100,9 +101,15 @@ impl Agent {
             None => self.base_version(game).await?,
         };
         let content_hash = self.store.base(game).await?.map(|b| b.content_hash);
+        // Until the base says what the disk holds, this process does not stop on its own.
+        let writing = self.writes.clone().read_owned().await;
         let agent = self.clone();
+        let base = Base {
+            version: meta.id.clone(),
+            content_hash: meta.content_hash.clone(),
+        };
         let (meta, blob, prefix) = (meta.clone(), blob.to_path_buf(), prefix.map(Path::to_path_buf));
-        tokio::task::spawn_blocking(move || {
+        let writing = tokio::task::spawn_blocking(move || {
             let disk = Disk {
                 dirs: &agent.dirs,
                 scanner: agent.scanner.as_ref(),
@@ -118,22 +125,20 @@ impl Agent {
                 blob: &blob,
             };
             write::write_or_roll_back(disk, new, &before, || agent.turn_to_write(&meta.game, mode))
+                .map(|()| writing)
         })
-        .await?
+        .await??;
+        self.store.set_base(game, &base).await?;
+        drop(writing);
+        if let Err(e) = journal::remove(&self.dirs, game) {
+            tracing::warn!("{game}: keeping the record of a finished load: {e:#}");
+        }
+        Ok(())
     }
 
     async fn loaded(&self, meta: &VersionMeta) -> anyhow::Result<()> {
         self.set_problem(&meta.game, None);
         self.places_changed.notify_one();
-        self.store
-            .set_base(
-                &meta.game,
-                &Base {
-                    version: meta.id.clone(),
-                    content_hash: meta.content_hash.clone(),
-                },
-            )
-            .await?;
         if let Err(e) = self.client.report_base(&meta.game, &meta.id).await {
             tracing::warn!("report base: {e:#}");
         }

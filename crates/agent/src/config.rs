@@ -65,6 +65,10 @@ impl Dirs {
     pub fn locks(&self) -> PathBuf {
         self.data.join("locks")
     }
+    /// What each load is about to change, until it is over (see `journal`).
+    pub fn loads(&self) -> PathBuf {
+        self.data.join("loads")
+    }
     /// Its time is when the agent last looked through the whole manifest.
     pub fn last_full_scan(&self) -> PathBuf {
         self.data.join("last-full-scan")

@@ -58,7 +58,7 @@ impl Fixture {
             game: "G".into(),
             parent: None,
             device: "d".into(),
-            created_at: Utc::now(),
+            created_at: chrono::Utc::now(),
             trigger: spielstand_protocol::Trigger::Manual,
             session_seconds: None,
             content_hash: packed.content_hash,
@@ -94,12 +94,11 @@ impl Fixture {
     }
 
     fn trashed(&self) -> Vec<String> {
-        let Ok(writes) = std::fs::read_dir(self.dirs.trash()) else {
-            return vec![];
-        };
-        writes
-            .flat_map(|w| std::fs::read_dir(w.unwrap().path()).unwrap())
-            .map(|f| std::fs::read_to_string(f.unwrap().path()).unwrap())
+        walkdir::WalkDir::new(self.dirs.trash())
+            .into_iter()
+            .filter_map(Result::ok)
+            .filter(|e| e.file_type().is_file())
+            .map(|e| std::fs::read_to_string(e.path()).unwrap())
             .collect()
     }
 
@@ -148,13 +147,16 @@ fn saves_that_changed_after_the_backup_are_not_written_over() {
     assert!(!f.staged() && f.trashed().is_empty());
 }
 
+/// The same place several times within a second.
 #[test]
 fn nothing_in_the_trash_is_written_over() {
     let f = Fixture::new();
-    let mut trash = Trash::new(&f.dirs, "G", std::iter::empty());
+    let empty = f.version("other", &[("known/b", "b")]);
     for content in ["first", "second", "third"] {
+        let _ = std::fs::remove_file(f.file("known/b"));
         std::fs::write(f.file("known/a"), content).unwrap();
-        trash.take(&f.file("known/a")).unwrap();
+        let there = f.version(content, &[("known/a", content)]);
+        f.write(&empty, &there).unwrap();
     }
     let mut kept = f.trashed();
     kept.sort();
@@ -207,4 +209,31 @@ fn a_file_with_a_path_longer_than_a_file_name_goes_to_the_trash() {
     assert_eq!(f.read("known/a").as_deref(), Some("new"));
     assert_eq!(f.read(&deep), None);
     assert_eq!(f.trashed(), ["old"]);
+}
+
+/// Without a state from before there is nothing to put back: what the failed write brought
+/// does not stay as if it were a save of this PC.
+#[test]
+fn a_first_load_that_fails_leaves_no_files() {
+    let f = Fixture::new();
+    let new = f.version("new", &[("known/a", "a"), ("unseen/b", "b")]);
+    let disk = Disk {
+        dirs: &f.dirs,
+        scanner: &f.scanner,
+        prefix: None,
+    };
+    let before = Before {
+        content_hash: None,
+        version: None,
+        package: &|_| unreachable!(),
+    };
+    let package = Package {
+        meta: &new.0,
+        blob: &new.1,
+    };
+    let turn = || locks::write_turn(&f.dirs, "G", locks::WRITE_WAIT);
+    assert!(write_or_roll_back(disk, package, &before, turn).is_err());
+    assert_eq!((f.read("known/a"), f.read("unseen/b")), (None, None));
+    assert_eq!(f.trashed().len(), 2);
+    assert!(journal::games(&f.dirs).is_empty(), "nothing is left to settle");
 }

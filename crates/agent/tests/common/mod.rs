@@ -6,7 +6,10 @@ pub mod front;
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
@@ -15,7 +18,7 @@ use spielstand_agent::{
     Agent, Choice, Ui,
     client::Client,
     config::{AgentConfig, Dirs},
-    engine::{FakeScanner, Scanner},
+    engine::{Dies, FakeScanner, Scanner},
     settings::Sources,
     store::Store,
 };
@@ -127,7 +130,14 @@ pub struct Pc {
     pub ui: Arc<Scripted>,
     pub home: PathBuf,
     pub server_url: String,
+    /// When this PC's agents die, if its disk is a [`FakeScanner`] made by [`pc_with`].
+    pub dies: Dies,
 }
+
+/// The looks for a game's saves during one load: when it is about to change the disk, and when
+/// it changed every file but did not note that yet.
+pub const STAGED: usize = 1;
+pub const WRITTEN: usize = 4;
 
 impl Pc {
     pub fn save_file(&self) -> PathBuf {
@@ -166,6 +176,22 @@ impl Pc {
                 (name, std::fs::read_to_string(&p).unwrap())
             })
             .collect()
+    }
+
+    /// The next load on this PC does not end: its process dies at `look` ([`STAGED`],
+    /// [`WRITTEN`]). Says afterwards whether it did.
+    pub fn cut_power_at(&self, look: usize) -> Arc<AtomicBool> {
+        let (dirs, died) = (self.agent.dirs.clone(), Arc::new(AtomicBool::new(false)));
+        let (mut looks, says) = (0, died.clone());
+        *self.dies.lock().unwrap() = Some(Box::new(move || {
+            looks += usize::from(!spielstand_agent::journal::games(&dirs).is_empty());
+            looks == look && !says.swap(true, Ordering::SeqCst)
+        }));
+        died
+    }
+
+    pub fn power_is_back(&self) {
+        *self.dies.lock().unwrap() = None;
     }
 
     /// The same PC, but the server can't be reached.
@@ -216,11 +242,14 @@ pub async fn pc(server: &Server, name: &str, steam_cloud: bool) -> Pc {
 
 /// A paired PC whose disk and outside programs `setup` describes, given its home folder.
 pub async fn pc_with(server: &Server, name: &str, setup: impl FnOnce(&Path) -> (FakeScanner, Sources)) -> Pc {
-    pc_with_scanner(server, name, |home| {
-        let (scanner, sources) = setup(home);
+    let dies = Dies::default();
+    let pc = pc_with_scanner(server, name, |home| {
+        let (mut scanner, sources) = setup(home);
+        scanner.dies = dies.clone();
         (Arc::new(scanner) as Arc<dyn Scanner>, sources)
     })
-    .await
+    .await;
+    Pc { dies, ..pc }
 }
 
 /// Like [`pc_with`], with any scanner (e.g. the fake disk with the Switch emulators added).
@@ -277,6 +306,7 @@ pub async fn pc_with_scanner(
         ui,
         home,
         server_url: server.url.clone(),
+        dies: Dies::default(),
     }
 }
 

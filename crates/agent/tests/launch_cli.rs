@@ -8,7 +8,7 @@ use common::cli::Cli;
 use spielstand_agent::{
     Mode,
     engine::FakeScanner,
-    running,
+    journal, locks, running,
     settings::Sources,
     store::{Base, Store},
 };
@@ -142,4 +142,64 @@ async fn a_killed_wrapper_leaves_no_running_game_behind() {
     assert!(running::wrapped(&cli.dirs()).is_empty());
     let ran = cli.run(&["sync", "Hades"]).await;
     assert!(ran.ok && !ran.stdout.contains("läuft gerade"), "{}", ran.stdout);
+}
+
+fn terminate(process: &tokio::process::Child) {
+    let pid = process.id().unwrap() as i32;
+    // SAFETY: a signal to a child this test started and has not waited for.
+    unsafe { libc::kill(pid, libc::SIGTERM) };
+}
+
+/// systemd stops the service, or the person the command, while a save is being written.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_process_told_to_stop_ends_its_write_first() {
+    use std::os::unix::process::ExitStatusExt;
+
+    let server = common::server().await;
+    let cli = Cli::paired(&server).await;
+    let deck = deck(&server).await;
+    cli.save(HADES, "one");
+    assert!(cli.run(&["sync", "Hades"]).await.ok);
+    play(&deck, "Hades", HADES, "two").await;
+    let dirs = cli.dirs();
+    let turn = locks::write_turn(&dirs, "Hades", locks::WRITE_WAIT).unwrap();
+    let mut sync = cli.command(&["sync", "Hades"]).spawn().unwrap();
+    until("the write is about to begin", || {
+        !journal::games(&dirs).is_empty()
+    })
+    .await;
+    terminate(&sync);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(sync.try_wait().unwrap().is_none(), "it still writes");
+    drop(turn);
+    let status = sync.wait().await.unwrap();
+    assert_eq!(status.signal(), Some(libc::SIGTERM));
+    assert_eq!(cli.read(HADES).as_deref(), Some("two"));
+    let store = Store::open(&dirs.db()).await.unwrap();
+    let head = server.game("Hades").await["head"].as_str().unwrap().to_string();
+    assert_eq!(store.base("Hades").await.unwrap().unwrap().version, head);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_wrapper_told_to_stop_during_the_game_ends_at_once() {
+    use std::os::unix::process::ExitStatusExt;
+
+    let server = common::server().await;
+    let cli = Cli::paired(&server).await;
+    let mut wrapper = cli
+        .command(&[
+            "launch",
+            "--game",
+            "Hades",
+            "--",
+            "sh",
+            "-c",
+            "echo > \"$HOME/up\"; sleep 3",
+        ])
+        .spawn()
+        .unwrap();
+    until("the game runs", || cli.read("up").is_some()).await;
+    terminate(&wrapper);
+    let ended = tokio::time::timeout(Duration::from_secs(2), wrapper.wait()).await;
+    assert_eq!(ended.unwrap().unwrap().signal(), Some(libc::SIGTERM));
 }

@@ -68,6 +68,9 @@ impl Agent {
     /// server's pushes and the catch-up run side by side, the launch wrapper and the command
     /// line in processes of their own; interleaved on one game, a flow can decide on heads
     /// fetched before another one recorded a change, and fast-forward over it.
+    ///
+    /// Whoever gets it first after a crash settles what a load left behind, so no flow ever takes
+    /// a mixture of two versions for a state of its own.
     pub(crate) async fn lock_game(&self, game: &str, mode: Mode) -> anyhow::Result<Working> {
         let flow = self
             .games_in_work
@@ -81,10 +84,12 @@ impl Agent {
             _ => FLOW_WAIT + Duration::from_secs(self.config.question_seconds),
         };
         let between_flows = flow.lock_owned().await;
-        Ok(Working {
+        let working = Working {
             _between_processes: locks::work(&self.dirs, game, patience).await?,
             _between_flows: between_flows,
-        })
+        };
+        self.settle(game, mode).await?;
+        Ok(working)
     }
 
     /// The games' install folders, read again now.

@@ -135,20 +135,31 @@ async fn on_message(agent: &Agent, message: ServerMessage, playing: &Playing, lo
     }
 }
 
-/// Never while a game runs: its saves are backed up when it ends, by this agent.
+async fn not_updated(agent: &Agent) {
+    agent
+        .ui
+        .info(
+            "Spielstand-Agent nicht aktualisiert",
+            "Gerade läuft ein Spiel. Beende es und versuche es erneut.",
+        )
+        .await;
+}
+
+/// Never while a game runs: its saves are backed up when it ends, by this agent. Nor while a save
+/// is being written: the new program takes this one's place at once.
 async fn update(agent: &Agent, playing: &Playing) -> anyhow::Result<()> {
     if any_game_runs(agent, playing) {
-        agent
-            .ui
-            .info(
-                "Spielstand-Agent nicht aktualisiert",
-                "Gerade läuft ein Spiel. Beende es und versuche es erneut.",
-            )
-            .await;
+        not_updated(agent).await;
         return Ok(());
     }
     let exe = update::current_exe()?;
     let binary = agent.client.agent_binary().await?;
+    let _no_write = agent.no_write_under_way().await?;
+    // The download can take minutes.
+    if any_game_runs(agent, playing) {
+        not_updated(agent).await;
+        return Ok(());
+    }
     let version = update::replace(&exe, &binary).await?;
     tracing::info!("updated to {version}, restarting");
     Err(update::restart(&exe))
@@ -455,7 +466,10 @@ pub async fn run_with(agent: Agent, timings: Timings) -> anyhow::Result<()> {
     // it "online" and the agent's version in the web UI) nor the save watcher waits for it. A
     // game it finds makes the watcher work out its folders again (`places_changed`).
     let (a, p, t, l) = (agent.clone(), playing.clone(), timings.clone(), look.clone());
-    tasks.spawn(async move { keep_looking(&a, &p, &t, &l).await });
+    tasks.spawn(async move {
+        a.settle_all().await;
+        keep_looking(&a, &p, &t, &l).await;
+    });
 
     let (a, t) = (agent.clone(), timings.clone());
     tasks.spawn(async move {

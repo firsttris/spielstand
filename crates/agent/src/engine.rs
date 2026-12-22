@@ -25,7 +25,7 @@ use spielstand_protocol::CustomGame;
 mod fake;
 mod manifest;
 mod scanner;
-pub use fake::FakeScanner;
+pub use fake::{Dies, FakeScanner};
 pub use manifest::Download;
 pub use scanner::{ScanPass, Scanner, normalize_title};
 

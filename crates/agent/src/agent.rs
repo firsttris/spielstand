@@ -56,6 +56,8 @@ pub struct Agent {
     pub(crate) conflicts_told: Arc<Mutex<BTreeSet<String>>>,
     /// The games not loaded because another program syncs the folder they go to.
     pub(crate) held_back: Arc<Mutex<BTreeMap<String, HeldBack>>>,
+    /// Shared by the writes under way, see [`Agent::no_write_under_way`].
+    pub(crate) writes: Arc<tokio::sync::RwLock<()>>,
 }
 
 /// The games Laufzeit has with a prefix: by the manifest's titles, and by their names normalized.
@@ -103,6 +105,7 @@ impl Agent {
             transfer_limit: None,
             conflicts_told: Arc::default(),
             held_back: Arc::default(),
+            writes: Arc::default(),
         };
         agent.configure_scanner();
         agent

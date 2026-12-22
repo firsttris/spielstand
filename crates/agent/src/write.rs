@@ -4,14 +4,14 @@
 //! staged next to each target and checked, then, in the game's turn to be written (see `gate`),
 //! swapped in, if the disk still holds what was backed up. Files the version does not have go to
 //! the agent's trash, never away; so does a file in a target's place that is in no version. If
-//! any step fails, the state from before is put back.
+//! any step fails, the state from before is put back; if the process ends in between, `settle` does
+//! that later, by the record in `journal`.
 
 use std::{
     collections::BTreeSet,
     path::{Path, PathBuf},
 };
 
-use chrono::Utc;
 use spielstand_core::{
     custom,
     pack::{self, Source},
@@ -22,11 +22,13 @@ use spielstand_protocol::VersionMeta;
 use crate::{
     anchored,
     config::Dirs,
-    disk::{self, STAGING, in_prefix, real_path},
+    disk::{self, in_prefix, real_path},
     engine::Scanner,
     gate::Refusal,
+    journal::{self, Change, Load, Place},
     locks::Held,
     prefixes,
+    swap::{self, Seen, staged_name},
 };
 
 /// The disk a version is written to; `prefix` is the game's prefix here.
@@ -98,36 +100,13 @@ pub fn targets(
         .collect()
 }
 
-struct Planned {
-    target: PathBuf,
-    staged: PathBuf,
-}
-
 /// New files next to their targets; the ones not swapped in are gone when this is dropped.
-struct Staged(Vec<Planned>);
+struct Staged<'a>(&'a Load);
 
-impl Staged {
-    /// The targets that hold their new file already.
-    fn swapped_in(&self) -> Vec<PathBuf> {
-        let swapped = |p: &&Planned| p.staged.symlink_metadata().is_err() && p.target.is_file();
-        self.0.iter().filter(swapped).map(|p| p.target.clone()).collect()
-    }
-}
-
-impl Drop for Staged {
+impl Drop for Staged<'_> {
     fn drop(&mut self) {
-        for p in &self.0 {
-            let _ = std::fs::remove_file(&p.staged);
-        }
+        swap::remove_staged(self.0);
     }
-}
-
-fn staged_name(target: &Path) -> PathBuf {
-    let name = target
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_default();
-    target.with_file_name(format!(".{name}{STAGING}"))
 }
 
 /// Whoever made the version, nothing is written where keys and passwords are.
@@ -144,21 +123,14 @@ fn refuse_protected(places: &[(String, PathBuf)], home: &Path) -> anyhow::Result
     }
 }
 
-fn stage(disk: Disk<'_>, package: Package<'_>, places: &[(String, PathBuf)]) -> anyhow::Result<Staged> {
+fn stage(package: Package<'_>, places: &[(String, PathBuf)]) -> anyhow::Result<()> {
     let files = &package.meta.files;
     let contents = pack::unpack(package.blob, files)?;
-    let mut staged = Staged(Vec::with_capacity(places.len()));
-    refuse_protected(places, &disk.scanner.anchors().home)?;
     for (portable, target) in places {
         if let Some(dir) = target.parent() {
             std::fs::create_dir_all(dir)?;
         }
         let new = staged_name(target);
-        // Known before it is written: a full disk leaves a part of it.
-        staged.0.push(Planned {
-            target: target.clone(),
-            staged: new.clone(),
-        });
         std::fs::write(&new, &contents[portable])?;
         std::fs::File::open(&new)?.sync_all()?;
         anyhow::ensure!(
@@ -168,95 +140,6 @@ fn stage(disk: Disk<'_>, package: Package<'_>, places: &[(String, PathBuf)]) -> 
             "staged {} does not match",
             target.display()
         );
-    }
-    Ok(staged)
-}
-
-/// Files of one write that are kept in the trash.
-struct Trash {
-    dir: PathBuf,
-    /// The contents that are in a version: replacing them loses nothing.
-    versioned: BTreeSet<String>,
-    /// What is in no version, with where it was: put back if the write fails.
-    only_here: Vec<(PathBuf, PathBuf)>,
-}
-
-impl Trash {
-    fn new(dirs: &Dirs, game: &str, versions: impl Iterator<Item = VersionMeta>) -> Self {
-        Self {
-            dir: dirs.trash().join(format!(
-                "{}-{}",
-                Utc::now().format("%Y%m%dT%H%M%S"),
-                spielstand_core::slug(game)
-            )),
-            versioned: versions.flat_map(|m| m.files).map(|f| f.sha256).collect(),
-            only_here: vec![],
-        }
-    }
-
-    /// Whether the content of `file` is in a version; a file that changes while it is read is not.
-    fn is_versioned(&self, file: &Path) -> bool {
-        let source = [Source {
-            portable: String::new(),
-            path: file.to_path_buf(),
-        }];
-        pack::fingerprints(&source).is_ok_and(|before| {
-            pack::sha256_file(file).is_ok_and(|sha| self.versioned.contains(&sha))
-                && pack::check_sources(&source, &before).is_ok()
-        })
-    }
-
-    fn take(&mut self, file: &Path) -> anyhow::Result<()> {
-        let versioned = self.is_versioned(file);
-        std::fs::create_dir_all(&self.dir)?;
-        let name = trash_name(file);
-        // Never over what is there: a second write in the same second, or `a/b` and `a_b`.
-        let kept = std::iter::once(self.dir.join(&name))
-            .chain((2..).map(|n| self.dir.join(format!("{name}~{n}"))))
-            .find(|p| p.symlink_metadata().is_err())
-            .expect("the numbers do not end");
-        move_file(file, &kept)?;
-        if !versioned {
-            self.only_here.push((kept, file.to_path_buf()));
-        }
-        Ok(())
-    }
-
-    /// Puts the files that are in no version back where they were.
-    fn give_back(&mut self) -> anyhow::Result<()> {
-        let failed: Vec<String> = std::mem::take(&mut self.only_here)
-            .into_iter()
-            .filter_map(|(kept, place)| {
-                let e = move_file(&kept, &place).err()?;
-                Some(format!("{} stays in {}: {e:#}", place.display(), kept.display()))
-            })
-            .collect();
-        anyhow::ensure!(failed.is_empty(), "{}", failed.join("; "));
-        Ok(())
-    }
-}
-
-/// The longest name in the trash; file systems take 255 bytes, and a number may follow.
-const TRASH_NAME: usize = 200;
-
-/// The whole path as one name; of a longer one the end, after a hash of all of it.
-fn trash_name(file: &Path) -> String {
-    let name = file.to_string_lossy().replace(['/', '\\'], "_");
-    if name.len() <= TRASH_NAME {
-        return name;
-    }
-    let hash = &pack::sha256_hex(name.as_bytes())[..16];
-    let start = (name.len() + hash.len() + 1 - TRASH_NAME..)
-        .find(|at| name.is_char_boundary(*at))
-        .expect("the end is a boundary");
-    format!("{hash}_{}", &name[start..])
-}
-
-/// Also to another file system.
-fn move_file(from: &Path, to: &Path) -> anyhow::Result<()> {
-    if std::fs::rename(from, to).is_err() {
-        std::fs::copy(from, to)?;
-        std::fs::remove_file(from)?;
     }
     Ok(())
 }
@@ -287,22 +170,59 @@ fn extras(disk: Disk<'_>, game: &str, places: &[(String, PathBuf)]) -> Vec<PathB
         .collect()
 }
 
-fn swap_in(
-    disk: Disk<'_>,
-    meta: &VersionMeta,
-    places: &[(String, PathBuf)],
-    staged: &Staged,
-    trash: &mut Trash,
-) -> anyhow::Result<()> {
-    for extra in extras(disk, &meta.game, places) {
-        trash.take(&extra)?;
-    }
-    for p in &staged.0 {
-        if p.target.is_file() && !trash.is_versioned(&p.target) {
-            trash.take(&p.target)?;
-        }
-        std::fs::rename(&p.staged, &p.target)?;
-    }
+/// What `new` will change, before anything on the disk is touched.
+fn begin(disk: Disk<'_>, new: Package<'_>, previous: Option<&VersionMeta>) -> anyhow::Result<Begun> {
+    let game = &new.meta.game;
+    let places = targets(new.meta, &disk.scanner.anchors(), disk.prefix)?;
+    refuse_protected(&places, &disk.scanner.anchors().home)?;
+    let load = Load {
+        version: new.meta.clone(),
+        previous: previous.cloned(),
+        targets: places.iter().map(|(_, t)| Place(t.clone())).collect(),
+        changes: vec![],
+        left: vec![],
+        trash: Place(swap::trash_for(disk.dirs, game)),
+    };
+    // Known before anything is staged: a crash or a full disk leaves files, or parts of them.
+    journal::write(disk.dirs, &load)?;
+    Ok(Begun { load, places })
+}
+
+struct Begun {
+    load: Load,
+    places: Vec<(String, PathBuf)>,
+}
+
+/// What changes on the disk, noted down before the first change.
+struct Planned {
+    load: Load,
+    changes: Vec<(Change, Seen)>,
+}
+
+/// `versioned` are the contents of the state on the disk that are in a version: replacing them
+/// loses nothing.
+fn plan(disk: Disk<'_>, begun: &Begun, versioned: &BTreeSet<String>) -> anyhow::Result<Planned> {
+    let Begun { load, places } = begun;
+    let game = &load.version.game;
+    let new: Vec<(PathBuf, String)> = places
+        .iter()
+        .zip(&load.version.files)
+        .map(|((_, target), file)| (target.clone(), file.sha256.clone()))
+        .collect();
+    let changes = swap::plan(&new, extras(disk, game, places), versioned, &load.trash.0)?;
+    let left = disk::every_save_file(disk.scanner, game);
+    let load = Load {
+        changes: changes.iter().map(|(c, _)| c.clone()).collect(),
+        left: left.into_iter().map(Place).collect(),
+        ..load.clone()
+    };
+    journal::write(disk.dirs, &load)?;
+    Ok(Planned { load, changes })
+}
+
+fn swap_in(disk: Disk<'_>, planned: &Planned) -> anyhow::Result<()> {
+    swap::apply(&planned.changes)?;
+    let meta = &planned.load.version;
     let check = disk::read(disk.scanner, &meta.game)?;
     anyhow::ensure!(
         check.content_hash.as_deref() == Some(meta.content_hash.as_str()),
@@ -310,12 +230,6 @@ fn swap_in(
         meta.id
     );
     Ok(())
-}
-
-fn put(disk: Disk<'_>, package: Package<'_>, trash: &mut Trash) -> anyhow::Result<()> {
-    let places = targets(package.meta, &disk.scanner.anchors(), disk.prefix)?;
-    let staged = stage(disk, package, &places)?;
-    swap_in(disk, package.meta, &places, &staged, trash)
 }
 
 /// Writes `meta` (its package at `blob`) to the disk. The caller has made a version of what is
@@ -332,14 +246,20 @@ pub fn write(
         scanner,
         prefix,
     };
-    let mut trash = Trash::new(dirs, &meta.game, std::iter::once(meta.clone()));
     let there = disk::read(scanner, &meta.game)?.files;
-    trash.versioned.extend(there.into_iter().map(|f| f.sha256));
-    put(disk, Package { meta, blob }, &mut trash)
+    let versioned = there.into_iter().map(|f| f.sha256).collect();
+    let new = Package { meta, blob };
+    let begun = begin(disk, new, None)?;
+    let _staged = Staged(&begun.load);
+    let written = stage(new, &begun.places)
+        .and_then(|()| plan(disk, &begun, &versioned))
+        .and_then(|planned| swap_in(disk, &planned));
+    written.and(journal::remove(dirs, &meta.game))
 }
 
 /// Writes `new` once `turn` allows it, if the disk still holds `before`; if the write fails, puts
-/// that back.
+/// that back. The record of the load stays until the caller noted the game's new base, or until
+/// what could not be put back is settled later.
 pub fn write_or_roll_back(
     disk: Disk<'_>,
     new: Package<'_>,
@@ -347,30 +267,29 @@ pub fn write_or_roll_back(
     turn: impl FnOnce() -> anyhow::Result<Held>,
 ) -> anyhow::Result<()> {
     let game = &new.meta.game;
-    let places = targets(new.meta, &disk.scanner.anchors(), disk.prefix)?;
-    let staged = stage(disk, new, &places)?;
-    let _turn = turn()?;
-    let now = disk::read(disk.scanner, game)?.content_hash;
-    if now.is_some() && now.as_deref() != before.content_hash {
-        return Err(Refusal::Changed.into());
-    }
-    let versions = std::iter::once(new.meta).chain(before.version);
-    let mut trash = Trash::new(disk.dirs, game, versions.cloned());
-    let Err(e) = swap_in(disk, new.meta, &places, &staged, &mut trash) else {
+    let begun = begin(disk, new, before.version)?;
+    let staged = Staged(&begun.load);
+    let previous = before.version.iter().flat_map(|m| &m.files);
+    let versioned = previous.map(|f| f.sha256.clone()).collect();
+    let ready = stage(new, &begun.places).and_then(|()| {
+        let turn = turn()?;
+        let now = disk::read(disk.scanner, game)?.content_hash;
+        let same = now.is_none() || now.as_deref() == before.content_hash;
+        anyhow::ensure!(same, Refusal::Changed);
+        Ok((turn, plan(disk, &begun, &versioned)?))
+    });
+    let (_turn, planned) = match ready {
+        Ok(ready) => ready,
+        Err(e) => {
+            journal::remove(disk.dirs, game)?;
+            return Err(e);
+        }
+    };
+    let Err(e) = swap_in(disk, &planned) else {
         return Ok(());
     };
-    let swapped = staged.swapped_in();
-    // Not over the staged files of the version put back
     drop(staged);
-    let back = match before.version {
-        Some(meta) => {
-            let blob = (before.package)(meta);
-            put(disk, Package { meta, blob: &blob }, &mut trash)
-        }
-        // There were no saves: a part of the new version would look like this PC's own state.
-        None => swapped.iter().try_for_each(|file| trash.take(file)),
-    };
-    match back.and(trash.give_back()) {
+    match swap::roll_back(&planned.load, before.package).and_then(|()| journal::remove(disk.dirs, game)) {
         Ok(()) => Err(e),
         Err(back) => anyhow::bail!("{e:#}; putting the previous state back also failed: {back:#}"),
     }

@@ -148,7 +148,10 @@ impl Agent {
         save_mode: Option<SyncMode>,
         pass: Option<&Pass>,
     ) -> anyhow::Result<Outcome> {
-        let _working = self.lock_game(game, mode).await?;
+        let _working = match self.lock_game(game, mode).await {
+            Err(e) if gate::refusal(&e) == Some(Refusal::GameRuns) => return Ok(Outcome::GameRuns),
+            working => working?,
+        };
         for n in 0..DECISIONS {
             self.send_of(game).await;
             // Before the heads: a version confirmed after this read may be missing in them.
@@ -484,7 +487,11 @@ impl Agent {
 
     /// After a game ended: snapshot, upload, tell the server the game stopped.
     pub async fn after_session(&self, game: &str, seconds: u64) -> anyhow::Result<Outcome> {
-        let _working = self.lock_game(game, Mode::Manual).await?;
+        let working = self.lock_game(game, Mode::Manual).await;
+        if working.is_err() {
+            let _ = self.client.presence(None).await;
+        }
+        let _working = working?;
         let made = self.snapshot(game, Trigger::Session, Some(seconds)).await?;
         let _ = self.client.presence(None).await;
         let mut sent = self.send_of(game).await;

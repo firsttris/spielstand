@@ -9,7 +9,7 @@ use spielstand_agent::{
     config::{AgentConfig, Dirs},
     daemon,
     desktop::Desktop,
-    running,
+    running, stop,
 };
 use spielstand_protocol::{PairRequest, PreviousPairing};
 use tracing_subscriber::EnvFilter;
@@ -161,6 +161,9 @@ async fn launch(dirs: Dirs, game: Option<String>, command: Vec<String>) -> anyho
             (None, None)
         }
     };
+    if let Some(agent) = &agent {
+        stop::only_between_writes(agent)?;
+    }
     // The game starts in any case.
     let _lock = game.as_ref().and_then(|g| {
         running::lock(&dirs, g)
@@ -200,6 +203,7 @@ async fn main() -> anyhow::Result<()> {
             commands::refresh_skill();
             let agent =
                 spielstand_agent::open(dirs.clone(), background_scanner(&dirs)?, Arc::new(Desktop)).await?;
+            stop::only_between_writes(&agent)?;
             daemon::run(agent).await
         }
         Command::Launch { game, command } => std::process::exit(launch(dirs, game, command).await?),
