@@ -105,16 +105,15 @@ pub async fn dismiss(state: &AppState, id: i64) -> anyhow::Result<bool> {
 pub async fn settle(state: &AppState, device: &str, game: &str, version: &str) -> anyhow::Result<()> {
     let mut held = known::ancestors(&mut *state.db.acquire().await?, version).await?;
     held.push(version.to_string());
-    for lost in held {
-        sqlx::query(
-            "UPDATE alerts SET dismissed_at = ? WHERE device = ? AND game = ? AND lost = ? AND dismissed_at IS NULL",
-        )
-        .bind(db::now())
-        .bind(device)
-        .bind(game)
-        .bind(&lost)
-        .execute(&state.db)
-        .await?;
-    }
+    sqlx::query(
+        "UPDATE alerts SET dismissed_at = ? WHERE device = ? AND game = ? AND dismissed_at IS NULL
+           AND lost IN (SELECT value FROM json_each(?))",
+    )
+    .bind(db::now())
+    .bind(device)
+    .bind(game)
+    .bind(serde_json::to_string(&held)?)
+    .execute(&state.db)
+    .await?;
     Ok(())
 }
