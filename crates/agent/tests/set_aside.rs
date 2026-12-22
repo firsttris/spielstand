@@ -137,3 +137,21 @@ async fn a_load_that_fails_sets_nothing_aside() {
     let base = desktop.agent.store.base(GAME).await.unwrap().unwrap();
     assert_eq!(s.game(GAME).await["head"], base.version.as_str());
 }
+
+/// The agent is stopped (an update of it, a shutdown) when a load by hand is about to begin: nothing
+/// was loaded, so what waits is still this PC's state.
+#[tokio::test]
+async fn a_load_the_agent_stops_before_sets_nothing_aside() {
+    let s = server().await;
+    let (desktop, versions) = two_unsent(&s).await;
+    let stopping = desktop.agent.no_write_under_way().await.unwrap();
+    let load = desktop.agent.restore_version(GAME, &versions[1]);
+    let ended = tokio::time::timeout(std::time::Duration::from_secs(2), load).await;
+    assert!(ended.is_err(), "it waits, and ends with the process");
+    drop(stopping);
+
+    let service = desktop.other_process().await;
+    s.accept_uploads(&desktop, true);
+    service.sync_game(GAME, Mode::Background).await.unwrap();
+    assert_eq!(desktop.read_save().as_deref(), Some("v4"));
+}
