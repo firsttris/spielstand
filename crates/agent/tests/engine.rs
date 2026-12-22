@@ -339,6 +339,39 @@ fn a_folder_that_cannot_be_read_is_an_error_not_an_empty_one() {
     mode(0o755);
 }
 
+/// The same for a folder on the way to a save the manifest names with a wildcard: a folder per
+/// account, which Ludusavi's glob leaves out when it cannot list what it is in.
+#[cfg(unix)]
+#[test]
+fn a_folder_on_the_way_to_a_save_that_cannot_be_read_is_an_error_too() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let accounts = home.join("Indie/accounts");
+    std::fs::create_dir_all(accounts.join("7")).unwrap();
+    std::fs::write(home.join("Indie/options"), "a").unwrap();
+    std::fs::write(accounts.join("7/1.sav"), "b").unwrap();
+    let manifest: Manifest = serde_yaml::from_str(
+        "Indie: { files: { <home>/Indie/options: {}, <home>/Indie/accounts/<storeUserId>/1.sav: {} } }",
+    )
+    .unwrap();
+    let config = Config {
+        roots: vec![Root::new(home.to_string_lossy().to_string(), Store::OtherHome)],
+        ..Config::default()
+    };
+    let engine = Ludusavi::with(config, manifest, StrictPath::from(dir.path().join("app")));
+    assert_eq!(engine.save_files("Indie").unwrap().len(), 2);
+    let mode = |mode| std::fs::set_permissions(&accounts, std::fs::Permissions::from_mode(mode)).unwrap();
+    mode(0o000);
+    let is_locked = std::fs::read_dir(&accounts).is_err();
+    let found = engine.save_files("Indie");
+    mode(0o755);
+    if is_locked {
+        let error = found.unwrap_err();
+        assert!(error.to_string().contains("accounts"), "{error}");
+    }
+}
+
 /// While a game runs, looking through the whole manifest waits, also at the start.
 #[test]
 fn the_full_scan_waits_while_a_game_runs() {
