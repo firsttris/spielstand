@@ -63,7 +63,7 @@ export function VersionPanel({
         <span className="font-medium">
           {device ? m.what_happens_on({ device: device.name }) : m.what_happens()}
         </span>
-        <LoadedFiles onDisk={compareTo?.meta.id} version={row.meta.id} />
+        <LoadedFiles onDisk={compareTo?.meta} version={row.meta} />
       </div>
 
       <p role="note" className="flex gap-2.5 rounded-lg border p-3 text-[13px] text-muted-foreground">
