@@ -111,6 +111,10 @@ fn unreadable_on_the_way(pattern: &str, case_sensitive: bool) -> Option<io::Erro
         };
         let below: PathBuf = parts[from + 1..end].iter().collect();
         for folder in folders {
+            // A drive's own folder, only for root; no saves are in it.
+            if folder.ends_with("lost+found") {
+                continue;
+            }
             let folder = folder.join(&below);
             let looked = match end < parts.len() {
                 true => std::fs::read_dir(&folder).map(|_| ()),

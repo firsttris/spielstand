@@ -372,6 +372,31 @@ fn a_folder_on_the_way_to_a_save_that_cannot_be_read_is_an_error_too() {
     }
 }
 
+/// A drive's own `lost+found` can only be read by root and never holds saves.
+#[cfg(unix)]
+#[test]
+fn the_lost_and_found_of_a_drive_is_no_folder_of_saves() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let drive = dir.path().join("drive");
+    std::fs::create_dir_all(drive.join("7")).unwrap();
+    std::fs::write(drive.join("7/1.sav"), "a").unwrap();
+    let locked = drive.join("lost+found");
+    std::fs::create_dir(&locked).unwrap();
+    let manifest: Manifest =
+        serde_yaml::from_str("Indie: { files: { <home>/*/*/1.sav: {}, <home>/*/1.sav: {} } }").unwrap();
+    let config = Config {
+        roots: vec![Root::new(drive.to_string_lossy().to_string(), Store::OtherHome)],
+        ..Config::default()
+    };
+    let engine = Ludusavi::with(config, manifest, StrictPath::from(dir.path().join("app")));
+    let mode = |mode| std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(mode)).unwrap();
+    mode(0o000);
+    let found = engine.save_files("Indie");
+    mode(0o755);
+    assert_eq!(found.unwrap(), [drive.join("7/1.sav")]);
+}
+
 /// While a game runs, looking through the whole manifest waits, also at the start.
 #[test]
 fn the_full_scan_waits_while_a_game_runs() {
