@@ -356,13 +356,25 @@ async fn version_of_game(state: &AppState, game: &str, id: &str) -> ApiResult<St
 /// becomes the head if the game is still in the state `seen`. Every device follows on its next
 /// start.
 pub async fn continue_from(state: &AppState, game: &str, id: &str, seen: &SeenState) -> ApiResult<()> {
+    continue_on(state, game, id, seen, None).await
+}
+
+/// [`continue_from`] where the PC `loading` is told to load the version itself. It does not hear of
+/// the new head too: it would load twice, and the second time replace what was played in between.
+pub async fn continue_on(
+    state: &AppState,
+    game: &str,
+    id: &str,
+    seen: &SeenState,
+    loading: Option<&str>,
+) -> ApiResult<()> {
     let device = version_of_game(state, game, id).await?;
     let mut tx = state.db.begin().await?;
     move_head_from_seen(&mut tx, game, id, seen).await?;
     tx.commit().await?;
     db::event(&state.db, None, Some(game), EventKind::Resolved).await?;
     state.hub.broadcast_except(
-        None,
+        loading,
         ServerMessage::NewHead {
             game: game.into(),
             version: id.into(),

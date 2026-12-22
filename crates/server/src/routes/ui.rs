@@ -256,7 +256,7 @@ async fn restore(
     // The head moves only from the state the page showed: a version a PC uploaded meanwhile
     // must not be superseded unseen (the PC would load over it next).
     if versions::head_of(&state.db, &game).await?.as_deref() != Some(req.version.as_str()) {
-        versions::continue_from(&state, &game, &req.version, &req.seen).await?;
+        versions::continue_on(&state, &game, &req.version, &req.seen, Some(&req.device)).await?;
     }
     let sent = state.hub.send(
         &req.device,
