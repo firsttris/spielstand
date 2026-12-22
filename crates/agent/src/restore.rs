@@ -100,10 +100,6 @@ impl Agent {
         if made.is_some() && cause == Cause::FastForward {
             return Err(Refusal::Changed.into());
         }
-        if cause == Cause::Chosen {
-            // Before the files change: it can be sent at any moment, also by another process.
-            set_aside.extend(self.store.set_aside(game).await?);
-        }
         let previous = match made {
             Some(meta) => Some(meta),
             None => match self.base_version(game).await {
@@ -114,6 +110,11 @@ impl Agent {
         let content_hash = self.store.base(game).await?.map(|b| b.content_hash);
         // Until the base says what the disk holds, this process does not stop on its own.
         let writing = self.writes.clone().read_owned().await;
+        if cause == Cause::Chosen {
+            // Before the files change: it can be sent at any moment, also by another process. But not
+            // before this process is sure to go on with the load.
+            set_aside.extend(self.store.set_aside(game).await?);
+        }
         let agent = self.clone();
         let base = Base {
             version: meta.id.clone(),
