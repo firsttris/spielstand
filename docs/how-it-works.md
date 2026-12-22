@@ -76,8 +76,8 @@ it has, then writes the version.
 
 The page keeps the version and the PC it shows, or that you chose, while PCs upload, connect and
 disconnect, so a click never loads another version or on another PC. Nothing can be loaded on a PC
-that is offline or plays the game right now: the button is disabled and the page says why. The files
-the load replaces, adds or removes are listed, the ones that stay the same are folded into one line.
+that is offline or plays the game right now: *Load this version* is then disabled and the page says
+why. The files the load replaces, adds or removes are listed, the ones that stay the same are folded into one line.
 
 Loading means *continue from here*: the loaded version becomes the current state, so what you
 play next builds on it. If a PC uploaded a new state after the page was shown, nothing is loaded
