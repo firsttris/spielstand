@@ -311,3 +311,66 @@ async fn an_older_server_still_gets_the_report() {
     assert_eq!(told.recv().await.as_deref(), Some("severalPlaces"));
     assert_eq!(told.recv().await.as_deref(), Some("failed"));
 }
+
+/// Options at home and levels in a library on a card, and a load of the head that the power cut
+/// stopped after the options: where the two files are, the library, and the head.
+async fn stopped_between_home_and_card(s: &Server) -> (Pc, [PathBuf; 2], PathBuf) {
+    let mut there = vec![];
+    for name in ["deck", "desktop"] {
+        let mut files = [PathBuf::new(), PathBuf::new()];
+        let mut library = PathBuf::new();
+        let pc = pc_with(s, name, |home| {
+            library = home.join("sd/library");
+            let folders = [
+                home.join(".config/Indie"),
+                library.join("steamapps/common/Indie/Saves"),
+            ];
+            files = [folders[0].join("options.sav"), folders[1].join("1.sav")];
+            std::fs::create_dir_all(&folders[1]).unwrap();
+            let scanner = FakeScanner {
+                anchors: Anchors {
+                    home: home.to_path_buf(),
+                    roots: vec![("steam".into(), library.clone())],
+                },
+                games: [("Indie".into(), folders.to_vec())].into(),
+                ..Default::default()
+            };
+            (scanner, Sources::default())
+        })
+        .await;
+        there.push((pc, files, library));
+    }
+    let (desktop, files, library) = there.pop().unwrap();
+    let (deck, deck_files, _) = there.pop().unwrap();
+    for state in ["old", "new"] {
+        for file in &deck_files {
+            write(file, &format!("{state} {}", file.file_name().unwrap().display()));
+        }
+        deck.agent.after_session("Indie", 60).await.unwrap();
+        if state == "new" {
+            desktop.cut_power_at(common::WRITTEN);
+        }
+        let synced = desktop.agent.sync_game("Indie", Mode::Background).await;
+        assert_eq!(synced.is_err(), state == "new");
+    }
+    desktop.power_is_back();
+    write(&files[1], "old 1.sav");
+    (desktop, files, library)
+}
+
+/// The power went during a load, and the card is out when the PC is on again: the half that is
+/// there is no state of this PC, and once the card is back the load is settled.
+#[tokio::test]
+async fn half_a_load_is_no_state_while_the_other_half_is_away() {
+    let s = server().await;
+    let (pc, files, library) = stopped_between_home_and_card(&s).await;
+    let away = library.with_file_name("not inserted");
+    std::fs::rename(&library, &away).unwrap();
+    let _ = pc.agent.sync_game("Indie", Mode::Background).await;
+    std::fs::rename(&away, &library).unwrap();
+    let outcome = pc.agent.sync_game("Indie", Mode::Background).await.unwrap();
+    assert!(matches!(outcome, Outcome::Loaded(_)), "{outcome:?}");
+    assert_eq!(s.version_count("Indie").await, 2, "the half is no version");
+    let now = files.each_ref().map(|f| read(f).unwrap());
+    assert_eq!(now, ["new options.sav", "new 1.sav"]);
+}
