@@ -42,4 +42,13 @@ describe("relative", () => {
     expect(ago(3600)).toBe("1 hour ago");
     expect(ago(24 * 3600 - 1)).toBe("23 hours ago");
   });
+
+  // "yesterday" and "last year" name a time of the calendar, not a number of hours.
+  it.each([
+    ["the day before yesterday", new Date(2026, 11, 20, 1, 0), new Date(2026, 11, 22, 0, 30), /yesterday/],
+    ["two calendar years ago", new Date(2025, 0, 4), new Date(2027, 0, 2), /last year/],
+  ])("does not call %s by the name of a nearer time", (_, then, later, wrong) => {
+    overwriteGetLocale(() => "en");
+    expect(relative(then.toISOString(), later)).not.toMatch(wrong);
+  });
 });
