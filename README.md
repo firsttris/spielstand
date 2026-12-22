@@ -254,7 +254,7 @@ conflicts and retention; for emergencies, [Backup and recovery](https://firsttri
 [![TanStack](https://img.shields.io/badge/TanStack-Router%20%7C%20Query-ff4154?logo=reactquery&logoColor=white)](https://tanstack.com)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind%20CSS-06b6d4?logo=tailwindcss&logoColor=white)](https://tailwindcss.com)
 
-Requirements: Rust (stable) and [Bun](https://bun.com) 1.4 (the version in `packageManager` of `web/package.json`).
+Requirements: Rust (stable) and [Bun](https://bun.com) 1.5 (the version in `packageManager` of `web/package.json`).
 
 ```bash
 git clone https://github.com/firsttris/spielstand && cd spielstand

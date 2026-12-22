@@ -3,10 +3,11 @@ name: CI
 on:
   push:
     branches: [main]            # not every branch, pull requests build through pull_request
-    paths-ignore: ["**.md", "docs/**", "LICENSE"]
+    # Not for docs; the skill is one the agent installs (tests/cli.rs), the last match counts
+    paths: ["**", "!**.md", "!docs/**", "!LICENSE", "crates/agent/skill/**"]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    paths-ignore: ["**.md", "docs/**", "LICENSE"]
+    paths: ["**", "!**.md", "!docs/**", "!LICENSE", "crates/agent/skill/**"]
   workflow_call:                # release.yml runs the same checks before publishing
   workflow_dispatch:
 
