@@ -159,6 +159,16 @@ impl Store {
         Ok(())
     }
 
+    /// [`Store::confirmed`] for a version that was sent as this PC's state, if it still is that.
+    pub async fn confirmed_unless_set_aside(&self, id: &str) -> anyhow::Result<()> {
+        sqlx::query("DELETE FROM outbox WHERE id = ? AND json_extract(meta_json, '$.setAside') IS NOT 1")
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        self.changed();
+        Ok(())
+    }
+
     pub async fn confirmed(&self, id: &str) -> anyhow::Result<()> {
         sqlx::query("DELETE FROM outbox WHERE id = ?")
             .bind(id)

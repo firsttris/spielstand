@@ -114,9 +114,10 @@ impl Agent {
             return Ok(Try::Dropped);
         };
         // Asked right before: a load by hand may have set it aside since the outbox was read.
+        let set_aside = self.store.is_set_aside(&pending.meta.id).await?;
         let manifest = UploadManifest {
             meta: pending.meta.clone(),
-            set_aside: self.store.is_set_aside(&pending.meta.id).await?,
+            set_aside,
         };
         let outcome = match self.in_time(self.client.upload(manifest, &package)).await {
             Ok(outcome) => outcome,
@@ -130,8 +131,44 @@ impl Agent {
         // Kept from now on, however long it waited here.
         expiry::keep(&pending.blob);
         let _ = tokio::fs::rename(&pending.blob, self.cached(&pending.meta.id)).await;
-        self.store.confirmed(&pending.meta.id).await?;
+        self.arrived(&pending.meta, set_aside, outcome.head.as_deref())
+            .await?;
         Ok(Try::Arrived(outcome.status))
+    }
+
+    /// Takes a version that arrived out of the outbox; `head` is the server's now. One that a
+    /// person's load set aside while it was on its way stays: it is sent again, saying so.
+    async fn arrived(&self, meta: &VersionMeta, set_aside: bool, head: Option<&str>) -> anyhow::Result<()> {
+        if !set_aside {
+            return self.store.confirmed_unless_set_aside(&meta.id).await;
+        }
+        let is_head = head == Some(meta.id.as_str());
+        match self.store.base_and_unsent(&meta.game).await? {
+            Some((base, false)) => self.goes_on_from(&base.version, meta, is_head).await?,
+            // The load is not over yet; it sends this one once more at its end.
+            _ if is_head => return Ok(()),
+            _ => {}
+        }
+        self.store.confirmed(&meta.id).await
+    }
+
+    /// The version loaded instead of `left` is what counts, also when `left` arrived first without
+    /// a word of that and became the current state or a second one.
+    async fn goes_on_from(&self, loaded: &str, left: &VersionMeta, is_head: bool) -> anyhow::Result<()> {
+        let told = async {
+            if is_head {
+                self.client.promote(loaded, Some(&left.id)).await?;
+            }
+            self.client.report_base(&left.game, loaded).await
+        };
+        match told.await {
+            // It would not take it the next time either.
+            Err(e) if e.is::<Refused>() => {
+                tracing::warn!("{}: going on from {loaded}: {e:#}", left.game);
+                Ok(())
+            }
+            told => told,
+        }
     }
 
     /// Where the package of a waiting version is: in the cache or among the rejected ones already
