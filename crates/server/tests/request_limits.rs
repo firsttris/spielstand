@@ -140,6 +140,36 @@ fn passwords_are_checked_off_the_threads_that_answer() {
     });
 }
 
+/// Someone who leaves or reloads the page while the password is checked did not guess: a right
+/// password never counts, whether or not its answer still finds the browser.
+#[test]
+fn a_right_password_does_not_count_when_the_browser_left_meanwhile() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .max_blocking_threads(1)
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let s = start().await;
+        let login = || {
+            s.http
+                .post(format!("{}/api/login", s.url))
+                .json(&json!({ "password": "correct horse" }))
+        };
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let blocker = tokio::task::spawn_blocking(move || held.recv());
+        let left = (0..10).map(|_| login().timeout(Duration::from_secs(1)).send());
+        for answer in futures::future::join_all(left).await {
+            assert!(answer.unwrap_err().is_timeout());
+        }
+        release.send(()).unwrap();
+        blocker.await.unwrap().unwrap();
+        // One thread, in order: once this ran, the ten passwords before it are checked.
+        tokio::task::spawn_blocking(|| ()).await.unwrap();
+        assert_eq!(login().send().await.unwrap().status(), 200);
+    });
+}
+
 #[tokio::test]
 async fn many_first_setups_at_once_are_slowed_down() {
     let s = start().await;
