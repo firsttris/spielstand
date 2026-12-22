@@ -435,3 +435,26 @@ fn the_scanner_around_ludusavi_hands_on_the_pause_and_the_passes() {
     assert_eq!(inner.passes.load(SeqCst), 0);
     assert!(!inner.paused.load(SeqCst));
 }
+
+/// The save was copied here from the other PC, so it was never loaded or backed up here, only
+/// recognised. Whose it is is known all the same when the emulator changes to another profile.
+#[tokio::test]
+async fn a_recognised_save_is_not_swapped_for_another_profiles() {
+    let _turn = EMULATOR.read().await;
+    let s = server().await;
+    let game = key(ZELDA);
+    let (mut there, mut mine) = (PathBuf::new(), PathBuf::new());
+    let laptop = switch_pc(&s, "laptop", |home| there = eden(home, [5; 16])).await;
+    write(&there, "progress.sav", "mine");
+    laptop.agent.after_session(&game, 60).await.unwrap();
+    let head = s.game(&game).await["head"].clone();
+
+    let pc = switch_pc(&s, "desktop", |home| mine = eden(home, [7; 16])).await;
+    write(&mine, "progress.sav", "mine");
+    let outcome = pc.agent.sync_game(&game, Mode::Background).await.unwrap();
+    assert_eq!(outcome, Outcome::UpToDate);
+    let theirs = eden(&pc.home, [9; 16]);
+    write(&theirs, "progress.sav", "theirs");
+    let _ = pc.agent.sync_game(&game, Mode::Background).await;
+    assert_eq!(s.game(&game).await["head"], head, "the other person's save");
+}
