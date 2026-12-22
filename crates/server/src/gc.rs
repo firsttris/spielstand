@@ -6,7 +6,7 @@ use std::time::Duration;
 use chrono::Utc;
 use spielstand_core::retention::{self, Item, Policy};
 
-use crate::{app::AppState, blobs, db, mirror};
+use crate::{app::AppState, blobs, db, importer::IMPORT_DEVICE, mirror};
 
 pub const TRASH_DAYS: i64 = 30;
 
@@ -53,9 +53,13 @@ pub async fn trash_expired(state: &AppState, policy: Policy) -> anyhow::Result<u
 /// Removes versions that sat in the trash long enough, with their packages and mirror copies.
 pub async fn purge(state: &AppState) -> anyhow::Result<usize> {
     let cutoff = db::ts(Utc::now() - chrono::Duration::days(TRASH_DAYS));
-    let rows: Vec<(String, String, String)> = sqlx::query_as(
-        "SELECT id, game, blob_sha256 FROM versions WHERE deleted_at IS NOT NULL AND deleted_at < ?",
+    // Another server can have imported the same version, and the mirror may be its own: the copy
+    // there goes only if this server made it.
+    let rows: Vec<(String, String, String, bool)> = sqlx::query_as(
+        "SELECT id, game, blob_sha256, mirrored_at IS NOT NULL OR device != ? FROM versions
+         WHERE deleted_at IS NOT NULL AND deleted_at < ?",
     )
+    .bind(IMPORT_DEVICE)
     .bind(cutoff)
     .fetch_all(&state.db)
     .await?;
@@ -64,7 +68,7 @@ pub async fn purge(state: &AppState) -> anyhow::Result<usize> {
         .mirror
         .as_ref()
         .map(|m| mirror::remote(m, &state.settings.rclone));
-    for (id, game, sha) in &rows {
+    for (id, game, sha, own_copy) in &rows {
         sqlx::query("DELETE FROM conflicts WHERE version = ?")
             .bind(id)
             .execute(&state.db)
@@ -81,7 +85,8 @@ pub async fn purge(state: &AppState) -> anyhow::Result<usize> {
         if still_used.is_none() {
             let _ = tokio::fs::remove_file(blobs::path(&state.settings.blobs_dir(), sha)).await;
         }
-        if let Some(remote) = &remote
+        if *own_copy
+            && let Some(remote) = &remote
             && let Ok((blob_rel, json_rel)) = mirror::rel_paths(game, id)
         {
             let _ = remote.delete(&blob_rel).await;
