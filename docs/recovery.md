@@ -14,8 +14,8 @@ Spielstand/
 ```
 
 The two files in `_state` are written again every ten minutes and after every change. A server writes
-only to its own mirror or an empty one: if the mirror holds versions the server does not know, it
-copies nothing, and *Settings → Data* says why. So an empty server that starts on the mirror of a
+only to its own mirror or an empty one: if the mirror holds the versions of another server, it copies
+nothing, and *Settings → Data* says why. So an empty server that starts on the mirror of a
 lost one leaves it as it is. A version that cannot be copied is named there too; the others are
 copied all the same. With a new, empty mirror, every version is copied again.
 

@@ -131,9 +131,13 @@ async fn server_id(state: &AppState) -> anyhow::Result<String> {
 }
 
 /// Whether the versions `mirrored` were put there by this server (or restored from there): it
-/// knows them all, or one that no other server can have. An import makes the same ids on every
-/// server, so an imported version says nothing until it was copied.
-async fn are_ours(state: &AppState, mirrored: &BTreeSet<&str>) -> anyhow::Result<bool> {
+/// knows one that no other server can have. An import makes the same ids on every server, so an
+/// imported version says nothing until it was copied; knowing all of them is enough only if no
+/// server signed the mirror, which could have marks of its own to lose.
+async fn are_ours(state: &AppState, signed: bool, mirrored: &BTreeSet<&str>) -> anyhow::Result<bool> {
+    if mirrored.is_empty() {
+        return Ok(true);
+    }
     let own: Vec<(String, bool)> =
         sqlx::query_as("SELECT id, mirrored_at IS NOT NULL OR device != ? FROM versions")
             .bind(IMPORT_DEVICE)
@@ -144,7 +148,7 @@ async fn are_ours(state: &AppState, mirrored: &BTreeSet<&str>) -> anyhow::Result
         .filter(|(id, _)| mirrored.contains(id.as_str()))
         .map(|(_, telling)| *telling)
         .collect();
-    Ok(shared.len() == mirrored.len() || shared.contains(&true))
+    Ok(shared.contains(&true) || (!signed && shared.len() == mirrored.len()))
 }
 
 /// Every version the mirror does not list has to be copied, also one that went to another mirror
@@ -182,8 +186,8 @@ async fn only_announces(state: &AppState, marks: &Marks) -> anyhow::Result<bool>
 /// no versions yet.
 pub async fn claim(state: &AppState, remote: &dyn Remote) -> anyhow::Result<MirrorState> {
     let found = read(state, remote).await?;
-    let signed = found.server == server_id(state).await?;
-    if signed && !only_announces(state, &found.marks).await? {
+    let own = found.server == server_id(state).await?;
+    if own && !only_announces(state, &found.marks).await? {
         copy_all_but(state, &found.marks.keys().map(String::as_str).collect()).await?;
         return Ok(found);
     }
@@ -195,8 +199,8 @@ pub async fn claim(state: &AppState, remote: &dyn Remote) -> anyhow::Result<Mirr
         .map(|(id, _)| id)
         .collect();
     anyhow::ensure!(
-        signed || are_ours(state, &mirrored).await?,
-        "the mirror holds {} versions this server does not know, so nothing was copied. To rebuild a \
+        own || are_ours(state, !found.server.is_empty(), &mirrored).await?,
+        "the mirror holds {} versions of another server, so nothing was copied. To rebuild a \
          lost server, stop this one and run `spielstand-server restore-from-mirror` with an empty data \
          folder. To start over, set SPIELSTAND_MIRROR to an empty folder",
         mirrored.len()

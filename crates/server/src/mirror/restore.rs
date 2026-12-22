@@ -110,6 +110,23 @@ fn mark_of(record: &Record, mirrored: &MirrorState) -> Mark {
     }
 }
 
+/// A version imported here before the restore gets the marks it had on the lost server; what was
+/// set here stays. After that it is the mirror's, and a second run leaves it alone.
+async fn mark_import(tx: &mut sqlx::SqliteConnection, id: &str, mark: &Mark) -> anyhow::Result<()> {
+    sqlx::query(
+        "UPDATE versions SET pinned = pinned OR ?, label = COALESCE(label, ?), mirrored_at = ?
+         WHERE id = ? AND device = ? AND mirrored_at IS NULL",
+    )
+    .bind(mark.pinned)
+    .bind(&mark.label)
+    .bind(db::now())
+    .bind(id)
+    .bind(IMPORT_DEVICE)
+    .execute(&mut *tx)
+    .await?;
+    Ok(())
+}
+
 /// Inserts a version with its device, marks and open conflict, all or nothing.
 async fn insert(state: &AppState, record: Record, mirrored: &MirrorState) -> anyhow::Result<bool> {
     let mark = mark_of(&record, mirrored);
@@ -130,6 +147,8 @@ async fn insert(state: &AppState, record: Record, mirrored: &MirrorState) -> any
         .fetch_optional(&mut *tx)
         .await?;
     if known.is_some() {
+        mark_import(&mut tx, &id, &mark).await?;
+        tx.commit().await?;
         return Ok(false);
     }
     let version = NewVersion {
