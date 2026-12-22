@@ -24,15 +24,10 @@ impl Agent {
         if !unchanged || !elsewhere || base.version.is_empty() {
             return Ok(false);
         }
-        let known = match decision {
-            // Right before the disk is written to: asked every time.
-            Decision::FastForward { .. } => self.server_had(&base.version).await?,
-            Decision::Nothing => {
-                self.confirmed.lock().unwrap().contains(&base.version)
-                    || self.server_had(&base.version).await?
-            }
-            _ => true,
-        };
+        if !matches!(decision, Decision::FastForward { .. } | Decision::Nothing) {
+            return Ok(false);
+        }
+        let known = self.client.had(&base.version).await?;
         if !known {
             tracing::warn!(
                 "{game}: the server never had {}, uploading it again",
@@ -41,18 +36,5 @@ impl Agent {
             self.store.forget_base(game, &base.version).await?;
         }
         Ok(!known)
-    }
-
-    async fn server_had(&self, version: &str) -> anyhow::Result<bool> {
-        let had = self.client.had(version).await?;
-        if had {
-            self.confirmed.lock().unwrap().insert(version.to_string());
-        }
-        Ok(had)
-    }
-
-    /// The connection was away: the server may have other data now.
-    pub fn connected_again(&self) {
-        self.confirmed.lock().unwrap().clear();
     }
 }

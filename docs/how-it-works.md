@@ -57,7 +57,9 @@ different.
 
     So does a state the server never had although it had confirmed it: the server lost its data and was
     [rebuilt](recovery.md#rebuilding-a-lost-server) from a mirror or backup that ends earlier. The PC
-    uploads it again, and if the server has another state, you choose.
+    uploads it again, and if the server has another state, you choose. If several PCs have it, it stays
+    on all of them until then. One case cannot be told apart: if you had just started over and the new
+    save is byte for byte an old one, the PC follows the current state; load the new game by hand.
 
 4. **The server moves the current state only by compare-and-swap.** An upload says which version it
    is based on; the server makes it the current state only if that is still the current state. Two

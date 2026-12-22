@@ -8,13 +8,63 @@ use sqlx::SqliteConnection;
 
 use crate::app::AppState;
 
-/// Whether the server had `version` once and removed it.
-pub async fn was_removed(state: &AppState, version: &str) -> anyhow::Result<bool> {
+/// Whether `version`, which is not here, is one the current state left behind: removed here, or
+/// missing (a mirror that lacked it) while the current state grew from it.
+pub async fn was_left_behind(state: &AppState, version: &str) -> anyhow::Result<bool> {
+    let mut conn = state.db.acquire().await?;
     let (removed,): (bool,) = sqlx::query_as("SELECT EXISTS (SELECT 1 FROM removed_versions WHERE id = ?)")
         .bind(version)
-        .fetch_one(&state.db)
+        .fetch_one(&mut *conn)
         .await?;
-    Ok(removed)
+    if removed {
+        return Ok(true);
+    }
+    let heads: Vec<(String,)> = sqlx::query_as(
+        "SELECT head FROM games WHERE head IS NOT NULL AND id IN (
+             SELECT game FROM versions WHERE parent = ?1 OR merged_from = ?1
+             UNION SELECT game FROM removed_versions WHERE parent = ?1 OR merged_from = ?1)",
+    )
+    .bind(version)
+    .fetch_all(&mut *conn)
+    .await?;
+    for (head,) in heads {
+        if grew_from(&mut conn, &head, version).await? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// The versions `device` holds that wait for a choice: another PC uploaded that state, or played on
+/// from it, and the current state did not grow from it.
+pub async fn held_open(conn: &mut SqliteConnection, device: &str) -> anyhow::Result<Vec<String>> {
+    let rows: Vec<(String, Option<String>, String)> = sqlx::query_as(
+        "SELECT b.version, g.head, c.version FROM device_bases b
+         JOIN conflicts c ON c.game = b.game AND c.resolved_at IS NULL
+         JOIN games g ON g.id = b.game WHERE b.device = ?",
+    )
+    .bind(device)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut held = vec![];
+    for (base, head, open) in rows {
+        if held.contains(&base) || !grew_from(conn, &open, &base).await? {
+            continue;
+        }
+        let followed = match head {
+            Some(head) => grew_from(conn, &head, &base).await?,
+            None => false,
+        };
+        if !followed {
+            held.push(base);
+        }
+    }
+    Ok(held)
+}
+
+/// `version` is `from`, or has it among its ancestors.
+async fn grew_from(conn: &mut SqliteConnection, version: &str, from: &str) -> anyhow::Result<bool> {
+    Ok(version == from || ancestors(conn, version).await?.iter().any(|a| a == from))
 }
 
 /// Ancestors of `version`, nearest first, by following `parent` and, for a version that kept

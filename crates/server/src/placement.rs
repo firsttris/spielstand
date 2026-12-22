@@ -63,11 +63,28 @@ pub async fn place(
             same_saves::settle(tx, &m.game, &m.content_hash).await?;
             Ok(placed(UploadStatus::Head, &m.id))
         }
+        _ if is_first(tx, m).await? && try_move_head(tx, &m.game, &m.id, None).await? => {
+            Ok(placed(UploadStatus::Head, &m.id))
+        }
         _ => {
             open_conflict(tx, device, m).await?;
             Ok(placed(UploadStatus::Branch, &m.id))
         }
     }
+}
+
+/// No PC brought a state of the game before: there is nothing to choose from, also when the upload
+/// names a parent, one that a server lost before this one was rebuilt.
+async fn is_first(tx: &mut sqlx::SqliteConnection, m: &VersionMeta) -> anyhow::Result<bool> {
+    let (others,): (bool,) = sqlx::query_as(
+        "SELECT EXISTS (SELECT 1 FROM versions WHERE game = ?1 AND id != ?2 AND trigger != 'import'
+             UNION ALL SELECT 1 FROM removed_versions WHERE game = ?1)",
+    )
+    .bind(&m.game)
+    .bind(&m.id)
+    .fetch_one(&mut *tx)
+    .await?;
+    Ok(!others)
 }
 
 /// The hash of the current state's saves.

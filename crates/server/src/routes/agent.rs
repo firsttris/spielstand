@@ -265,7 +265,7 @@ async fn meta(
     if let Some(meta) = versions::stored(&state.db, &id).await? {
         return Ok(Json(meta));
     }
-    Err(if known::was_removed(&state, &id).await? {
+    Err(if known::was_left_behind(&state, &id).await? {
         AppError::NotFound
     } else {
         AppError::refused(ErrorCode::VersionNeverKnown, "not found")

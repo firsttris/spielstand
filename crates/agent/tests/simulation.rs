@@ -40,7 +40,7 @@ use std::{
 
 use spielstand_agent::{Agent, Choice, Mode, pass::Pass, running};
 use spielstand_protocol::{FileEntry, SeenState, paths};
-use spielstand_server::{gc, versions};
+use spielstand_server::{gc, known, versions};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Run {
@@ -204,7 +204,8 @@ struct World {
     /// What the conflict chooser shows: the game's detail when it was opened.
     shown: Option<serde_json::Value>,
     mirror: Option<Mirrored>,
-    /// The state on a PC that a rebuilt server does not have, until it is a version again.
+    /// The state on a PC that a rebuilt server does not have, until it is a version again and nobody
+    /// has to choose about it any more.
     only_here: Vec<Option<Slots>>,
 }
 
@@ -317,7 +318,7 @@ impl World {
         }
         for only_here in &mut self.only_here {
             if let Some(slots) = only_here
-                && version_with(&self.server, slots).await.is_some()
+                && is_settled(&self.server, slots).await
             {
                 *only_here = None;
             }
@@ -777,6 +778,29 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), Stri
     Ok(())
 }
 
+/// `slots` are a version, and the current state grew from it or no branch that waits for a choice did.
+async fn is_settled(s: &common::Server, slots: &Slots) -> bool {
+    let Some(id) = version_with(s, slots).await else {
+        return false;
+    };
+    let grew_from = async |version: &str| {
+        let mut conn = s.state.db.acquire().await.unwrap();
+        version == id || known::ancestors(&mut conn, version).await.unwrap().contains(&id)
+    };
+    let (head, open) = state(&s.game(GAME).await);
+    if let Some(head) = head.as_str()
+        && grew_from(head).await
+    {
+        return true;
+    }
+    for branch in open {
+        if grew_from(&branch).await {
+            return false;
+        }
+    }
+    true
+}
+
 async fn mirrored(s: &common::Server) -> Option<Mirrored> {
     let db = &s.state.db;
     let (head, ..) = head(s).await?;
@@ -852,8 +876,6 @@ async fn rebuild(w: &mut World) {
             Some(slots) if version_with(&w.server, &slots).await.is_none() => Some(slots),
             _ => None,
         };
-        w.pcs[p].agent.connected_again();
-        w.wrappers[p].connected_again();
     }
     w.passes = passes(&w.pcs);
 }

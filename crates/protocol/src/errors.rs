@@ -18,7 +18,7 @@ shared! {
     #[serde(rename_all = "camelCase")]
     pub enum ErrorCode {
         NotFound,
-        /// Not found, and unlike a version that was removed the server never had it.
+        /// Not found, and the current state left no such version behind: the server never had it.
         VersionNeverKnown,
         Unauthorized,
         /// Refused for a reason without a code of its own; the text says it.
