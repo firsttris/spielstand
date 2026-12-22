@@ -16,7 +16,7 @@ use crate::{
     client::Refused,
     disk,
     gate::{self, Refusal},
-    origin::{self, Here},
+    origin::{self, Here, Origins},
     outbox::LAUNCH_TRANSFER,
     pass::Pass,
     restore::Cause,
@@ -249,14 +249,13 @@ impl Agent {
         if rests_on_the_head && !asked.fresh {
             return Ok(Step::Again);
         }
-        self.record_known(game, &planned, disk.content_hash.as_deref())
-            .await?;
+        self.record_known(game, &planned, &disk).await?;
         match planned.decision {
             Decision::Nothing => Ok(Step::Done(Outcome::UpToDate)),
             Decision::WaitForUpload => Ok(Step::Done(Outcome::WaitsForUpload)),
             Decision::Adopt { version } => {
                 let hash = head.map(|h| h.content_hash.clone()).unwrap_or_default();
-                self.adopt(game, &version, &hash).await?;
+                self.adopt(game, &version, &hash, &disk).await?;
                 Ok(Step::Done(Outcome::UpToDate))
             }
             Decision::Upload => {
@@ -334,8 +333,8 @@ impl Agent {
 
     /// The disk turned out to hold a version the server knows: remembers it, and says so if that
     /// replaced a newer one.
-    async fn record_known(&self, game: &str, planned: &Plan, disk: Option<&str>) -> anyhow::Result<()> {
-        let (Some(version), Some(hash)) = (&planned.adopt, disk) else {
+    async fn record_known(&self, game: &str, planned: &Plan, disk: &disk::DiskState) -> anyhow::Result<()> {
+        let (Some(version), Some(hash)) = (&planned.adopt, disk.content_hash.as_deref()) else {
             return Ok(());
         };
         // Before the base says that the disk holds that version: from then on nothing shows that it
@@ -343,7 +342,7 @@ impl Agent {
         if let Some(lost) = &planned.overwritten {
             self.report_overwritten(game, lost, version).await?;
         }
-        self.adopt(game, version, hash).await?;
+        self.adopt(game, version, hash, disk).await?;
         if planned.overwritten.is_some() {
             self.ui
                 .info(
@@ -428,8 +427,14 @@ impl Agent {
         self.resolve(game, mode, choice, head).await
     }
 
-    /// The disk holds `version` already: remember it, tell the server.
-    async fn adopt(&self, game: &str, version: &str, hash: &str) -> anyhow::Result<()> {
+    /// The disk holds `version` already: remember it and where it lies, tell the server.
+    async fn adopt(
+        &self,
+        game: &str,
+        version: &str,
+        hash: &str,
+        disk: &disk::DiskState,
+    ) -> anyhow::Result<()> {
         if self.store.base(game).await?.is_none() {
             self.places_changed.notify_one();
         }
@@ -442,6 +447,8 @@ impl Agent {
                 },
             )
             .await?;
+        let origins = Origins::of(game, &disk.sources, disk.prefix.as_deref());
+        self.store.set_origins(game, version, &origins).await?;
         self.client.report_base(game, version).await
     }
 
