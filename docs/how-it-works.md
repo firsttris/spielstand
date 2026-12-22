@@ -40,7 +40,8 @@ different.
     change; whichever part of it comes first afterwards, the service or a game started through the
     launch option, puts the previous state back, also without the server. It goes only by what is
     in the files: if you played on since, that state stays, a notification says so, and it is
-    backed up like any other.
+    backed up like any other. If the load had changed a part of the files and the others are on a
+    drive that is not there now, the game waits for the drive: the half is no state of its own.
 3. **Decide by ancestry, never by clocks.** Each PC remembers which version it last had (its *base*)
    and what its saves looked like then. That gives four cases:
 
@@ -184,11 +185,12 @@ why:
   the game's page takes a new one.
 - A save belongs into the game's folder in a Steam library, but the game is in none of the libraries
   here. With several libraries the save goes where the game is, also when a folder of the
-  game was left behind in another one.
+  game was left behind in another one, whose save stays where it is.
 - The same save lies in two libraries with different contents, and Steam's records do not say
   which one the game is in.
-- A folder of the game's saves cannot be read: the files in it do not count as deleted. This one, like
-  any other backup that fails, is shown when it happens twice in a row.
+- A folder of the game's saves cannot be read: the files in it do not count as deleted. The same
+  goes for a folder on the way to them, such as one with a folder per account. This one, like any
+  other backup that fails, is shown when it happens twice in a row.
 
 The agent also remembers where a game's saves were. If that place is gone and it finds other saves
 somewhere else (an old prefix after the new one was deleted, or only a part of the files while a

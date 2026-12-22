@@ -121,7 +121,8 @@ docker/       the image: server, agent binaries, rclone
   the trash) that is written to disk (`journal.rs`) before the first one is carried out and removed
   once the base is set. A record found by `lock_game` is from a process that died: `settle.rs`
   compares the files with it. All as after: the load counts. Each one of the two: undone. Anything
-  else was played since, and stays. `stop.rs` lets SIGTERM and the agent's own update wait for a
+  else was played since, and stays. With a folder away, a half that is changed stops the flow until
+  the folder is back. `stop.rs` lets SIGTERM and the agent's own update wait for a
   write.
 - **Cover art** (`server/src/covers/`): `steam_ids.rs` reads the Steam ids out of the Ludusavi
   manifest, `fetch.rs` asks Steam where a cover is, `store.rs` keeps it on disk, `catalog.rs` decides
