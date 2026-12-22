@@ -15,19 +15,27 @@ import { Skeleton } from "@/components/ui/misc";
 import { api } from "@/lib/api";
 import { bytes } from "@/lib/format";
 import { gameName } from "@/lib/game-name";
+import { useShownVersion, useTargetDevice } from "@/lib/load-choice";
 import { seenOf } from "@/lib/seen";
 import { m } from "@/paraglide/messages";
 
-export const Route = createFileRoute("/games/$gameId")({ component: Game });
+export const Route = createFileRoute("/games/$gameId")({ component: GamePage });
 
-function Game() {
+/** One page per game: what was chosen on it does not carry over to another game's. */
+function GamePage() {
   const { gameId } = Route.useParams();
+  return <Game key={gameId} gameId={gameId} />;
+}
+
+function Game({ gameId }: { gameId: string }) {
   const game = useQuery({
     queryKey: ["game", gameId],
     queryFn: () => api.game(gameId),
     refetchInterval: 5_000,
   });
-  const [selected, setSelected] = useState<string>();
+  const devices = useQuery({ queryKey: ["devices"], queryFn: api.devices, refetchInterval: 5_000 });
+  const [current, showVersion] = useShownVersion(game.data?.versions ?? []);
+  const [device, chooseDevice] = useTargetDevice(devices.data ?? []);
   // A choice or load was refused because the game moved on; said here, above what reloaded.
   const [changed, setChanged] = useState(false);
   const onStateChanged = () => setChanged(true);
@@ -36,8 +44,6 @@ function Game() {
   const g = game.data;
   if (!g) return <Skeleton className="h-96" />;
 
-  const current =
-    g.versions.find((v) => v.meta.id === selected) ?? g.versions.find((v) => !v.isHead) ?? g.versions[0];
   const total = g.versions.reduce((sum, v) => sum + v.meta.blobSize, 0);
   const head = g.versions.find((v) => v.isHead);
   const behind = head ? head.onDevices.length : 0;
@@ -79,18 +85,22 @@ function Game() {
       </header>
 
       {changed && <StateChanged onClose={() => setChanged(false)} />}
-      <OverwriteAlerts alerts={g.alerts} seen={seenOf(g)} onStateChanged={onStateChanged} />
+      <OverwriteAlerts
+        alerts={g.alerts}
+        devices={devices.data ?? []}
+        seen={seenOf(g)}
+        onStateChanged={onStateChanged}
+      />
       {g.conflict && <ConflictChooser game={g} onStateChanged={onStateChanged} />}
 
       <div className="flex flex-wrap items-start gap-5">
-        <VersionList versions={g.versions} selected={current?.meta.id} onSelect={setSelected} />
+        <VersionList versions={g.versions} selected={current?.meta.id} onSelect={showVersion} />
         {current && (
           <VersionPanel
             key={current.meta.id}
             game={g}
             row={current}
-            // Loading a version can make it the head; the panel stays on it rather than jumping.
-            onRestore={() => setSelected(current.meta.id)}
+            target={{ devices: devices.data ?? [], device, choose: chooseDevice }}
             onStateChanged={onStateChanged}
           />
         )}
