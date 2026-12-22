@@ -3,8 +3,8 @@
 
 mod common;
 
-use common::{GAME, Pc, Server, pc, server, server_contents};
-use spielstand_agent::{Choice, Mode, Outcome};
+use common::{GAME, Pc, Server, front::Gate, pc, server, server_contents};
+use spielstand_agent::{Choice, Mode, Outcome, client::Client};
 use spielstand_protocol::SeenState;
 
 /// v1 and v2 are on the server; v3 and v4 were played while it refused uploads.
@@ -154,4 +154,37 @@ async fn a_load_the_agent_stops_before_sets_nothing_aside() {
     s.accept_uploads(&desktop, true);
     service.sync_game(GAME, Mode::Background).await.unwrap();
     assert_eq!(desktop.read_save().as_deref(), Some("v4"));
+}
+
+/// The upload was on its way already, without a word of it, when the person loaded a version.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_version_loaded_while_an_older_one_is_on_its_way_stays_the_current_state() {
+    // An older version, and the one that is the current state anyway.
+    for n in [0, 1] {
+        let s = server().await;
+        let (mut desktop, versions) = two_unsent(&s).await;
+        s.accept_uploads(&desktop, true);
+        let line = Gate::of(&s, spielstand_protocol::paths::VERSIONS).await;
+        desktop.agent.client = Client::new(&line.url, desktop.agent.client.token());
+        let service = desktop.agent.clone();
+        let sending = tokio::spawn(async move { service.flush().await });
+        line.reached().await;
+        // The load's own try to send comes once everything is loaded.
+        let first_through = async {
+            line.reached().await;
+            line.let_through(1);
+            while s.version_count(GAME).await < 3 {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            line.let_through(100);
+        };
+        tokio::join!(load(&s, &desktop, &versions[n]), first_through);
+        sending.await.unwrap().unwrap();
+
+        desktop.agent.sync_game(GAME, Mode::Background).await.unwrap();
+        let game = s.game(GAME).await;
+        assert_eq!(desktop.read_save().unwrap(), format!("v{}", n + 1));
+        assert_eq!(game["head"], versions[n].as_str());
+        assert_eq!(game["conflict"], false);
+    }
 }

@@ -54,3 +54,43 @@ impl Front {
         self.on.store(false, Ordering::SeqCst);
     }
 }
+
+/// The server under another address, where requests to `path` wait to be let through, in the
+/// order they came.
+pub struct Gate {
+    pub url: String,
+    reached: Arc<tokio::sync::Notify>,
+    passes: Arc<tokio::sync::Semaphore>,
+}
+
+impl Gate {
+    pub async fn of(s: &Server, path: &'static str) -> Self {
+        let reached = Arc::new(tokio::sync::Notify::new());
+        let passes = Arc::new(tokio::sync::Semaphore::new(0));
+        let (says, waits) = (reached.clone(), passes.clone());
+        let layer = move |request: Request, next: axum::middleware::Next| {
+            let (says, waits) = (says.clone(), waits.clone());
+            async move {
+                if request.uri().path() == path {
+                    says.notify_one();
+                    waits.acquire().await.unwrap().forget();
+                }
+                next.run(request).await
+            }
+        };
+        let app = spielstand_server::router(s.state.clone()).layer(axum::middleware::from_fn(layer));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(axum::serve(listener, app).into_future());
+        Self { url, reached, passes }
+    }
+
+    /// Another request waits here.
+    pub async fn reached(&self) {
+        self.reached.notified().await;
+    }
+
+    pub fn let_through(&self, requests: usize) {
+        self.passes.add_permits(requests);
+    }
+}
