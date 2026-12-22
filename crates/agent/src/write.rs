@@ -278,6 +278,8 @@ pub fn write_or_roll_back(
     turn: impl FnOnce() -> anyhow::Result<Held>,
 ) -> anyhow::Result<Origins> {
     let game = &new.meta.game;
+    // One whose folder is away stays to be settled, unless this load takes its place.
+    let unsettled = journal::read(disk.dirs, game).ok().flatten();
     let begun = begin(disk, new, before.version)?;
     let staged = Staged(&begun.load);
     let previous = before.version.iter().flat_map(|m| &m.files);
@@ -292,7 +294,10 @@ pub fn write_or_roll_back(
     let (_turn, planned) = match ready {
         Ok(ready) => ready,
         Err(e) => {
-            journal::remove(disk.dirs, game)?;
+            match &unsettled {
+                Some(load) => journal::write(disk.dirs, load)?,
+                None => journal::remove(disk.dirs, game)?,
+            }
             return Err(e);
         }
     };
