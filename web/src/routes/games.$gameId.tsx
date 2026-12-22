@@ -35,7 +35,10 @@ function Game({ gameId }: { gameId: string }) {
   });
   const devices = useQuery({ queryKey: ["devices"], queryFn: api.devices, refetchInterval: 5_000 });
   const [current, showVersion] = useShownVersion(game.data?.versions ?? []);
-  const [device, chooseDevice] = useTargetDevice(devices.data ?? []);
+  const [device, chooseDevice] = useTargetDevice(
+    devices.data ?? [],
+    devices.isFetchedAfterMount || !devices.isStale,
+  );
   // A choice or load was refused because the game moved on; said here, above what reloaded.
   const [changed, setChanged] = useState(false);
   const onStateChanged = () => setChanged(true);

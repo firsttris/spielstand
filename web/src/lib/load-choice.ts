@@ -23,8 +23,10 @@ export function useShownVersion(versions: readonly VersionRow[]) {
 }
 
 /** The PC a version is loaded on: the first one connected, until another one is chosen. Never
- * replaced by another PC, also when it goes offline; `undefined` once it was removed. */
-export function useTargetDevice(devices: readonly Device[]) {
-  const [id, choose] = useKept(devices.find((d) => d.online)?.id, () => false);
+ * replaced by another PC, also when it goes offline; `undefined` once it was removed. While `devices` are not `current` (from
+ * an earlier visit), none is taken: the first one may have gone offline since. */
+export function useTargetDevice(devices: readonly Device[], current: boolean) {
+  const first = current ? devices.find((d) => d.online) : undefined;
+  const [id, choose] = useKept(first?.id, () => false);
   return [devices.find((d) => d.id === id), choose] as const;
 }
