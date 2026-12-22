@@ -3,7 +3,10 @@
 //! nothing comes through for as long is gone, even if nobody closed it.
 
 use spielstand_protocol::EventKind;
-use std::{collections::BTreeMap, time::Duration};
+use std::{
+    collections::BTreeMap,
+    time::{Duration, Instant},
+};
 
 use chrono::{DateTime, Utc};
 
@@ -40,10 +43,15 @@ pub async fn set_playing(state: &AppState, device: &str, game: Option<&str>) -> 
     db::event(&state.db, Some(device), game, text).await
 }
 
-/// The device gave a sign of life at `at`.
+/// The device gave a sign of life at `at`. A time ahead of the clock is from before the clock was
+/// set right and says nothing.
 pub async fn saw(state: &AppState, device: &str, at: DateTime<Utc>) -> anyhow::Result<()> {
-    sqlx::query("UPDATE devices SET last_seen = MAX(COALESCE(last_seen, ''), ?) WHERE id = ?")
+    sqlx::query(
+        "UPDATE devices SET last_seen = CASE WHEN last_seen > ?1 AND last_seen <= ?2 THEN last_seen ELSE ?1 END
+         WHERE id = ?3",
+    )
         .bind(db::ts(at))
+        .bind(db::now())
         .bind(device)
         .execute(&state.db)
         .await?;
@@ -60,6 +68,13 @@ pub async fn silence(state: &AppState, device: &str) -> anyhow::Result<Duration>
     Ok(seen.map_or(Duration::MAX, |seen| {
         silent_for(&seen).saturating_sub(note_every(state))
     }))
+}
+
+/// How long the live connection may still wait for a sign of life, the last one over it at `heard`.
+pub async fn time_left(state: &AppState, device: &str, heard: Instant) -> Duration {
+    let _ = saw(state, device, Utc::now() - heard.elapsed()).await;
+    let silence = silence(state, device).await.unwrap_or_default();
+    state.settings.silence.saturating_sub(silence)
 }
 
 /// Whether `device` plays `game` right now.

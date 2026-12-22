@@ -318,15 +318,13 @@ async fn live(state: AppState, agent: Agent, socket: WebSocket) {
         state.hub.disconnect(&agent.device_id, conn);
         return;
     }
-    let mut heard = Utc::now();
+    let mut heard = Instant::now();
     let mut deadline = Instant::now() + state.settings.silence;
     loop {
         tokio::select! {
             () = tokio::time::sleep_until(deadline) => {
                 // Too busy to ping, it may still send requests.
-                let _ = presence::saw(&state, &agent.device_id, heard).await;
-                let silence = presence::silence(&state, &agent.device_id).await.unwrap_or_default();
-                let left = state.settings.silence.saturating_sub(silence);
+                let left = presence::time_left(&state, &agent.device_id, heard.into_std()).await;
                 if left.is_zero() { break; }
                 deadline = Instant::now() + left;
             }
@@ -338,7 +336,7 @@ async fn live(state: AppState, agent: Agent, socket: WebSocket) {
             }
             incoming = rx.next() => {
                 let Some(Ok(message)) = incoming else { break };
-                heard = Utc::now();
+                heard = Instant::now();
                 deadline = Instant::now() + state.settings.silence;
                 let Message::Text(text) = message else { continue };
                 let Ok(parsed) = serde_json::from_str::<AgentMessage>(&text) else { continue };
@@ -350,7 +348,7 @@ async fn live(state: AppState, agent: Agent, socket: WebSocket) {
         }
     }
     state.hub.disconnect(&agent.device_id, conn);
-    let _ = presence::saw(&state, &agent.device_id, heard).await;
+    let _ = presence::saw(&state, &agent.device_id, Utc::now() - heard.elapsed()).await;
 }
 
 async fn handle(state: &AppState, agent: &Agent, message: AgentMessage) -> Option<ServerMessage> {
