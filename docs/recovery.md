@@ -10,7 +10,7 @@ Spielstand/
     20261017T092958939Z-0a2f18349905.tar.zst   the save files
     20261017T092958939Z-0a2f18349905.json      PC, time, parent, files, hashes
   _state/heads.json                            the current state of every game
-  _state/server.json                           labels, kept versions, open conflicts
+  _state/server.json                           labels, kept versions, open conflicts, the history of removed versions
   _state/heads-20261017T093000000Z-….json      an earlier list of current states (rarely there)
 ```
 
@@ -76,7 +76,8 @@ load the version with that time.
 ## Backing up the server itself
 
 Everything is in the data volume (`/data`): `spielstand.db` and the `blobs/` folder. Stopping the
-container and copying the folder is a complete backup.
+container and copying the folder is a complete backup. If you put an older `spielstand.db` back next to
+newer `blobs/`, the packages it does not know stay for 30 days, then the server removes them.
 
 If you put an old backup back and have a mirror, run `restore-from-mirror` **before** you start the
 server: it adds the versions made since the backup and names the games whose current state in the

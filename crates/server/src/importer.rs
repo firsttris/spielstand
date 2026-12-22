@@ -24,6 +24,7 @@ use crate::{
     app::AppState,
     blobs, db,
     error::{ApiResult, AppError},
+    leftovers,
     versions::{self, NewVersion},
 };
 
@@ -202,6 +203,13 @@ pub async fn import_dir(state: &AppState, dir: &Path) -> anyhow::Result<ImportRe
                 report.skipped += 1;
                 continue;
             }
+            // Packing it again would give another package: the times in it are new.
+            let id = version_id(&game.name, &backup);
+            if versions::exists(&mut *state.db.acquire().await?, &id).await? {
+                report.skipped += 1;
+                parent = Some(id);
+                continue;
+            }
             let (game_name, work, prev) = (game.name.clone(), work.clone(), parent.clone());
             let (packed, backup) = tokio::task::spawn_blocking(move || {
                 let packed = pack_backup(&game_name, &backup, prev, &work);
@@ -211,7 +219,7 @@ pub async fn import_dir(state: &AppState, dir: &Path) -> anyhow::Result<ImportRe
             match packed {
                 Ok((meta, blob)) => {
                     let sha = meta.blob_sha256.clone();
-                    let id = meta.id.clone();
+                    leftovers::claim(&state.db, &sha).await?;
                     blobs::store_file(&state.settings.blobs_dir(), &blob, &sha).await?;
                     let _ = tokio::fs::remove_file(&blob).await;
                     let label = backup.comment.clone().filter(|c| !c.trim().is_empty());
@@ -255,14 +263,12 @@ pub async fn import_source(state: &AppState, source: &str) -> ApiResult<ImportRe
     if !is_remote {
         return Ok(import_dir(state, Path::new(source)).await?);
     }
-    let target = state
-        .settings
-        .data_dir
-        .join("import")
-        .join(Utc::now().format("%Y%m%d%H%M%S").to_string());
-    tokio::fs::create_dir_all(&target).await?;
+    let copies = state.settings.import_dir();
+    tokio::fs::create_dir_all(&copies).await?;
+    // Goes away with everything in it however this ends.
+    let target = tempfile::tempdir_in(copies)?;
     let out = tokio::process::Command::new(&state.settings.rclone)
-        .args(["copy", source, &target.to_string_lossy()])
+        .args(["copy", source, &target.path().to_string_lossy()])
         .output()
         .await?;
     if !out.status.success() {
@@ -274,9 +280,7 @@ pub async fn import_source(state: &AppState, source: &str) -> ApiResult<ImportRe
             said,
         ));
     }
-    let report = import_dir(state, &target).await?;
-    let _ = tokio::fs::remove_dir_all(&target).await;
-    Ok(report)
+    Ok(import_dir(state, target.path()).await?)
 }
 
 #[cfg(test)]

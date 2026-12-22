@@ -77,6 +77,13 @@ async fn imported_contents(s: &common::TestServer, game: &str) -> Vec<Vec<(Strin
     out
 }
 
+fn packages(blobs: &Path) -> usize {
+    std::fs::read_dir(blobs)
+        .unwrap()
+        .map(|dir| std::fs::read_dir(dir.unwrap().path()).unwrap().count())
+        .sum()
+}
+
 async fn import_case(format: BackupFormat) {
     let s = common::start().await;
     let work = tempfile::tempdir().unwrap();
@@ -130,9 +137,11 @@ async fn import_case(format: BackupFormat) {
         meta.files
     );
 
-    // Importing again adds nothing.
+    // Importing again adds nothing, neither a version nor a package.
+    let before = packages(&s.state.settings.blobs_dir());
     let again = importer::import_dir(&s.state, &backups).await.unwrap();
-    assert_eq!(again.versions, 0);
+    assert_eq!((again.versions, again.skipped), (0, 3));
+    assert_eq!(packages(&s.state.settings.blobs_dir()), before);
 }
 
 #[tokio::test]
@@ -143,4 +152,44 @@ async fn simple_backups_with_differentials_import() {
 #[tokio::test]
 async fn zip_backups_import() {
     import_case(BackupFormat::Zip).await;
+}
+
+#[tokio::test]
+async fn an_import_that_fails_to_copy_leaves_nothing_behind() {
+    let s = common::start_with(|settings| settings.rclone = "false".into()).await;
+    assert!(importer::import_source(&s.state, "drive:backups").await.is_err());
+    let import = s.state.settings.data_dir.join("import");
+    assert_eq!(std::fs::read_dir(import).unwrap().count(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn imported_versions_are_stored_while_agents_write() {
+    let s = common::start().await;
+    let a = s.pair("pc").await;
+    let writer = tokio::spawn({
+        let db = s.state.db.clone();
+        async move {
+            loop {
+                let _ = sqlx::query("UPDATE devices SET last_seen = 'x'")
+                    .execute(&db)
+                    .await;
+            }
+        }
+    });
+    for i in 0..100 {
+        let (mut meta, blob) = common::version(s.dir.path(), "G", &i.to_string(), None);
+        meta.device = a.device_id.clone();
+        let sha = meta.blob_sha256.clone();
+        spielstand_server::blobs::store_file(&s.state.settings.blobs_dir(), &blob, &sha)
+            .await
+            .unwrap();
+        let version = versions::NewVersion {
+            meta,
+            pinned: false,
+            label: None,
+        };
+        let added = versions::insert_external(&s.state, version, false).await;
+        assert!(added.unwrap());
+    }
+    writer.abort();
 }

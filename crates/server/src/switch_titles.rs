@@ -24,6 +24,9 @@ pub type SwitchTitles = Arc<RwLock<BTreeMap<String, String>>>;
 const CACHE: &str = "switch-titles.json";
 const MAX_AGE: Duration = Duration::from_secs(7 * 24 * 3600);
 const RETRY: Duration = Duration::from_secs(6 * 3600);
+/// A download ends when nothing arrives for this long. The lists are large, so the whole takes as
+/// long as the line needs.
+const MAX_SILENCE: Duration = Duration::from_secs(60);
 
 /// The name of a game keyed `Switch <title id>`, if the list knows it.
 pub fn name_of(titles: &SwitchTitles, game: &str) -> Option<String> {
@@ -119,11 +122,24 @@ pub async fn refresh(state: &AppState) -> anyhow::Result<usize> {
 
 /// A URL is downloaded; anything else is a file (offline use, tests).
 pub(crate) async fn fetch(source: &str, to: &Path) -> anyhow::Result<()> {
+    fetch_unless_silent(source, to, MAX_SILENCE).await
+}
+
+async fn fetch_unless_silent(source: &str, to: &Path, silence: Duration) -> anyhow::Result<()> {
     if !(source.starts_with("https://") || source.starts_with("http://")) {
         tokio::fs::copy(source, to).await?;
         return Ok(());
     }
-    let mut body = reqwest::get(source).await?.error_for_status()?.bytes_stream();
+    let client = reqwest::Client::builder()
+        .connect_timeout(silence)
+        .read_timeout(silence)
+        .build()?;
+    let mut body = client
+        .get(source)
+        .send()
+        .await?
+        .error_for_status()?
+        .bytes_stream();
     let mut file = tokio::fs::File::create(to).await?;
     while let Some(chunk) = body.next().await {
         file.write_all(&chunk?).await?;
@@ -158,6 +174,26 @@ mod tests {
                 ),
             ])
         );
+    }
+
+    #[tokio::test]
+    async fn a_download_that_stalls_is_given_up() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/list.json", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            socket
+                .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\n{")
+                .await
+                .unwrap();
+            std::future::pending::<()>().await;
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let to = dir.path().join("list");
+        let download = fetch_unless_silent(&url, &to, Duration::from_millis(200));
+        let result = tokio::time::timeout(Duration::from_secs(10), download).await;
+        assert!(result.expect("still waiting").is_err());
+        server.abort();
     }
 
     #[test]

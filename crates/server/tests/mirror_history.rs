@@ -6,7 +6,7 @@ mod common;
 use common::{mirror::*, *};
 use serde_json::{Value, json};
 use spielstand_protocol::VersionMeta;
-use spielstand_server::{mirror::earlier_states, versions};
+use spielstand_server::{gc, known, mirror::earlier_states, versions};
 
 /// The lists of current states the mirror kept: name and content.
 fn kept(m: &Mirror) -> Vec<(String, Value)> {
@@ -129,4 +129,68 @@ async fn a_restore_tells_which_state_was_current_before_an_old_backup_went_on() 
     assert_eq!(fresh.detail(DETAIL).await["head"], v2.id);
     let told = earlier_states(&fresh.state, m.remote.as_ref()).await.unwrap();
     assert!(told.is_empty(), "{told:?}");
+}
+
+/// Removes a version for good; the copy in the mirror goes as with a mirror in the settings.
+async fn remove_for_good(s: &TestServer, m: &Mirror, id: &str) {
+    sqlx::query("UPDATE versions SET deleted_at = '2020-01-01T00:00:00Z' WHERE id = ?")
+        .bind(id)
+        .execute(&s.state.db)
+        .await
+        .unwrap();
+    assert_eq!(gc::purge(&s.state).await.unwrap(), 1);
+    for end in ["json", "tar.zst"] {
+        std::fs::remove_file(m.path(&format!("hades/{id}.{end}"))).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn the_history_of_removed_versions_survives_a_server_from_an_old_backup() {
+    let (s, m) = (start().await, Mirror::new());
+    let a = s.pair("desktop").await;
+    let v1 = save(&s, &a, GAME, "one", None).await;
+    m.sync(&s).await.unwrap();
+    let old = backup_of(&s).await;
+    let v2 = save(&s, &a, GAME, "two", Some(&v1.id)).await;
+    let v3 = save(&s, &a, GAME, "three", Some(&v2.id)).await;
+    m.sync(&s).await.unwrap();
+    remove_for_good(&s, &m, &v2.id).await;
+    m.sync(&s).await.unwrap();
+
+    m.sync(&old).await.unwrap();
+    let fresh = start().await;
+    m.restore(&fresh).await.unwrap();
+    let mut db = fresh.state.db.acquire().await.unwrap();
+    assert_eq!(known::ancestors(&mut db, &v3.id).await.unwrap(), [v2.id, v1.id]);
+}
+
+#[tokio::test]
+async fn an_earlier_current_state_that_was_removed_is_not_offered() {
+    let (old, m, _, v2) = old_backup().await;
+    m.sync(&old).await.unwrap();
+    let fresh = start().await;
+    m.restore(&fresh).await.unwrap();
+    remove_for_good(&fresh, &m, &v2.id).await;
+    let told = earlier_states(&fresh.state, m.remote.as_ref()).await.unwrap();
+    assert!(told.is_empty(), "it cannot be loaded: {told:?}");
+}
+
+#[tokio::test]
+async fn a_restored_server_knows_the_play_time_of_removed_versions() {
+    let (s, _, m, v1, v2) = mirrored().await;
+    let deck = s.pair("deck").await;
+    let a = s.pair("laptop").await;
+    save(&s, &a, GAME, "three", Some(&v2.id)).await;
+    save(&s, &deck, GAME, "other two", Some(&v1.id)).await;
+    let before = s.detail(DETAIL).await["conflictView"]["sides"].clone();
+    assert_eq!(before[0]["playedSeconds"], 120);
+    sqlx::query("DELETE FROM device_bases")
+        .execute(&s.state.db)
+        .await
+        .unwrap();
+    remove_for_good(&s, &m, &v2.id).await;
+    m.sync(&s).await.unwrap();
+    let fresh = start().await;
+    m.restore(&fresh).await.unwrap();
+    assert_eq!(fresh.detail(DETAIL).await["conflictView"]["sides"], before);
 }

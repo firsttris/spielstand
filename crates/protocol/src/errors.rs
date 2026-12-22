@@ -24,12 +24,16 @@ shared! {
         /// As `BadRequest`, because of the state the server is in.
         Conflict,
         TooManyAttempts,
+        /// The body is over the limit of its route.
+        TooLarge,
         Internal,
         PasswordTooShort,
         AlreadySetUp,
         /// The head or the open branches changed after the web UI showed them.
         StateChanged,
         DeviceOffline,
+        /// The game to load a version of runs on that device.
+        DevicePlaying,
         KeepBothImpossible,
         GameFolderNotAbsolute,
         ImportFailed,

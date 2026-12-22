@@ -15,6 +15,7 @@ use crate::{
     app::AppState,
     blobs, db,
     importer::IMPORT_DEVICE,
+    leftovers,
     versions::{self, NewVersion, is_version_id},
 };
 
@@ -46,6 +47,7 @@ pub async fn restore(state: &AppState, remote: &dyn Remote) -> anyhow::Result<us
         }
     }
     problems.extend(without_record(&files));
+    state::restore_removed(state, &mirrored.removed).await?;
     problems.extend(restore_heads(state, &mirrored.heads, &ids).await?);
     anyhow::ensure!(
         problems.is_empty(),
@@ -96,6 +98,7 @@ async fn restore_one(
         record.meta.id
     );
     let (blobs_dir, sha) = (state.settings.blobs_dir(), &record.meta.blob_sha256);
+    leftovers::claim(&state.db, sha).await?;
     if !blobs::holds(&blobs_dir, sha).await? {
         let package = tmp.join("package");
         remote.get(&state::package_of(record_rel), &package).await?;
@@ -171,7 +174,7 @@ async fn insert(state: &AppState, record: Record, mirrored: &MirrorState) -> any
         pinned: mark.pinned,
         label: mark.label,
     };
-    versions::insert(&mut tx, &version, mark.branch).await?;
+    versions::insert(&mut tx, &state.settings.blobs_dir(), &version, mark.branch).await?;
     sqlx::query("UPDATE versions SET mirrored_at = ? WHERE id = ?")
         .bind(db::now())
         .bind(&id)

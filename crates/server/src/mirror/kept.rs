@@ -72,6 +72,13 @@ pub async fn earlier_states(state: &AppState, remote: &dyn Remote) -> anyhow::Re
         .await?
         .into_iter()
         .collect();
+    // Of a removed version only its place in the history is left: it cannot be loaded.
+    let loadable: BTreeSet<String> = sqlx::query_as("SELECT id FROM versions WHERE deleted_at IS NULL")
+        .fetch_all(&state.db)
+        .await?
+        .into_iter()
+        .map(|(id,)| id)
+        .collect();
     let files = remote.list_dir(DIR).await?;
     let (mut seen, mut lines) = (BTreeSet::new(), vec![]);
     for list in lists(&files).into_iter().rev() {
@@ -81,7 +88,7 @@ pub async fn earlier_states(state: &AppState, remote: &dyn Remote) -> anyhow::Re
                 continue;
             };
             let parents = conflicts::parents(state, &game).await?;
-            if parents.contains_key(&id) && !ancestry::lineage(&parents, head).contains(&id) {
+            if loadable.contains(&id) && !ancestry::lineage(&parents, head).contains(&id) {
                 lines.push(format!("{game}: now {head}; {list} names {id}"));
             }
         }

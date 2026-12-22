@@ -4,6 +4,8 @@ use axum::{
     Router,
     extract::DefaultBodyLimit,
     http::{Extensions, HeaderMap, StatusCode, Version, header},
+    middleware,
+    response::{IntoResponse, Response},
 };
 use spielstand_protocol::MirrorStatus;
 use tokio::sync::{Notify, Semaphore};
@@ -18,6 +20,7 @@ use tower_http::{
 use crate::{
     covers::{self, Covers},
     db::Db,
+    error::AppError,
     hub::Hub,
     routes,
     settings::Settings,
@@ -27,6 +30,14 @@ use crate::{
 
 /// Packages above this size are refused (saves are small; this guards the disk).
 pub const MAX_PACKAGE: u64 = 4 * 1024 * 1024 * 1024;
+
+/// Bodies that are read whole before they are used. Most requests are far below, and those from
+/// people and PCs the server does not know yet carry only a password or a pairing code. An upload
+/// is not among them: it is streamed to the disk up to `MAX_PACKAGE`.
+const MAX_BODY: usize = 2 * 1024 * 1024;
+pub const MAX_BODY_UNKNOWN: usize = 16 * 1024;
+/// A device's report has an entry for every game of a library.
+pub const MAX_REPORT: usize = 16 * 1024 * 1024;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -92,6 +103,14 @@ fn is_text(_: StatusCode, _: Version, headers: &HeaderMap, _: &Extensions) -> bo
     .any(|text| kind.starts_with(text))
 }
 
+/// The refusal of a body over its limit in the API's error format; axum answers it as plain text.
+async fn too_large_as_json(response: Response) -> Response {
+    match response.status() {
+        StatusCode::PAYLOAD_TOO_LARGE => AppError::TooLarge.into_response(),
+        _ => response,
+    }
+}
+
 pub fn router(state: AppState) -> Router {
     Router::new()
         .merge(routes::agent::router())
@@ -100,7 +119,8 @@ pub fn router(state: AppState) -> Router {
         .merge(routes::custom::router())
         .merge(routes::covers::router())
         .merge(routes::assets::router())
-        .layer(DefaultBodyLimit::disable())
+        .layer(DefaultBodyLimit::max(MAX_BODY))
+        .layer(middleware::map_response(too_large_as_json))
         .layer(CompressionLayer::new().compress_when(SizeAbove::default().and(is_text)))
         .layer(TraceLayer::new_for_http())
         .with_state(state)

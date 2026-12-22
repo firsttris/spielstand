@@ -3,26 +3,22 @@
 use axum::{
     Json, Router,
     body::Body,
-    extract::{
-        Path, State,
-        ws::{Message, WebSocket, WebSocketUpgrade},
-    },
+    extract::{DefaultBodyLimit, Path, State},
     http::header,
     response::{IntoResponse, Response},
     routing::{delete, get, post, put},
 };
-use futures::{SinkExt, StreamExt};
 use spielstand_protocol::EventKind;
 use spielstand_protocol::{
-    AgentMessage, AgentSettings, BackupOnlyRequest, BaseReport, CustomGame, DeviceReport, HeadsResponse,
-    KnownRequest, KnownResponse, OverwriteReport, OwnPrefixChoice, PairRequest, PairResponse, PresenceReport,
-    PromoteOutcome, PromoteRequest, SaveMode, ServerMessage, UploadOutcome, VersionMeta, paths,
+    AgentSettings, BackupOnlyRequest, BaseReport, CustomGame, DeviceReport, HeadsResponse, KnownRequest,
+    KnownResponse, OverwriteReport, OwnPrefixChoice, PairRequest, PairResponse, PresenceReport,
+    PromoteOutcome, PromoteRequest, SaveMode, UploadOutcome, VersionMeta, paths,
 };
 use tokio_util::io::ReaderStream;
 
 use crate::{
     alerts,
-    app::{AppState, MAX_PACKAGE},
+    app::{AppState, MAX_BODY_UNKNOWN, MAX_PACKAGE, MAX_REPORT},
     auth::{self, Agent},
     blobs,
     custom_games::{self, By},
@@ -34,7 +30,10 @@ use crate::{
 
 pub fn router() -> Router<AppState> {
     Router::new()
-        .route(paths::PAIR, post(pair))
+        .route(
+            paths::PAIR,
+            post(pair).layer(DefaultBodyLimit::max(MAX_BODY_UNKNOWN)),
+        )
         .route(paths::HEADS, get(heads))
         .route(paths::VERSIONS, post(upload))
         .route("/api/agent/versions/{id}/blob", get(blob))
@@ -45,12 +44,15 @@ pub fn router() -> Router<AppState> {
         .route(paths::KNOWN, post(known_version))
         .route(paths::OVERWRITES, post(overwritten))
         .route(paths::SETTINGS, get(settings))
-        .route(paths::REPORT, post(report))
+        .route(
+            paths::REPORT,
+            post(report).layer(DefaultBodyLimit::max(MAX_REPORT)),
+        )
         .route(paths::CUSTOM_GAMES, post(propose))
         .route("/api/agent/custom-games/{name}", delete(withdraw))
         .route(paths::BACKUP_ONLY, post(backup_only))
         .route(paths::PREFIX, put(own_prefix))
-        .route(paths::WS, get(ws))
+        .route(paths::WS, get(super::live::ws))
 }
 
 async fn known_version(
@@ -213,6 +215,7 @@ async fn heads(State(state): State<AppState>, agent: Agent) -> ApiResult<Json<He
 }
 
 async fn upload(State(state): State<AppState>, agent: Agent, body: Body) -> ApiResult<Json<UploadOutcome>> {
+    let body = Body::from_stream(presence::signs_of_life(&state, &agent.device_id, body));
     let (meta_json, received) = framing::receive(&state.settings.tmp_dir(), body, MAX_PACKAGE)
         .await
         .map_err(|e| AppError::BadRequest(format!("{e}")))?;
@@ -233,7 +236,7 @@ async fn upload(State(state): State<AppState>, agent: Agent, body: Body) -> ApiR
 }
 
 pub async fn blob_response(state: &AppState, id: &str) -> ApiResult<Response> {
-    let meta = versions::meta(&state.db, id).await?.ok_or(AppError::NotFound)?;
+    let meta = versions::stored(&state.db, id).await?.ok_or(AppError::NotFound)?;
     let path = blobs::path(&state.settings.blobs_dir(), &meta.blob_sha256);
     let file = tokio::fs::File::open(&path)
         .await
@@ -245,8 +248,9 @@ pub async fn blob_response(state: &AppState, id: &str) -> ApiResult<Response> {
     Ok((headers, Body::from_stream(ReaderStream::new(file))).into_response())
 }
 
-async fn blob(State(state): State<AppState>, _agent: Agent, Path(id): Path<String>) -> ApiResult<Response> {
-    blob_response(&state, &id).await
+async fn blob(State(state): State<AppState>, agent: Agent, Path(id): Path<String>) -> ApiResult<Response> {
+    let package = blob_response(&state, &id).await?;
+    Ok(package.map(|body| Body::from_stream(presence::signs_of_life(&state, &agent.device_id, body))))
 }
 
 async fn meta(
@@ -254,7 +258,7 @@ async fn meta(
     _agent: Agent,
     Path(id): Path<String>,
 ) -> ApiResult<Json<VersionMeta>> {
-    versions::meta(&state.db, &id)
+    versions::stored(&state.db, &id)
         .await?
         .map(Json)
         .ok_or(AppError::NotFound)
@@ -280,66 +284,5 @@ async fn report_presence(
     agent: Agent,
     Json(req): Json<PresenceReport>,
 ) -> ApiResult<()> {
-    Ok(presence::set_playing(&state, &agent.device_id, req.game.as_deref()).await?)
-}
-
-async fn ws(State(state): State<AppState>, agent: Agent, upgrade: WebSocketUpgrade) -> Response {
-    upgrade.on_upgrade(move |socket| live(state, agent, socket))
-}
-
-async fn live(state: AppState, agent: Agent, socket: WebSocket) {
-    let (conn, mut outgoing) = state.hub.connect(&agent.device_id);
-    let (mut tx, mut rx) = socket.split();
-    if let Ok(settings) = modes::agent_settings(&state, &agent.device_id).await
-        && let Ok(text) = serde_json::to_string(&ServerMessage::Settings { settings })
-        && tx.send(Message::Text(text.into())).await.is_err()
-    {
-        state.hub.disconnect(&agent.device_id, conn);
-        return;
-    }
-    loop {
-        tokio::select! {
-            Some(message) = outgoing.recv() => {
-                let Ok(text) = serde_json::to_string(&message) else { continue };
-                if tx.send(Message::Text(text.into())).await.is_err() { break; }
-            }
-            incoming = rx.next() => {
-                let Some(Ok(message)) = incoming else { break };
-                let Message::Text(text) = message else { continue };
-                let Ok(parsed) = serde_json::from_str::<AgentMessage>(&text) else { continue };
-                if let Some(reply) = handle(&state, &agent, parsed).await {
-                    let Ok(text) = serde_json::to_string(&reply) else { continue };
-                    if tx.send(Message::Text(text.into())).await.is_err() { break; }
-                }
-            }
-        }
-    }
-    state.hub.disconnect(&agent.device_id, conn);
-    let _ = sqlx::query("UPDATE devices SET last_seen = ? WHERE id = ?")
-        .bind(db::now())
-        .bind(&agent.device_id)
-        .execute(&state.db)
-        .await;
-}
-
-async fn handle(state: &AppState, agent: &Agent, message: AgentMessage) -> Option<ServerMessage> {
-    let result = match message {
-        AgentMessage::Ping => return Some(ServerMessage::Pong),
-        AgentMessage::Hello { agent_version } => {
-            sqlx::query("UPDATE devices SET agent_version = ?, last_seen = ? WHERE id = ?")
-                .bind(agent_version)
-                .bind(db::now())
-                .bind(&agent.device_id)
-                .execute(&state.db)
-                .await
-                .map(|_| ())
-                .map_err(anyhow::Error::from)
-        }
-        AgentMessage::Playing { game } => presence::set_playing(state, &agent.device_id, Some(&game)).await,
-        AgentMessage::Stopped { .. } => presence::set_playing(state, &agent.device_id, None).await,
-    };
-    if let Err(e) = result {
-        tracing::warn!("live message from {}: {e:#}", agent.name);
-    }
-    None
+    Ok(presence::started_or_stopped(&state, &agent.device_id, req.game.as_deref()).await?)
 }

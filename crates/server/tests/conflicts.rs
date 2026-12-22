@@ -248,3 +248,32 @@ async fn an_ancestor_in_the_trash_still_serves_as_the_reference() {
     assert_eq!(view["sides"][1]["version"], b1.as_str());
     assert_eq!(view["files"].as_array().unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn playing_on_during_a_conflict_keeps_two_sides() {
+    let s = start().await;
+    let a = s.pair("desktop").await;
+    let b = s.pair("deck").await;
+    let (_, b1) = conflict(&s, &a, &b).await;
+    let shown = detail(&s).await;
+    let (b2, blob) = version(s.dir.path(), GAME, "laptop, further", Some(&b1));
+    assert_eq!(s.upload_ok(&b, &b2, &blob).await.status, UploadStatus::Branch);
+
+    let now = detail(&s).await;
+    assert_eq!(
+        now["openBranches"],
+        json!([b2.id]),
+        "b2 is the same side, further on"
+    );
+    assert_eq!(now["conflictView"]["sides"][1]["versionsSince"], 2);
+    assert!(
+        now["versions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v["meta"]["id"] == b1.as_str()),
+        "b1 can still be loaded"
+    );
+    // Whoever still sees b1 is told that the state changed.
+    assert_eq!(resolve(&s, &b1, &seen(&shown)).await.status(), 409);
+}

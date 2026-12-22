@@ -17,6 +17,7 @@ use crate::{
     app::AppState,
     blobs, conflicts, db,
     error::{ApiResult, AppError},
+    leftovers,
     versions::{self, NewVersion},
 };
 
@@ -38,7 +39,8 @@ async fn side(state: &AppState, game: &str, id: &str) -> ApiResult<VersionMeta> 
     Ok(meta)
 }
 
-/// Writes the chosen files of both packages into one new package under `work`.
+/// Writes the chosen files of both packages into one new package under `work`, by way of the disk:
+/// two packages can be larger than the memory.
 fn pack_merged(
     blobs_dir: &Path,
     work: &Path,
@@ -46,22 +48,31 @@ fn pack_merged(
     branch: &VersionMeta,
     plan: &[(FileEntry, Side)],
 ) -> anyhow::Result<(pack::Packed, PathBuf)> {
-    let unpack = |m: &VersionMeta| pack::unpack(&blobs::path(blobs_dir, &m.blob_sha256), &m.files);
-    let (from_head, from_branch) = (unpack(head)?, unpack(branch)?);
     let dir = tempfile::tempdir_in(work)?;
-    let mut sources = vec![];
-    for (i, (file, side)) in plan.iter().enumerate() {
-        let bytes = match side {
-            Side::Head => &from_head[&file.path],
-            Side::Branch => &from_branch[&file.path],
-        };
-        let path = dir.path().join(i.to_string());
-        std::fs::write(&path, bytes)?;
-        sources.push(Source {
+    let unpack = |m: &VersionMeta, side: Side| {
+        let to = dir.path().join(format!("{side:?}"));
+        std::fs::create_dir(&to)?;
+        let wanted: Vec<FileEntry> = (plan.iter().filter(|(_, s)| *s == side))
+            .map(|(file, _)| file.clone())
+            .collect();
+        anyhow::Ok(pack::unpack_to(
+            &blobs::path(blobs_dir, &m.blob_sha256),
+            &m.files,
+            &wanted,
+            &to,
+        )?)
+    };
+    let (from_head, from_branch) = (unpack(head, Side::Head)?, unpack(branch, Side::Branch)?);
+    let sources: Vec<Source> = plan
+        .iter()
+        .map(|(file, side)| Source {
             portable: file.path.clone(),
-            path,
-        });
-    }
+            path: match side {
+                Side::Head => from_head[&file.path].clone(),
+                Side::Branch => from_branch[&file.path].clone(),
+            },
+        })
+        .collect();
     let out = work.join(format!("{}.tar.zst", uuid::Uuid::new_v4()));
     let packed = pack::pack(&sources, &out)?;
     let planned: Vec<FileEntry> = plan.iter().map(|(f, _)| f.clone()).collect();
@@ -100,6 +111,7 @@ pub async fn keep_both(state: &AppState, game: &str, seen: &SeenState) -> ApiRes
     let (h, b) = (head.clone(), branch.clone());
     let (packed, out) =
         tokio::task::spawn_blocking(move || pack_merged(&blobs_dir, &work, &h, &b, &plan)).await??;
+    leftovers::claim(&state.db, &packed.blob_sha256).await?;
     let stored = blobs::store_file(&state.settings.blobs_dir(), &out, &packed.blob_sha256).await;
     let _ = tokio::fs::remove_file(&out).await;
     stored?;
@@ -126,20 +138,10 @@ pub async fn keep_both(state: &AppState, game: &str, seen: &SeenState) -> ApiRes
         label: None,
     };
     if let Err(e) = versions::insert_as_head(state, &version, seen).await {
-        remove_unused_blob(state, &version.meta.blob_sha256).await;
+        // A package no version names is not kept.
+        let sha = &version.meta.blob_sha256;
+        let _ = blobs::remove_unused(&state.db, &state.settings.blobs_dir(), sha).await;
         return Err(e);
     }
     Ok(version.meta.id)
-}
-
-/// A package no version names (the merge was refused after packing) is not kept.
-async fn remove_unused_blob(state: &AppState, sha: &str) {
-    let used: Result<Option<(String,)>, _> =
-        sqlx::query_as("SELECT id FROM versions WHERE blob_sha256 = ? LIMIT 1")
-            .bind(sha)
-            .fetch_optional(&state.db)
-            .await;
-    if let Ok(None) = used {
-        let _ = tokio::fs::remove_file(blobs::path(&state.settings.blobs_dir(), sha)).await;
-    }
 }

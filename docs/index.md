@@ -107,7 +107,8 @@ too. Each game's page says where every PC keeps its save and why one is not in s
 ## A new PC in one command
 
 **Devices → Add device** shows a command with a pairing code; run it on the PC as your normal user.
-The devices page shows which PC is online, what it plays and updates its agent.
+The devices page shows which PC is online, what it plays and updates its agent. A PC that has not
+sent anything for about five minutes counts as offline.
 
 [Installation](installation.md)
 </div>

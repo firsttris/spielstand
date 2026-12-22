@@ -77,7 +77,7 @@ it has, then writes the version.
 The page keeps the version and the PC it shows, or that you chose, while PCs upload, connect and
 disconnect, so a click never loads another version or on another PC. Nothing can be loaded on a PC
 that is offline or plays the game right now: *Load this version* is then disabled and the page says
-why. The files the load replaces, adds or removes are listed, the ones that stay the same are folded into one line.
+why. The server refuses it too, before anything changes, if the game was started a moment ago. The files the load replaces, adds or removes are listed, the ones that stay the same are folded into one line.
 
 Loading means *continue from here*: the loaded version becomes the current state, so what you
 play next builds on it. If a PC uploaded a new state after the page was shown, nothing is loaded
@@ -98,6 +98,24 @@ then:
   older one*,
 - in *Synchronize* mode, does not upload the older state as the current one; the PC catches up with
   the current state again.
+
+The server checks this too, for a PC that noticed the change while it had no connection: a known
+older state that arrives later is stored and raises the alert, but does not become the current one.
+It is recognised even if its version was [removed](#retention) in the meantime.
+
+The saves of an imported version are the exception: they are not recognised as older ones. If another
+program puts them back, they become the current state, and the newer one stays in the history.
+
+Two ways back to an older state are meant, and work as before:
+
+- **You load an old version.** It is the current state from then on.
+- **You start over**, and the new game's first save is the same, byte for byte, as an old one. What
+  a play session leaves behind always counts as progress. Only if the service notices the file
+  while the game is still running does it look like an old save put back: then dismiss the alert,
+  and choose the new game when the page asks which of the two states counts.
+
+If you play on from an older save that another program put back while the PC was offline, the page
+asks as well: both states are kept, neither replaces the other on its own.
 
 The alert offers to load the newer state back onto that PC, or to dismiss it. It goes away on its
 own once the PC holds the newer state again, or a state built on it.
@@ -164,6 +182,9 @@ parent):
 - which files each side changed, added or removed since then, with their sizes, and which file
   both sides changed differently (only one of those changes can be kept).
 
+A PC that plays on while a conflict is open stays one side of it: its newest state is the one to
+choose, the ones before it stay in the list of versions.
+
 A branch whose saves later become the current state (the other PC got them another way) has
 nothing left to choose; its conflict closes by itself.
 
@@ -217,4 +238,13 @@ Old versions are thinned out, never the ones that matter:
 - older: one per week.
 
 Never removed: versions you marked *keep*, the current state, every PC's base, open branches and the
-newest version of every PC. Removed versions stay in the server's trash for 30 days.
+newest version of every PC, and the newer state an open alert offers to bring back. Removed versions
+stay in the server's trash for 30 days. If a PC turns out to hold the saves of one of them again, it
+comes back out.
+
+After that the files are gone, but the server still knows where the version stood in the history and
+which saves it held (a checksum) and how long was played for it. So the versions before and after it
+stay connected, and its saves are still recognised as old if they turn up again.
+
+Once an hour the server also clears away what no version needs: save packages that no version has named
+for 30 days (an upload that broke off, for example), and temporary files nobody touched for a week.

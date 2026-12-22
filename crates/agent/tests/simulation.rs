@@ -7,15 +7,23 @@
 //! changed on both sides, and then holds each slot as the side that changed it. No conflict is
 //! left open between two states that hold the same saves.
 //!
+//! Old versions are also removed in between, at once or after their time in the trash. Only that
+//! may take a state away, never one that is in use, and an older save that comes back never
+//! becomes the current state unless a game wrote it or a person chose it.
+//!
 //! `SPIELSTAND_SIM_CASES` sets the number of runs (CI: 64, nightly: thousands).
 
 mod common;
 
 use common::{GAME, Pc, pc, server, server_contents};
 use proptest::prelude::*;
+use spielstand_core::retention::Policy;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use spielstand_agent::{Choice, Mode, pass::Pass};
+use spielstand_protocol::FileEntry;
+use spielstand_server::gc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Run {
@@ -40,6 +48,14 @@ enum Op {
     /// Another program (Stellwerk, Syncthing, a copy by hand) copies the save from one PC to
     /// another, whatever either of them holds.
     Copy(usize, usize),
+    /// Another program puts back a state some PC had before, all slots of it.
+    PutBack(usize, usize),
+    /// The same while the server is not reachable, seen by the agent before it is again.
+    PutBackAway(usize, usize),
+    /// A session that ends with a state some PC had before: a new game starts with the same bytes.
+    StartOver(usize, Choice, usize),
+    /// Retention: what is old and not in use goes to the trash, and (if true) out of it for good.
+    Retention(bool),
     /// The web UI's conflict chooser is opened (or reloaded) and shows the game as it is now.
     OpenChooser,
     /// The person clicks one of the states the chooser showed, whatever happened since.
@@ -71,6 +87,10 @@ fn op(pcs: usize) -> impl Strategy<Value = Op> {
         2 => (0..pcs).prop_map(Op::Background),
         2 => (0..pcs).prop_map(Op::Observe),
         2 => (0..pcs, 0..pcs).prop_map(|(a, b)| Op::Copy(a, b)),
+        2 => (0..pcs, 0..64usize).prop_map(|(p, k)| Op::PutBack(p, k)),
+        1 => (0..pcs, 0..64usize).prop_map(|(p, k)| Op::PutBackAway(p, k)),
+        1 => (0..pcs, choice(), 0..64usize).prop_map(|(p, c, k)| Op::StartOver(p, c, k)),
+        2 => any::<bool>().prop_map(Op::Retention),
         3 => Just(Op::OpenChooser),
         2 => (0..4usize).prop_map(Op::Choose),
         2 => Just(Op::KeepBoth),
@@ -96,7 +116,11 @@ fn scenario() -> impl Strategy<Value = (Run, usize, bool, Vec<Op>)> {
         })
 }
 
+/// The save files of a PC, by name.
+type Slots = BTreeMap<String, String>;
+
 struct World {
+    server: common::Server,
     run: Run,
     pcs: Vec<Pc>,
     online: Vec<bool>,
@@ -108,6 +132,8 @@ struct World {
     /// A change nobody looked at yet, per PC and slot; overwriting it erases it before anyone
     /// could.
     unobserved: Vec<[Option<String>; SLOTS]>,
+    /// Every state a PC was in when its agent looked.
+    states: Vec<Slots>,
     /// What the conflict chooser shows: the game's detail when it was opened.
     shown: Option<serde_json::Value>,
 }
@@ -133,7 +159,46 @@ impl World {
         }
     }
 
-    /// Runs an agent step; in backup mode the disk must be the same afterwards.
+    /// Something not the agent brings a whole earlier state back to `p`.
+    fn put_back(&mut self, p: usize, k: usize) {
+        let Some(state) = (!self.states.is_empty()).then(|| self.states[k % self.states.len()].clone())
+        else {
+            return;
+        };
+        for slot in 0..SLOTS {
+            let file = self.pcs[p].slot_file(slot);
+            let name = file.file_name().unwrap().to_string_lossy().into_owned();
+            // Whatever is there and was not looked at yet is erased, as in `replace`.
+            self.replace(p, slot, state.get(&name).map_or("", String::as_str), false);
+            if !state.contains_key(&name) {
+                std::fs::remove_file(file).unwrap();
+            }
+        }
+    }
+
+    /// [`World::agent_step`], after which no older save may be the current state: something else
+    /// than a game brought it, and nobody chose it.
+    async fn unasked_step<F, Fut>(&mut self, p: usize, label: &str, step: F) -> Result<(), String>
+    where
+        F: FnOnce(spielstand_agent::Agent) -> Fut,
+        Fut: std::future::Future<Output = Result<(), String>>,
+    {
+        let (before, seen) = (head(&self.server).await, seen_contents(&self.server).await);
+        self.agent_step(p, label, step).await?;
+        match head(&self.server).await {
+            Some(now) if Some(&now.0) != before.as_ref().map(|(id, ..)| id) => {
+                let (id, content, trigger) = now;
+                if trigger != "session" && seen.contains(&content) {
+                    return Err(format!("{label}: the older save {id} became the current state"));
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// Runs an agent step. What was on the disk has to be kept from then on; in backup mode the
+    /// disk must be the same afterwards.
     async fn agent_step<F, Fut>(&mut self, p: usize, label: &str, step: F) -> Result<(), String>
     where
         F: FnOnce(spielstand_agent::Agent) -> Fut,
@@ -142,6 +207,20 @@ impl World {
         let before = self.pcs[p].read_slots();
         step(self.agent(p)).await.map_err(|e| format!("{label}: {e}"))?;
         self.unobserved[p] = Default::default();
+        for content in before.values() {
+            if !self.written.contains(content) {
+                self.written.push(content.clone());
+            }
+        }
+        if !before.is_empty() && !self.states.contains(&before) {
+            self.states.push(before.clone());
+        }
+        one_side_per_line(&self.server)
+            .await
+            .map_err(|e| format!("{label}: {e}"))?;
+        in_use_is_kept(&self.server)
+            .await
+            .map_err(|e| format!("{label}: {e}"))?;
         if self.run == Run::Backup && self.pcs[p].read_slots() != before {
             return Err(format!(
                 "{label}: backup mode changed pc{p}'s saves from {before:?} to {:?}",
@@ -197,15 +276,17 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), Stri
         s.set_mode(GAME, Some("backup"), &refs).await;
     }
     let mut w = World {
+        server: s,
         run,
         pcs,
         online: vec![true; n],
         written: vec![],
         unobserved: vec![Default::default(); n],
+        states: vec![],
         shown: None,
         passes: vec![],
     };
-    w.passes = w.pcs.iter().map(|pc| Arc::new(pc.agent.pass())).collect();
+    w.passes = passes(&w.pcs);
     if in_step {
         start_in_step(&mut w).await?;
     }
@@ -248,14 +329,7 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), Stri
                 })
                 .await?;
                 w.online[p] = true;
-                w.agent_step(p, &label, |a| async move {
-                    a.flush().await.map_err(|e| format!("{e:#}"))?;
-                    a.sync_game(GAME, Mode::Background)
-                        .await
-                        .map(|_| ())
-                        .map_err(|e| format!("{e:#}"))
-                })
-                .await?;
+                w.unasked_step(p, &label, sync_after_flush).await?;
                 w.online[p] = online;
             }
             Op::Missed(p, slot) => {
@@ -265,7 +339,7 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), Stri
             Op::Toggle(p) => w.online[p] = !w.online[p],
             Op::Background(p) if w.online[p] => {
                 let pass = w.passes[p].clone();
-                w.agent_step(p, &label, |a| async move {
+                w.unasked_step(p, &label, |a| async move {
                     a.sync_in(GAME, Mode::Background, Some(&pass))
                         .await
                         .map(|_| ())
@@ -276,7 +350,7 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), Stri
             Op::Background(_) => {}
             Op::Observe(p) => {
                 let pass = w.passes[p].clone();
-                w.agent_step(p, &label, |a| async move {
+                w.unasked_step(p, &label, |a| async move {
                     a.observe_in(GAME, Some(&pass))
                         .await
                         .map(|_| ())
@@ -292,28 +366,74 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), Stri
                 }
             }
             Op::Copy(..) => {}
+            Op::PutBack(p, k) => w.put_back(p, k),
+            Op::PutBackAway(p, k) => {
+                let online = w.online[p];
+                w.put_back(p, k);
+                w.online[p] = false;
+                w.unasked_step(p, &label, |a| async move {
+                    a.sync_game(GAME, Mode::Background)
+                        .await
+                        .map(|_| ())
+                        .map_err(|e| format!("{e:#}"))
+                })
+                .await?;
+                w.online[p] = true;
+                w.unasked_step(p, &label, sync_after_flush).await?;
+                w.online[p] = online;
+            }
+            Op::StartOver(p, answer, k) => {
+                w.pcs[p].ui.answers.lock().unwrap().push_back(answer);
+                w.agent_step(p, &label, |a| async move {
+                    a.prepare_launch(GAME).await;
+                    Ok(())
+                })
+                .await?;
+                w.put_back(p, k);
+                w.agent_step(p, &label, |a| async move {
+                    a.after_session(GAME, 60)
+                        .await
+                        .map(|_| ())
+                        .map_err(|e| format!("{e:#}"))
+                })
+                .await?;
+            }
+            Op::Retention(for_good) => {
+                let let_go = retention(&w.server, for_good)
+                    .await
+                    .map_err(|e| format!("{label}: {e}"))?;
+                w.written.retain(|content| !let_go.contains(content));
+                // 30 days in the trash went by, and a pass uses the current states for a minute.
+                if for_good {
+                    w.passes = passes(&w.pcs);
+                }
+            }
             Op::OpenChooser => {
-                let detail = s.game(GAME).await;
+                let detail = w.server.game(GAME).await;
                 w.shown = detail["conflict"].as_bool().unwrap_or(false).then_some(detail);
             }
             Op::Choose(k) => {
                 if let Some(shown) = w.shown.take() {
-                    choose(&s, &shown, k).await.map_err(|e| format!("{label}: {e}"))?;
+                    choose(&w.server, &shown, k)
+                        .await
+                        .map_err(|e| format!("{label}: {e}"))?;
                 }
             }
             Op::DecideNow(decision) => {
-                let detail = s.game(GAME).await;
+                let detail = w.server.game(GAME).await;
                 if detail["conflict"] == true {
                     let decided = match decision {
-                        Some(k) => choose(&s, &detail, k).await,
-                        None => keep_both(&s, &detail).await,
+                        Some(k) => choose(&w.server, &detail, k).await,
+                        None => keep_both(&w.server, &detail).await,
                     };
                     decided.map_err(|e| format!("{label}: {e}"))?;
                 }
             }
             Op::KeepBoth => {
                 if let Some(shown) = w.shown.take() {
-                    keep_both(&s, &shown).await.map_err(|e| format!("{label}: {e}"))?;
+                    keep_both(&w.server, &shown)
+                        .await
+                        .map_err(|e| format!("{label}: {e}"))?;
                 }
             }
         }
@@ -323,32 +443,142 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), Stri
     for p in 0..n {
         w.online[p] = true;
         let label = format!("final pc{p}");
-        w.agent_step(p, &label, |a| async move {
-            a.flush().await.map_err(|e| format!("{e:#}"))?;
-            a.sync_game(GAME, Mode::Background)
-                .await
-                .map_err(|e| format!("{e:#}"))?;
-            a.flush().await.map(|_| ()).map_err(|e| format!("{e:#}"))
-        })
-        .await?;
+        w.unasked_step(p, &label, sync_after_flush).await?;
     }
-    // A game without versions has no page: nothing to compare.
-    let detail = s.game(GAME).await;
-    if let Some(head) = detail["head"].as_str() {
-        let current = files_of(&s, head).await;
-        for branch in state(&detail).1 {
-            if files_of(&s, &branch).await == current {
-                return Err(format!("open branch {branch} holds the saves of the head {head}"));
-            }
+    let contents = server_contents(&w.server, GAME).await;
+    for (p, pc) in w.pcs.iter().enumerate() {
+        if let Some(lost) = pc.read_slots().values().find(|c| !contents.contains(c)) {
+            return Err(format!("pc{p} holds {lost:?}, the server only {contents:?}"));
         }
     }
-    let contents = server_contents(&s, GAME).await;
     for kept in &w.written {
         if !contents.contains(kept) {
             return Err(format!("lost {kept:?}; server has {contents:?}"));
         }
     }
+    let s = &w.server;
+    // A game without versions has no page: nothing to compare.
+    let detail = s.game(GAME).await;
+    if let Some(head) = detail["head"].as_str() {
+        let current = files_of(s, head).await;
+        for branch in state(&detail).1 {
+            if files_of(s, &branch).await == current {
+                return Err(format!("open branch {branch} holds the saves of the head {head}"));
+            }
+        }
+    }
     Ok(())
+}
+
+/// A new pass over the games for every PC.
+fn passes(pcs: &[Pc]) -> Vec<Arc<Pass>> {
+    pcs.iter().map(|pc| Arc::new(pc.agent.pass())).collect()
+}
+
+/// The PC sends what waits and catches up.
+async fn sync_after_flush(a: spielstand_agent::Agent) -> Result<(), String> {
+    let failed = |e: anyhow::Error| format!("{e:#}");
+    a.flush().await.map_err(failed)?;
+    a.sync_game(GAME, Mode::Background).await.map_err(failed)?;
+    a.flush().await.map(|_| ()).map_err(failed)
+}
+
+/// The current state: id, content hash, trigger.
+async fn head(s: &common::Server) -> Option<(String, String, String)> {
+    sqlx::query_as(
+        "SELECT v.id, v.content_hash, v.trigger FROM games g JOIN versions v ON v.id = g.head WHERE g.id = ?",
+    )
+    .bind(GAME)
+    .fetch_optional(&s.state.db)
+    .await
+    .unwrap()
+}
+
+/// The content hash of every version there is or was.
+async fn seen_contents(s: &common::Server) -> BTreeSet<String> {
+    let rows: Vec<(String,)> =
+        sqlx::query_as("SELECT content_hash FROM versions UNION SELECT content_hash FROM removed_versions")
+            .fetch_all(&s.state.db)
+            .await
+            .unwrap();
+    rows.into_iter().map(|(hash,)| hash).collect()
+}
+
+/// Playing on from a state that waits for a choice does not make one more to choose from.
+async fn one_side_per_line(s: &common::Server) -> Result<(), String> {
+    let twice: Vec<(String,)> = sqlx::query_as(
+        "SELECT older.version FROM conflicts older
+         JOIN versions v ON v.parent = older.version AND v.device = older.device
+         JOIN conflicts newer ON newer.version = v.id
+         WHERE older.resolved_at IS NULL AND newer.resolved_at IS NULL",
+    )
+    .fetch_all(&s.state.db)
+    .await
+    .unwrap();
+    match twice.is_empty() {
+        true => Ok(()),
+        false => Err(format!(
+            "to choose from together with what was played on it: {twice:?}"
+        )),
+    }
+}
+
+/// The current state, what every PC holds and every state still to choose can be loaded.
+async fn in_use_is_kept(s: &common::Server) -> Result<(), String> {
+    let gone: Vec<(String,)> = sqlx::query_as(
+        "SELECT id FROM (SELECT head AS id FROM games WHERE head IS NOT NULL
+             UNION SELECT version FROM device_bases
+             UNION SELECT version FROM conflicts WHERE resolved_at IS NULL
+             UNION SELECT lost FROM alerts WHERE dismissed_at IS NULL)
+         WHERE id NOT IN (SELECT id FROM versions WHERE deleted_at IS NULL)",
+    )
+    .fetch_all(&s.state.db)
+    .await
+    .unwrap();
+    match gone.is_empty() {
+        true => Ok(()),
+        false => Err(format!("in use, but in the trash or removed: {gone:?}")),
+    }
+}
+
+/// Everything old enough goes to the trash, as if all of it were from long ago, and from there
+/// away if `for_good`. Returns the save contents no version holds any more.
+async fn retention(s: &common::Server, for_good: bool) -> Result<Vec<String>, String> {
+    let before = server_contents(s, GAME).await;
+    let everything = Policy {
+        keep_all_days: 0,
+        daily_days: 0,
+    };
+    let failed = |e: anyhow::Error| format!("{e:#}");
+    gc::trash_expired(&s.state, everything).await.map_err(failed)?;
+    if for_good {
+        sqlx::query("UPDATE versions SET deleted_at = '2020-01-01T00:00:00Z' WHERE deleted_at IS NOT NULL")
+            .execute(&s.state.db)
+            .await
+            .unwrap();
+        gc::purge(&s.state).await.map_err(failed)?;
+    }
+    in_use_is_kept(s).await?;
+    let after = server_contents(s, GAME).await;
+    Ok(before.into_iter().filter(|c| !after.contains(c)).collect())
+}
+
+/// Whether the server still has version `id`, in the trash at least.
+async fn is_there(s: &common::Server, id: &str) -> bool {
+    let (there,): (bool,) = sqlx::query_as("SELECT EXISTS (SELECT 1 FROM versions WHERE id = ?)")
+        .bind(id)
+        .fetch_one(&s.state.db)
+        .await
+        .unwrap();
+    there
+}
+
+/// Whether a person can load version `id`.
+async fn is_live(s: &common::Server, id: &str) -> bool {
+    spielstand_server::versions::meta(&s.state.db, id)
+        .await
+        .unwrap()
+        .is_some()
 }
 
 fn state(detail: &serde_json::Value) -> (serde_json::Value, Vec<String>) {
@@ -382,6 +612,8 @@ async fn choose(s: &common::Server, shown: &serde_json::Value, k: usize) -> Resu
     match (unchanged, res.status().as_u16()) {
         (true, 200) if after["head"] == version.as_str() && state(&after).1.is_empty() => Ok(()),
         (false, 409) if state(&after) != (head, open) => Ok(()),
+        // Not waiting for a choice any more, and removed since.
+        (false, 404) if !is_live(s, version).await => Ok(()),
         (unchanged, status) => Err(format!(
             "choosing {version} (state unchanged: {unchanged}) answered {status}; now {:?}",
             state(&after)
@@ -389,9 +621,15 @@ async fn choose(s: &common::Server, shown: &serde_json::Value, k: usize) -> Resu
     }
 }
 
-/// The SHA-256 of each file of version `id`, as the web UI lists it.
-async fn files_of(s: &common::Server, id: &str) -> std::collections::BTreeMap<String, String> {
-    let files = s.files(id).await;
+/// The SHA-256 of each file of version `id`. Read from the database: the web UI does not list the
+/// files of a version in the trash, and a merge still goes by those of such an ancestor.
+async fn files_of(s: &common::Server, id: &str) -> BTreeMap<String, String> {
+    let (files,): (String,) = sqlx::query_as("SELECT files_json FROM versions WHERE id = ?")
+        .bind(id)
+        .fetch_one(&s.state.db)
+        .await
+        .unwrap();
+    let files: Vec<FileEntry> = serde_json::from_str(&files).unwrap();
     files.into_iter().map(|f| (f.path, f.sha256)).collect()
 }
 
@@ -414,12 +652,17 @@ async fn keep_both(s: &common::Server, shown: &serde_json::Value) -> Result<(), 
         .await
         .unwrap();
     let status = res.status().as_u16();
-    let expected = match (offered, unchanged) {
-        (false, _) => 400,
-        (true, true) => 200,
-        (true, false) => 409,
+    // Retention may have taken what the merge needs: the ancestor, or a side no longer open.
+    let sides_live = is_live(s, head.as_str().unwrap()).await && is_live(s, &open[0]).await;
+    let ancestor = view["ancestor"]["id"].as_str().unwrap_or_default();
+    let expected: &[u16] = match (offered, unchanged) {
+        (_, false) if open.len() == 1 && !sides_live => &[404],
+        (false, _) => &[400],
+        (true, _) if !is_there(s, ancestor).await => &[400],
+        (true, true) => &[200],
+        (true, false) => &[409],
     };
-    if status != expected {
+    if !expected.contains(&status) {
         return Err(format!(
             "keep both (offered: {offered}, unchanged: {unchanged}) answered {status}: {}",
             res.text().await.unwrap()
@@ -449,8 +692,7 @@ async fn keep_both(s: &common::Server, shown: &serde_json::Value) -> Result<(), 
     }
     let ancestor = files_of(s, view["ancestor"]["id"].as_str().unwrap()).await;
     let (ours, theirs) = (files_of(s, head).await, files_of(s, branch).await);
-    let paths: std::collections::BTreeSet<&String> =
-        ancestor.keys().chain(ours.keys()).chain(theirs.keys()).collect();
+    let paths: BTreeSet<&String> = ancestor.keys().chain(ours.keys()).chain(theirs.keys()).collect();
     for path in paths {
         let want = match theirs.get(path) != ancestor.get(path) {
             true => theirs.get(path),

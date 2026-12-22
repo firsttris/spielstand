@@ -1,7 +1,7 @@
 //! Live connections to the agents: who is online, and a way to push messages to them.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{
         Arc, Mutex,
         atomic::{AtomicU64, Ordering},
@@ -19,6 +19,7 @@ type Connections = HashMap<String, Vec<(u64, Sender)>>;
 pub struct Hub {
     connections: Arc<Mutex<Connections>>,
     next: Arc<AtomicU64>,
+    returned: Arc<Mutex<HashSet<String>>>,
 }
 
 impl Hub {
@@ -42,6 +43,21 @@ impl Hub {
                 map.remove(device);
             }
         }
+    }
+
+    /// Ends every connection of the device: each one's receiver gets `None`.
+    pub fn close(&self, device: &str) {
+        self.connections.lock().unwrap().remove(device);
+    }
+
+    /// The device is back after it counted as gone: how its last session ended may never be told.
+    pub fn note_return(&self, device: &str) {
+        self.returned.lock().unwrap().insert(device.to_string());
+    }
+
+    /// Whether the device was gone since this was asked last.
+    pub fn take_return(&self, device: &str) -> bool {
+        self.returned.lock().unwrap().remove(device)
     }
 
     pub fn is_online(&self, device: &str) -> bool {

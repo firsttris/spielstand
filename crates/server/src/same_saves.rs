@@ -34,12 +34,12 @@ pub async fn place(
     if head_hash == content_hash {
         return Ok(Placement::SameAsHead(head));
     }
-    let parent_hash: Option<(String,)> = sqlx::query_as("SELECT content_hash FROM versions WHERE id = ?")
-        .bind(parent)
-        .fetch_optional(&mut *tx)
-        .await?;
+    let parent_hash = match parent {
+        Some(parent) => crate::known::content_of(tx, parent).await?,
+        None => None,
+    };
     Ok(match parent_hash {
-        Some((hash,)) if hash == head_hash => Placement::OnHead(head),
+        Some(hash) if hash == head_hash => Placement::OnHead(head),
         _ => Placement::Branch,
     })
 }

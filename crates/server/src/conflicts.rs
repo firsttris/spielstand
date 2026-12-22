@@ -13,17 +13,19 @@ use crate::{app::AppState, db};
 struct Row {
     device: String,
     created_at: String,
-    session_seconds: Option<i64>,
 }
 
-/// Every version of `game` ever stored (trash included) with the versions it grew from: its
-/// parent and, for one that kept both sides of a conflict, the branch it took in.
+/// Every version of `game` ever stored (trash included, and what is left of removed ones) with
+/// the versions it grew from: its parent and, for one that kept both sides of a conflict, the
+/// branch it took in.
 pub async fn parents(state: &AppState, game: &str) -> anyhow::Result<ancestry::Parents> {
-    let rows: Vec<(String, Option<String>, Option<String>)> =
-        sqlx::query_as("SELECT id, parent, merged_from FROM versions WHERE game = ?")
-            .bind(game)
-            .fetch_all(&state.db)
-            .await?;
+    let rows: Vec<(String, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT id, parent, merged_from FROM versions WHERE game = ?1
+         UNION ALL SELECT id, parent, merged_from FROM removed_versions WHERE game = ?1",
+    )
+    .bind(game)
+    .fetch_all(&state.db)
+    .await?;
     Ok(rows
         .into_iter()
         .map(|(id, parent, merged_from)| (id, parent.into_iter().chain(merged_from).collect()))
@@ -31,22 +33,28 @@ pub async fn parents(state: &AppState, game: &str) -> anyhow::Result<ancestry::P
 }
 
 async fn rows(state: &AppState, game: &str) -> anyhow::Result<BTreeMap<String, Row>> {
-    let rows: Vec<(String, String, String, Option<i64>)> =
-        sqlx::query_as("SELECT id, device, created_at, session_seconds FROM versions WHERE game = ?")
+    let rows: Vec<(String, String, String)> =
+        sqlx::query_as("SELECT id, device, created_at FROM versions WHERE game = ?")
             .bind(game)
             .fetch_all(&state.db)
             .await?;
     Ok(rows
         .into_iter()
-        .map(|(id, device, created_at, session_seconds)| {
-            let row = Row {
-                device,
-                created_at,
-                session_seconds,
-            };
-            (id, row)
-        })
+        .map(|(id, device, created_at)| (id, Row { device, created_at }))
         .collect())
+}
+
+/// How long was played for each version of `game`, also for those removed for good.
+async fn played(state: &AppState, game: &str) -> anyhow::Result<BTreeMap<String, i64>> {
+    let rows: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT id, session_seconds FROM versions WHERE game = ?1 AND session_seconds IS NOT NULL
+         UNION ALL
+         SELECT id, session_seconds FROM removed_versions WHERE game = ?1 AND session_seconds IS NOT NULL",
+    )
+    .bind(game)
+    .fetch_all(&state.db)
+    .await?;
+    Ok(rows.into_iter().collect())
 }
 
 /// The files of one version, `None` when it was removed for good. Asked for the compared versions
@@ -75,7 +83,7 @@ pub async fn ancestor_files(
 /// One side measured from the ancestor: the sessions' play time and how many versions.
 fn side(
     parents: &ancestry::Parents,
-    rows: &BTreeMap<String, Row>,
+    played: &BTreeMap<String, i64>,
     version: &str,
     ancestor: Option<&str>,
 ) -> ConflictSide {
@@ -84,8 +92,8 @@ fn side(
         version: version.to_string(),
         played_seconds: grew.as_ref().map(|ids| {
             ids.iter()
-                .filter_map(|id| rows.get(id)?.session_seconds)
-                .map(|s| s.max(0) as u64)
+                .filter_map(|id| played.get(id))
+                .map(|s| (*s).max(0) as u64)
                 .sum()
         }),
         versions_since: grew.map(|ids| ids.len() as u32),
@@ -105,13 +113,14 @@ pub async fn view(
         return Ok(None);
     };
     let (parents, rows) = (parents(state, game).await?, rows(state, game).await?);
+    let played = played(state, game).await?;
     let mut branches: Vec<&String> = open.iter().filter(|b| rows.contains_key(*b)).collect();
     branches.sort_by_key(|b| (&rows[*b].created_at, *b));
     let sides: Vec<&str> = std::iter::once(head)
         .chain(branches.into_iter().map(String::as_str))
         .filter(|id| rows.contains_key(*id))
         .collect();
-    // An ancestor removed for good is named by its children but has no files left to compare.
+    // An ancestor removed for good is still in the graph but has no files left to compare.
     let ancestor = ancestry::common_ancestor(&parents, &sides).filter(|a| rows.contains_key(a));
     let ancestor_files = match &ancestor {
         Some(id) => files(state, id).await?,
@@ -135,7 +144,7 @@ pub async fn view(
         files: compare::compare(ancestor_files.as_deref(), &side_refs),
         sides: sides
             .iter()
-            .map(|id| side(&parents, &rows, id, ancestor.as_deref()))
+            .map(|id| side(&parents, &played, id, ancestor.as_deref()))
             .collect(),
         ancestor: ancestor.map(|id| {
             let row = &rows[&id];

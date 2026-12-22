@@ -124,7 +124,7 @@ shared! {
         /// The head had moved on; kept as a branch, a conflict is open.
         Branch,
         /// The server already had this version (retried upload), or its saves as the current
-        /// state: stored, no conflict.
+        /// state or another one: stored, no conflict, the head stays.
         Known,
     }
 
