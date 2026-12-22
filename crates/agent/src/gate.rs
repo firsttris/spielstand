@@ -146,7 +146,12 @@ impl Agent {
     /// Refuses when the game runs: asked before the work of a load is done for nothing.
     pub(crate) async fn check_not_running(&self, game: &str, mode: Mode) -> anyhow::Result<()> {
         let (agent, g) = (self.clone(), game.to_string());
-        match tokio::task::spawn_blocking(move || agent.runs_for(&g, mode)).await? {
+        let runs = move || {
+            // The game may have been installed since the service last read them.
+            agent.read_installs();
+            agent.runs_for(&g, mode)
+        };
+        match tokio::task::spawn_blocking(runs).await? {
             true => Err(Refusal::GameRuns.into()),
             false => Ok(()),
         }
