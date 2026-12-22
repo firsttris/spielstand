@@ -35,6 +35,12 @@ different.
    changed meanwhile, the agent looks again and decides anew. Files the version does not have go to
    the agent's trash (kept for 30 days), not away, and so does a file in a target's place that is in no version. If
    anything fails, the previous state is put back.
+
+    A crash or a power cut in the middle is no exception. The agent notes what a load is about to
+    change; whichever part of it comes first afterwards, the service or a game started through the
+    launch option, puts the previous state back, also without the server. It goes only by what is
+    in the files: if you played on since, that state stays, a notification says so, and it is
+    backed up like any other.
 3. **Decide by ancestry, never by clocks.** Each PC remembers which version it last had (its *base*)
    and what its saves looked like then. That gives four cases:
 

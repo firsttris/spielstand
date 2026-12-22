@@ -110,7 +110,12 @@ docker/       the image: server, agent binaries, rclone
   removes its temporary output. Failed captures do not advance the agent's base or enter its
   upload queue. See the [limits of backups while a game runs](agent.md#what-it-does-on-its-own).
 - **Writing saves** (`agent/src/write.rs`) stages, verifies, renames and rolls back; `disk.rs` reads
-  them.
+  them. The changes are a list (`swap.rs`: each file's content before and after, and its place in
+  the trash) that is written to disk (`journal.rs`) before the first one is carried out and removed
+  once the base is set. A record found by `lock_game` is from a process that died: `settle.rs`
+  compares the files with it. All as after: the load counts. Each one of the two: undone. Anything
+  else was played since, and stays. `stop.rs` lets SIGTERM and the agent's own update wait for a
+  write.
 - **Cover art** (`server/src/covers/`): `steam_ids.rs` reads the Steam ids out of the Ludusavi
   manifest, `fetch.rs` asks Steam where a cover is, `store.rs` keeps it on disk, `catalog.rs` decides
   what is due and which cover a game shows (by hand, then Steam, then SteamGridDB), `worker.rs`
@@ -161,11 +166,12 @@ cargo test -p spielstand-protocol --features ts
 The simulation checks the central promise: whatever happens, every state a game's saves were ever
 in on any PC is still a version. Each PC has two agents there, the service and the launch wrapper,
 with only the files and the database in common; uploads, and the question whether the server knows a
-state, can fail while it answers everything else; a step that changes a disk must leave it with the server's current state, and none
-may change it while the game runs. It also clicks the web UI's conflict chooser, sometimes on a
+state, can fail while it answers everything else; a step that changes a disk must leave it with the
+server's current state, and none may change it while the game runs. A load can be cut off at any
+slot: the mixture it leaves must never become a version. It also clicks the web UI's conflict chooser, sometimes on a
 view that is out of date: a choice or "keep both" must go through exactly when nothing changed
 since, and "keep both" must hold each file as the side that changed it. Versions are loaded by hand in
-between: what the PC had not sent by then must never be the current state or a choice again. In between, retention
+between: what the PC had not sent by then must never be the current state or a choice again. Meanwhile retention
 removes versions and older saves come back: only retention may take a state away, never one in use,
 and an older save becomes the current state only through a play session or a person's choice.
 CI runs 64 histories, a nightly job 3000.

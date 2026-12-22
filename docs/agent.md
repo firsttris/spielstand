@@ -156,7 +156,7 @@ manifest: `spielstand-agent launch --game "Hades II" %command%`.
 |---|---|
 | `~/.local/bin/spielstand-agent` | the program |
 | `~/.config/spielstand/agent.toml` | server, device token, name, settings; readable only for you |
-| `~/.local/share/spielstand/` | the local state, the outbox, the cache and the trash (30 days), the locks between the agent's processes, the manifest cache, the settings from the server (`settings.json`) |
+| `~/.local/share/spielstand/` | the local state, the outbox, the cache and the trash (30 days; files a load replaced or removed, in the same folders as on the disk), the locks between the agent's processes, the loads under way, the manifest cache, the settings from the server (`settings.json`) |
 | `~/.local/share/stellwerk-agent/ignore.d/spielstand.list` | the save folders Stellwerk leaves out, if Stellwerk is installed |
 | `~/.config/systemd/user/spielstand-agent.service` | the service |
 
