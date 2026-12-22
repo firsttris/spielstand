@@ -109,9 +109,15 @@ impl Rclone {
 #[async_trait]
 impl Remote for Rclone {
     async fn put(&self, local: &Path, rel: &str) -> anyhow::Result<()> {
-        self.run(&["copyto", &local.to_string_lossy(), &self.target(rel)])
-            .await
-            .map(|_| ())
+        let (local, target) = (local.to_string_lossy(), self.target(rel));
+        let mut args = vec!["copyto", &local, &target];
+        // rclone skips a file it takes for unchanged, on a remote without times and checksums
+        // by its size alone; a list of current states keeps its size when one changes. A package
+        // never changes, so it may be skipped.
+        if rel.ends_with(".json") {
+            args.push("--ignore-times");
+        }
+        self.run(&args).await.map(|_| ())
     }
     async fn get(&self, rel: &str, local: &Path) -> anyhow::Result<()> {
         self.run(&["copyto", &self.target(rel), &local.to_string_lossy()])
