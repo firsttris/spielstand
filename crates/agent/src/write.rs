@@ -209,7 +209,7 @@ impl Trash {
     fn take(&mut self, file: &Path) -> anyhow::Result<()> {
         let versioned = self.is_versioned(file);
         std::fs::create_dir_all(&self.dir)?;
-        let name = file.to_string_lossy().replace(['/', '\\'], "_");
+        let name = trash_name(file);
         // Never over what is there: a second write in the same second, or `a/b` and `a_b`.
         let kept = std::iter::once(self.dir.join(&name))
             .chain((2..).map(|n| self.dir.join(format!("{name}~{n}"))))
@@ -234,6 +234,22 @@ impl Trash {
         anyhow::ensure!(failed.is_empty(), "{}", failed.join("; "));
         Ok(())
     }
+}
+
+/// The longest name in the trash; file systems take 255 bytes, and a number may follow.
+const TRASH_NAME: usize = 200;
+
+/// The whole path as one name; of a longer one the end, after a hash of all of it.
+fn trash_name(file: &Path) -> String {
+    let name = file.to_string_lossy().replace(['/', '\\'], "_");
+    if name.len() <= TRASH_NAME {
+        return name;
+    }
+    let hash = &pack::sha256_hex(name.as_bytes())[..16];
+    let start = (name.len() + hash.len() + 1 - TRASH_NAME..)
+        .find(|at| name.is_char_boundary(*at))
+        .expect("the end is a boundary");
+    format!("{hash}_{}", &name[start..])
 }
 
 /// Also to another file system.
