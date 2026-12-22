@@ -80,7 +80,8 @@ docker/       the image: server, agent binaries, rclone
   UI's choices and loads send back what the page showed (`SeenState`: head and open branches) and
   move the head the same way (`continue_from`); "keep mine" on a PC closes only that PC's conflicts.
   Before publication, `server/src/upload_validation.rs` checks every upload, including repeats,
-  against its manifest. Validation streams file contents, caps decoder history at 64 MiB and
+  against its manifest. Only an upload that is wrong itself is a 4xx, after which the agent packs the
+  saves again; trouble of the server (a full disk) is a 5xx, and the agent sends the same package later. Validation streams file contents, caps decoder history at 64 MiB and
   runs at most two checks at once. Stored versions are not revalidated.
 - **Leftovers** (`server/src/leftovers.rs`): a package is stored before its version, so an upload cut
   off in between leaves one no version names. The hourly sweep notes such packages in

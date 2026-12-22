@@ -129,3 +129,47 @@ async fn decompressed_limit_applies_before_publication() {
     let (meta, blob) = version(s.dir.path(), "G", "initial", None);
     assert_rejected_without_changes(&s, &agent, &meta, &blob).await;
 }
+
+/// The disk is full, or a folder is not the server's to write: nothing is wrong with the package,
+/// so the agent must keep it and send it again.
+#[tokio::test]
+async fn trouble_of_the_server_is_not_blamed_on_the_package() {
+    let s = start().await;
+    let agent = s.pair("a").await;
+    let dir = tempfile::tempdir().unwrap();
+    let (meta, blob) = version(dir.path(), "G", "saved", None);
+    let settings = &s.state.settings;
+    for folder in [settings.tmp_dir(), settings.blobs_dir()] {
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::write(&folder, "in the way").unwrap();
+        assert_eq!(s.upload(&agent, &meta, &blob).await.status(), 500, "{folder:?}");
+        std::fs::remove_file(&folder).unwrap();
+    }
+    assert_eq!(s.upload(&agent, &meta, &blob).await.status(), 200);
+}
+
+/// What the agent sends again would be refused again.
+#[tokio::test]
+async fn an_upload_that_is_none_is_refused() {
+    let s = start().await;
+    let agent = s.pair("a").await;
+    let too_long = u32::MAX.to_be_bytes().to_vec();
+    for body in [
+        vec![],
+        vec![0, 0, 0, 9, b'{'],
+        vec![0, 0, 0, 2, b'{', b'}'],
+        too_long,
+    ] {
+        let answer = s
+            .agent(
+                &agent,
+                reqwest::Method::POST,
+                spielstand_protocol::paths::VERSIONS,
+            )
+            .body(body.clone())
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status(), 400, "{body:?}");
+    }
+}

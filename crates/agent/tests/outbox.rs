@@ -240,3 +240,24 @@ async fn a_download_cut_off_leaves_no_part_behind() {
     assert!(client.download(&version, &target).await.is_err());
     assert_eq!(std::fs::read_dir(target.parent().unwrap()).unwrap().count(), 0);
 }
+
+/// The server's disk is full: the version waits, and is not packed again as if it were damaged.
+#[tokio::test]
+async fn a_server_that_cannot_store_an_upload_gets_it_again() {
+    let s = server().await;
+    let desktop = played_away(&s).await;
+    let (tmp, waited) = (
+        s.state.settings.tmp_dir(),
+        desktop.agent.store.pending().await.unwrap(),
+    );
+    std::fs::remove_dir_all(&tmp).unwrap();
+    std::fs::write(&tmp, "in the way").unwrap();
+    assert!(desktop.agent.flush().await.is_err());
+    let ids = |pending: &[spielstand_agent::store::Pending]| -> Vec<String> {
+        pending.iter().map(|p| p.meta.id.clone()).collect()
+    };
+    assert_eq!(ids(&desktop.agent.store.pending().await.unwrap()), ids(&waited));
+    std::fs::remove_file(&tmp).unwrap();
+    assert_eq!(desktop.agent.flush().await.unwrap().len(), 3);
+    assert_eq!(server_contents(&s, A).await, ["a1", "a2"]);
+}

@@ -216,9 +216,7 @@ async fn heads(State(state): State<AppState>, agent: Agent) -> ApiResult<Json<He
 
 async fn upload(State(state): State<AppState>, agent: Agent, body: Body) -> ApiResult<Json<UploadOutcome>> {
     let body = Body::from_stream(presence::signs_of_life(&state, &agent.device_id, body));
-    let (meta_json, received) = framing::receive(&state.settings.tmp_dir(), body, MAX_PACKAGE)
-        .await
-        .map_err(|e| AppError::BadRequest(format!("{e}")))?;
+    let (meta_json, received) = framing::receive(&state.settings.tmp_dir(), body, MAX_PACKAGE).await?;
     let meta: VersionMeta =
         serde_json::from_slice(&meta_json).map_err(|e| AppError::BadRequest(format!("manifest: {e}")))?;
     let outcome = versions::upload(

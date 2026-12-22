@@ -3,12 +3,16 @@
 
 use std::path::Path;
 
+use anyhow::Context;
 use axum::body::Body;
 use futures::StreamExt;
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
 
-use crate::blobs::Received;
+use crate::{
+    blobs::Received,
+    error::{ApiResult, AppError},
+};
 
 pub const MAX_META: usize = 32 * 1024 * 1024;
 
@@ -44,7 +48,13 @@ fn take_head<'a>(
     Ok(data)
 }
 
-pub async fn receive(tmp_dir: &Path, body: Body, limit: u64) -> anyhow::Result<(Vec<u8>, Received)> {
+fn refused(why: impl std::fmt::Display) -> AppError {
+    AppError::BadRequest(why.to_string())
+}
+
+/// Refuses only what is wrong with the upload itself. A disk that is full or a connection that
+/// ended early is no such thing: the agent keeps the package and sends it again.
+pub async fn receive(tmp_dir: &Path, body: Body, limit: u64) -> ApiResult<(Vec<u8>, Received)> {
     tokio::fs::create_dir_all(tmp_dir).await?;
     let tmp = tempfile::NamedTempFile::new_in(tmp_dir)?.into_temp_path();
     let mut file = tokio::fs::File::create(&tmp).await?;
@@ -54,18 +64,22 @@ pub async fn receive(tmp_dir: &Path, body: Body, limit: u64) -> anyhow::Result<(
     let mut stream = body.into_data_stream();
 
     while let Some(chunk) = stream.next().await {
-        let chunk = chunk?;
-        let rest = take_head(&chunk, &mut len_bytes, &mut meta, &mut meta_len)?;
+        let chunk = chunk.context("an upload ended early")?;
+        let rest = take_head(&chunk, &mut len_bytes, &mut meta, &mut meta_len).map_err(refused)?;
         if rest.is_empty() {
             continue;
         }
         size += rest.len() as u64;
-        anyhow::ensure!(size <= limit, "package is larger than {limit} bytes");
+        if size > limit {
+            return Err(refused(format!("package is larger than {limit} bytes")));
+        }
         hasher.update(rest);
         file.write_all(rest).await?;
     }
-    let len = meta_len.ok_or_else(|| anyhow::anyhow!("upload without manifest"))?;
-    anyhow::ensure!(meta.len() == len, "upload ended inside the manifest");
+    let len = meta_len.ok_or_else(|| refused("upload without manifest"))?;
+    if meta.len() != len {
+        return Err(refused("upload ended inside the manifest"));
+    }
     file.sync_all().await?;
     Ok((
         meta,
