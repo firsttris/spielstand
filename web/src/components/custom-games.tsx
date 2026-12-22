@@ -87,7 +87,9 @@ export function CustomGames() {
   const games = useQuery({ queryKey: ["customGames"], queryFn: api.customGames });
   // `opened` counts, so that a click on Edit starts from what is stored, also for the same game.
   const [editor, setEditor] = useState<{ opened: number; game?: CustomGame }>({ opened: 0 });
-  const edit = (game?: CustomGame) => setEditor(({ opened }) => ({ opened: opened + 1, game }));
+  const edit = (game: CustomGame) => setEditor(({ opened }) => ({ opened: opened + 1, game }));
+  // A slow save ends only the editing it belongs to, not the one opened since.
+  const done = () => setEditor((now) => (now.opened === editor.opened ? { opened: now.opened + 1 } : now));
   return (
     <Card>
       <CardHeader>
@@ -106,12 +108,12 @@ export function CustomGames() {
                 key={row.game.name}
                 row={row}
                 onEdit={() => edit(row.game)}
-                onRemoved={() => editor.game?.name === row.game.name && edit()}
+                onRemoved={() => editor.game?.name === row.game.name && done()}
               />
             ))}
           </ul>
         )}
-        <CustomGameEditor key={editor.opened} editing={editor.game} onDone={() => edit()} />
+        <CustomGameEditor key={editor.opened} editing={editor.game} onDone={done} />
       </CardContent>
     </Card>
   );
