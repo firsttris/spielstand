@@ -435,9 +435,7 @@ impl Agent {
         hash: &str,
         disk: &disk::DiskState,
     ) -> anyhow::Result<()> {
-        if self.store.base(game).await?.is_none() {
-            self.places_changed.notify_one();
-        }
+        let is_new_here = self.store.base(game).await?.is_none();
         self.store
             .set_base(
                 game,
@@ -449,6 +447,9 @@ impl Agent {
             .await?;
         let origins = Origins::of(game, &disk.sources, disk.prefix.as_deref());
         self.store.set_origins(game, version, &origins).await?;
+        if is_new_here {
+            self.places_changed.notify_one();
+        }
         self.client.report_base(game, version).await
     }
 

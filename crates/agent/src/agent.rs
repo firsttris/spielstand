@@ -243,9 +243,7 @@ impl Agent {
         trigger: Trigger,
         seconds: Option<u64>,
     ) -> anyhow::Result<Option<VersionMeta>> {
-        if self.store.base(game).await?.is_none() {
-            self.places_changed.notify_one();
-        }
+        let is_new_here = self.store.base(game).await?.is_none();
         // Finding, reading and packing the files takes as long as the save is large: on a thread
         // that may block.
         let (agent, g) = (self.clone(), game.to_string());
@@ -272,6 +270,10 @@ impl Agent {
         }
         // A new version waits in the outbox: offline no flush follows to show it
         if matches!(made, Ok(Some(_))) {
+            // Not before: the watcher looks at once, and only at the games known by then.
+            if is_new_here {
+                self.places_changed.notify_one();
+            }
             self.refresh_status().await;
         }
         made
