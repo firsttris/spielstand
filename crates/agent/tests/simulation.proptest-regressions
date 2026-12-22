@@ -7,3 +7,5 @@
 cc c04d0bdf50d80f65b194f2ea84a2de52bba885305db89723260620db599b262c # shrinks to (mode, n, ops) = (Backup, 2, [Play(1, Mine), Play(0, Mine), OpenChooser, Play(0, Mine), Choose(0)])
 cc 7ff69c26f254080807e99b20ce8cea6b81ab0349df893fe7aba4b22f3124eac0 # shrinks to (mode, n, in_step, ops) = (Sync, 2, false, [Toggle(0)])
 cc 637a7a16d1c66ef73743cf37222036eeffc0149b687f645cec98f92aa17bcbe6 # shrinks to (mode, n, in_step, ops) = (Backup, 2, false, [Play(0, Mine, 0), Background(1), Play(0, Mine, 0), PutBack(1, 14), Retention(true), Background(1)])
+cc 320dc639c4141d381f8bcfe16bb69eab8e031c207068e5e8d9fe8b9b27c029f5 # shrinks to (mode, n, in_step, ops) = (Backup, 2, false, [Play(1, NoAnswer, 1), Copy(1, 0), PlayAway(1, 1), Play(0, Theirs, 0), Retention(false), OpenChooser, KeepBoth])
+cc ec3298b529aa52009134d1bfb4d1767544e2a33d66b2cd043008000be4105841 # shrinks to (mode, n, in_step, ops) = (Backup, 2, false, [Play(1, Mine, 1), PutBackAway(0, 10), Play(1, Mine, 1), Play(0, NoAnswer, 0), Retention(false), DecideNow(None)])
