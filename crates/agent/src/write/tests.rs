@@ -160,3 +160,33 @@ fn nothing_in_the_trash_is_written_over() {
     kept.sort();
     assert_eq!(kept, ["first", "second", "third"]);
 }
+
+/// A new PC: there were no saves, so after a failed load there are none again, not a half of the
+/// version that the next look would take for this PC's own state.
+#[test]
+fn a_failed_load_where_no_saves_were_leaves_no_part_of_the_version() {
+    let f = Fixture::new();
+    let new = f.version("new", &[("known/a", "new a"), ("known/b", "new b")]);
+    // Something is in the way of the second file.
+    std::fs::create_dir_all(f.file("known/b/in the way")).unwrap();
+    let disk = Disk {
+        dirs: &f.dirs,
+        scanner: &f.scanner,
+        prefix: None,
+    };
+    let before = Before {
+        content_hash: None,
+        version: None,
+        package: &|_| unreachable!("there is nothing to put back"),
+    };
+    let package = Package {
+        meta: &new.0,
+        blob: &new.1,
+    };
+    let failed = write_or_roll_back(disk, package, &before, || {
+        locks::write_turn(&f.dirs, "G", locks::WRITE_WAIT)
+    });
+    assert!(failed.is_err());
+    assert_eq!(f.read("known/a"), None);
+    assert!(!f.staged());
+}
