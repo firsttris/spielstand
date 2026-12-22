@@ -190,3 +190,21 @@ fn a_failed_load_where_no_saves_were_leaves_no_part_of_the_version() {
     assert_eq!(f.read("known/a"), None);
     assert!(!f.staged());
 }
+
+/// Saves deep in a Wine prefix: the whole path is longer than a file name can be.
+#[test]
+fn a_file_with_a_path_longer_than_a_file_name_goes_to_the_trash() {
+    let f = Fixture::new();
+    let deep = format!(
+        "known/{0}/{0}/{0}/{0}/old",
+        "a folder with a long name, as games make them, a".repeat(2)
+    );
+    std::fs::create_dir_all(f.file(&deep).parent().unwrap()).unwrap();
+    std::fs::write(f.file(&deep), "old").unwrap();
+    let old = f.version("old", &[(&deep, "old")]);
+    let new = f.version("new", &[("known/a", "new")]);
+    f.write(&new, &old).unwrap();
+    assert_eq!(f.read("known/a").as_deref(), Some("new"));
+    assert_eq!(f.read(&deep), None);
+    assert_eq!(f.trashed(), ["old"]);
+}
