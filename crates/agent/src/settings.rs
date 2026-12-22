@@ -113,18 +113,18 @@ pub fn wine_prefixes(settings: &AgentSettings, sources: &Sources, home: &Path) -
     found
 }
 
-/// The prefix chosen for `game` in the web UI, if it is a prefix on this device.
+/// The prefix chosen for `game` in the web UI (for a Switch game, the save folder of one of its
+/// emulators). Also one that is not there now, e.g. on a drive that is not mounted: no other one
+/// takes its place meanwhile.
 pub fn chosen_prefix(settings: &AgentSettings, game: &str, home: &Path) -> Option<PathBuf> {
     settings
         .prefix_choices
         .get(game)
         .map(|p| prefixes::expand_home(p, home))
-        // For a Switch game the choice is the save folder of one of its emulators.
-        .filter(|p| prefixes::is_wine_prefix(p) || crate::emulators::title_id(game).is_some())
 }
 
 /// The prefixes of the Laufzeit games that are `game`: by the manifest's title, or the same
-/// name written differently.
+/// name written differently. Also those that are not there now (see [`chosen_prefix`]).
 pub fn laufzeit_prefixes(games: &[LaufzeitGame], scanner: &dyn Scanner, game: &str) -> Vec<PathBuf> {
     let wanted = normalize_title(game);
     games
@@ -133,7 +133,6 @@ pub fn laufzeit_prefixes(games: &[LaufzeitGame], scanner: &dyn Scanner, game: &s
             scanner.find_title(&g.name).as_deref() == Some(game) || normalize_title(&g.name) == wanted
         })
         .map(|g| g.prefix.clone())
-        .filter(|p| prefixes::is_wine_prefix(p))
         .collect()
 }
 

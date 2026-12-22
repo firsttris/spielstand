@@ -7,7 +7,7 @@ use std::{
     sync::{Arc, Mutex, RwLock},
 };
 
-use spielstand_core::{plan::SyncMode, portable};
+use spielstand_core::plan::SyncMode;
 use spielstand_protocol::{AgentSettings, ForeignSync, GameProblem, SaveMode, Trigger, VersionMeta};
 
 use crate::{
@@ -35,8 +35,10 @@ pub struct Agent {
     pub ui: Arc<dyn Ui>,
     pub settings: Arc<RwLock<AgentSettings>>,
     pub sources: Sources,
-    /// Why a game could not be loaded here, until it can.
+    /// Why a game could not be loaded or backed up here, until it can.
     pub problems: Arc<Mutex<BTreeMap<String, GameProblem>>>,
+    /// How often in a row each game's backup failed, see [`crate::unclear`].
+    pub(crate) failures: Arc<Mutex<BTreeMap<String, u32>>>,
     /// Poked when saves appeared in a new place (a game's first state, a load): the file
     /// watcher sets itself up again.
     pub places_changed: Arc<tokio::sync::Notify>,
@@ -96,6 +98,7 @@ impl Agent {
             ui,
             sources,
             problems: Arc::default(),
+            failures: Arc::default(),
             places_changed: Arc::default(),
             status: Feed::default(),
             hashes: Arc::default(),
@@ -157,7 +160,7 @@ impl Agent {
     /// backs them up, so two programs never write the same file; a custom game this device
     /// proposed is only backed up until it is taken over in the web UI.
     pub fn effective_mode(&self, game: &str) -> (SaveMode, Option<ForeignSync>) {
-        self.mode_with(game, &self.scanner.save_files(game))
+        self.mode_with(game, &self.scanner.save_files(game).unwrap_or_default())
     }
 
     /// The mode in effect for reports, which run often: judged by the places known.
@@ -263,43 +266,15 @@ impl Agent {
             Ok(panic) => std::panic::resume_unwind(panic),
             Err(e) => Err(e.into()),
         });
+        match &made {
+            Ok(_) => self.backup_works(game),
+            Err(e) => self.backup_failed(game, e),
+        }
         // A new version waits in the outbox: offline no flush follows to show it
         if matches!(made, Ok(Some(_))) {
             self.refresh_status().await;
         }
         made
-    }
-
-    /// The prefix of `game` on this device, for a version with saves inside a prefix.
-    pub fn prefix_for(&self, game: &str, meta: &VersionMeta) -> Result<Option<PathBuf>, GameProblem> {
-        // A Switch game: the title's save folder in this device's emulator.
-        if let Some(place) = self.scanner.emulator_place(game) {
-            return place.map(|p| Some(p.dir));
-        }
-        if !meta.files.iter().any(|f| portable::is_in_prefix(&f.path)) {
-            return Ok(None);
-        }
-        let existing = |p: PathBuf| prefixes::is_wine_prefix(&p).then_some(p);
-        let current = disk::fresh(self.scanner.as_ref(), game).prefix;
-        let chosen = settings::chosen_prefix(&self.settings(), game, &self.home());
-        let anchors = self.scanner.anchors();
-        let hinted = meta
-            .prefix
-            .as_deref()
-            .and_then(|hint| portable::from_portable(hint, &anchors))
-            .and_then(existing);
-        let laufzeit = settings::laufzeit_prefixes(
-            &self.sources.laufzeit_games().unwrap_or_default(),
-            self.scanner.as_ref(),
-            game,
-        );
-        prefixes::choose(prefixes::Candidates {
-            current,
-            chosen,
-            hinted,
-            laufzeit,
-        })
-        .map(Some)
     }
 
     /// A game is here when a launcher has it installed, Laufzeit has it in its library or a

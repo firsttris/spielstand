@@ -91,6 +91,7 @@ impl Fixture {
         write_or_roll_back(disk, new, &before, || {
             locks::write_turn(&self.dirs, "G", locks::WRITE_WAIT)
         })
+        .map(|_| ())
     }
 
     fn trashed(&self) -> Vec<String> {

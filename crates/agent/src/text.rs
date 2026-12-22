@@ -44,12 +44,20 @@ pub fn problem(problem: &GameProblem) -> String {
         }
         GameProblem::Failed { message } => format!("Laden fehlgeschlagen: {message}"),
         GameProblem::SeveralEmulators { candidates } => format!(
-            "mehrere Emulatoren haben einen Spielstand, einer muss gewählt werden: {}",
+            "mehrere Emulatoren oder Profile haben einen Spielstand, einer muss gewählt werden: {}",
             candidates.join(", ")
         ),
         GameProblem::StartInEmulator { emulator } => {
             format!("das Spiel muss einmal in {emulator} gestartet werden")
         }
+        GameProblem::BackupFailed { message } => format!("Sichern fehlgeschlagen: {message}"),
+        GameProblem::PlaceMissing { place } => format!(
+            "der Ort der Spielstände ist nicht da: {place}; bis dahin wird nichts gesichert oder geladen"
+        ),
+        GameProblem::SeveralPlaces { candidates } => format!(
+            "derselbe Spielstand liegt mit verschiedenem Inhalt an mehreren Orten; behalte nur einen: {}",
+            candidates.join(", ")
+        ),
     }
 }
 

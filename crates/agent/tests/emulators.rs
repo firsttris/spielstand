@@ -11,7 +11,7 @@ use std::{
 
 use common::{Pc, Server, pc_with_scanner, server};
 use spielstand_agent::{
-    Outcome,
+    Mode, Outcome,
     emulators::{Xdg, key, scanner::WithEmulators, yuzu::profile_folder},
     engine::{FakeScanner, Scanner},
     settings::Sources,
@@ -273,6 +273,86 @@ async fn two_emulators_with_a_save_are_a_question_until_one_is_chosen() {
     let zelda = report.games.iter().find(|g| g.game == game).unwrap();
     assert_eq!(zelda.problem, None);
     assert_eq!(zelda.source.as_deref(), Some("Ryujinx"));
+}
+
+/// Chooses `dir` for `game` on this PC, as in the web UI.
+async fn choose(pc: &Pc, game: &str, dir: &Path) {
+    let dir = dir.display().to_string();
+    let settings = pc.agent.client.choose_prefix(game, &dir).await.unwrap();
+    pc.agent.apply_settings(settings);
+}
+
+/// Two people share the PC, each with a profile in Eden. The save known is the first one's.
+#[tokio::test]
+async fn a_switched_profile_does_not_swap_the_saves_of_two_people() {
+    let _turn = EMULATOR.read().await;
+    let s = server().await;
+    let mut mine = PathBuf::new();
+    let pc = switch_pc(&s, "desktop", |home| mine = eden(home, [7; 16])).await;
+    let game = key(ZELDA);
+    write(&mine, "progress.sav", "mine");
+    pc.agent.after_session(&game, 60).await.unwrap();
+    let head = s.game(&game).await["head"].clone();
+
+    let theirs = eden(&pc.home, [9; 16]);
+    for save in [None, Some("theirs")] {
+        if let Some(content) = save {
+            write(&theirs, "progress.sav", content);
+        }
+        assert!(pc.agent.sync_game(&game, Mode::Background).await.is_err());
+        assert!(pc.agent.after_session(&game, 60).await.is_err());
+        assert_eq!(
+            read(&theirs, "progress.sav").as_deref(),
+            save,
+            "nothing is written"
+        );
+        let report = pc.agent.report().await.unwrap();
+        let zelda = report.games.iter().find(|g| g.game == game).unwrap();
+        let both = [&mine, &theirs].map(|d| d.display().to_string()).to_vec();
+        assert_eq!(
+            zelda.problem,
+            Some(GameProblem::SeveralEmulators { candidates: both })
+        );
+    }
+    assert_eq!(s.version_count(&game).await, 1);
+
+    // The game stays the first one's, whoever plays.
+    choose(&pc, &game, &mine).await;
+    write(&mine, "progress.sav", "mine, played on");
+    pc.agent.sync_game(&game, Mode::Background).await.unwrap();
+    let contents = common::server_contents(&s, &game).await;
+    assert!(contents.contains(&"mine, played on".to_string()), "{contents:?}");
+    assert_ne!(s.game(&game).await["head"], head);
+
+    // Or it is the other one's: a state of its own, and which one counts is a question.
+    let head = s.game(&game).await["head"].clone();
+    choose(&pc, &game, &theirs).await;
+    let outcome = pc.agent.sync_game(&game, Mode::Background).await.unwrap();
+    assert!(matches!(outcome, Outcome::Conflict { .. }), "{outcome:?}");
+    assert_eq!(s.game(&game).await["head"], head);
+    assert_eq!(read(&theirs, "progress.sav").as_deref(), Some("theirs"));
+    assert_eq!(read(&mine, "progress.sav").as_deref(), Some("mine, played on"));
+}
+
+/// The emulator's folder moved with the save in it: nothing to ask.
+#[tokio::test]
+async fn a_save_that_moved_with_its_emulator_is_the_same() {
+    let _turn = EMULATOR.read().await;
+    let s = server().await;
+    let mut dir = PathBuf::new();
+    let pc = switch_pc(&s, "desktop", |home| dir = eden(home, [7; 16])).await;
+    let game = key(ZELDA);
+    write(&dir, "progress.sav", "mine");
+    pc.agent.after_session(&game, 60).await.unwrap();
+    let data = pc.home.join(".local/share");
+    std::fs::rename(data.join("eden"), data.join("yuzu")).unwrap();
+    pc.agent.configure_scanner();
+    let outcome = pc.agent.sync_game(&game, Mode::Background).await.unwrap();
+    assert_eq!(outcome, Outcome::UpToDate);
+    let moved = dir.to_string_lossy().replace("/eden/", "/yuzu/");
+    write(Path::new(&moved), "progress.sav", "played on");
+    pc.agent.after_session(&game, 60).await.unwrap();
+    assert_eq!(s.game(&game).await["conflict"], false);
 }
 
 /// While an emulator runs, no Switch save is written, whichever title it plays; once it is

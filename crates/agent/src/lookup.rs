@@ -7,6 +7,7 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
+    io,
     ops::ControlFlow,
     path::PathBuf,
 };
@@ -84,11 +85,24 @@ impl Wine {
     }
 }
 
+/// The error for a folder that is there but cannot be read; not for one that went meanwhile, a link
+/// to nothing or links in a circle.
+fn unreadable(e: walkdir::Error) -> Option<io::Error> {
+    let kind = e.io_error()?.kind();
+    (kind != io::ErrorKind::NotFound).then(|| io::Error::new(kind, e))
+}
+
 type Candidates = HashSet<(StrictPath, Option<bool>)>;
 
 impl Lookup<'_> {
-    /// Calls `found` with every save file, until it says to stop.
-    pub fn visit(&self, name: &str, game: &Game, mut found: impl FnMut(PathBuf) -> ControlFlow<()>) {
+    /// Calls `found` with every save file, and with the error for every folder among them that
+    /// cannot be read, until it says to stop.
+    pub fn visit(
+        &self,
+        name: &str,
+        game: &Game,
+        mut found: impl FnMut(io::Result<PathBuf>) -> ControlFlow<()>,
+    ) {
         for (path, case_sensitive) in self.candidates(name, game) {
             if self.filter.is_path_ignored(&path) {
                 continue;
@@ -110,23 +124,35 @@ impl Lookup<'_> {
         }
     }
 
-    pub fn files(&self, name: &str, game: &Game) -> Vec<PathBuf> {
+    /// Every save file; an error when a folder cannot be read, as its files are not gone.
+    pub fn files(&self, name: &str, game: &Game) -> io::Result<Vec<PathBuf>> {
         let mut files = BTreeSet::new();
-        self.visit(name, game, |file| {
-            files.insert(file);
-            ControlFlow::Continue(())
+        let mut unreadable = None;
+        self.visit(name, game, |file| match file {
+            Ok(file) => {
+                files.insert(file);
+                ControlFlow::Continue(())
+            }
+            Err(e) => {
+                unreadable = Some(e);
+                ControlFlow::Break(())
+            }
         });
-        files.into_iter().collect()
+        match unreadable {
+            Some(e) => Err(e),
+            None => Ok(files.into_iter().collect()),
+        }
     }
 
     fn visit_match(
         &self,
         name: &str,
         matched: &StrictPath,
-        found: &mut impl FnMut(PathBuf) -> ControlFlow<()>,
+        found: &mut impl FnMut(io::Result<PathBuf>) -> ControlFlow<()>,
     ) -> ControlFlow<()> {
         if matched.is_file() {
-            return self.kept(name, matched).map_or(ControlFlow::Continue(()), found);
+            let kept = self.kept(name, matched).map(Ok);
+            return kept.map_or(ControlFlow::Continue(()), found);
         }
         let Ok(dir) = matched.as_std_path_buf() else {
             return ControlFlow::Continue(());
@@ -134,18 +160,22 @@ impl Lookup<'_> {
         if !dir.is_dir() {
             return ControlFlow::Continue(());
         }
-        for child in walkdir::WalkDir::new(dir)
-            .max_depth(100)
-            .follow_links(true)
-            .into_iter()
-            .flatten()
-        {
+        for child in walkdir::WalkDir::new(dir).max_depth(100).follow_links(true) {
+            let child = match child {
+                Ok(child) => child,
+                Err(e) => {
+                    if let Some(e) = unreadable(e) {
+                        found(Err(e))?;
+                    }
+                    continue;
+                }
+            };
             // As Ludusavi: names with a backslash are not supported.
             if !child.file_type().is_file() || child.path().to_string_lossy().contains('\\') {
                 continue;
             }
             if let Some(file) = self.kept(name, &StrictPath::from(child.path())) {
-                found(file)?;
+                found(Ok(file))?;
             }
         }
         ControlFlow::Continue(())

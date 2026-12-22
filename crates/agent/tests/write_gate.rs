@@ -255,18 +255,18 @@ impl Scanner for Hooked {
     fn anchors(&self) -> Anchors {
         self.inner.anchors()
     }
-    fn save_files(&self, game: &str) -> Vec<PathBuf> {
+    fn save_files(&self, game: &str) -> std::io::Result<Vec<PathBuf>> {
         let look = self.looks.fetch_add(1, Ordering::SeqCst) + 1;
         if let Some(hook) = self.hook.lock().unwrap().as_mut() {
             hook(look);
         }
         self.inner.save_files(game)
     }
-    fn save_files_for_deciding(&self, game: &str) -> Vec<PathBuf> {
+    fn save_files_for_deciding(&self, game: &str) -> std::io::Result<Vec<PathBuf>> {
         let hidden = self.not_listed.lock().unwrap().clone();
-        let mut files = self.save_files(game);
+        let mut files = self.save_files(game)?;
         files.retain(|f| Some(f) != hidden.as_ref());
-        files
+        Ok(files)
     }
     fn begin_pass(&self) {}
     fn end_pass(&self) {}

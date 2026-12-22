@@ -87,7 +87,7 @@ impl Agent {
 
     /// The disk part of it.
     fn put_right(&self, game: &str, mode: Mode, load: &Load) -> anyhow::Result<Standing> {
-        let judged = || swap::judge(load, &disk::every_save_file(self.scanner.as_ref(), game));
+        let judged = || swap::judge(load, &disk::every_save_file(self.scanner.as_ref(), game)?);
         let mut standing = judged()?;
         let _turn = match standing {
             Standing::Part => Some(self.turn_to_write(game, mode)?),

@@ -12,6 +12,7 @@ use crate::{
     status::Work,
     store::Base,
     sync::Mode,
+    unclear::{self, Unclear},
     write::{self, Before, Disk, Package},
 };
 
@@ -40,11 +41,11 @@ impl Agent {
         self.check_not_running(game, mode).await?;
         let meta = self.client.meta(id).await?;
         anyhow::ensure!(meta.game == game, "version {id} belongs to {}", meta.game);
-        let prefix = match self.prefix_for(game, &meta) {
+        let prefix = match self.place_for(game, &meta) {
             Ok(p) => p,
             Err(problem) => {
                 self.set_problem(game, Some(problem.clone()));
-                anyhow::bail!("{game}: {problem:?}");
+                return Err(Unclear(problem).into());
             }
         };
         let _loading = self.status.busy(Work::Load(game.to_string()));
@@ -67,12 +68,10 @@ impl Agent {
             self.store.take_up_again(&set_aside).await?;
             // Nothing is wrong with a game that runs.
             if gate::refusal(&e).is_none() {
-                self.set_problem(
-                    game,
-                    Some(GameProblem::Failed {
-                        message: format!("{e:#}"),
-                    }),
-                );
+                let failed = || GameProblem::Failed {
+                    message: format!("{e:#}"),
+                };
+                self.set_problem(game, Some(unclear::problem_of(&e).unwrap_or_else(failed)));
             }
             return Err(e);
         }
@@ -109,7 +108,7 @@ impl Agent {
             content_hash: meta.content_hash.clone(),
         };
         let (meta, blob, prefix) = (meta.clone(), blob.to_path_buf(), prefix.map(Path::to_path_buf));
-        let writing = tokio::task::spawn_blocking(move || {
+        let (origins, writing) = tokio::task::spawn_blocking(move || {
             let disk = Disk {
                 dirs: &agent.dirs,
                 scanner: agent.scanner.as_ref(),
@@ -125,10 +124,11 @@ impl Agent {
                 blob: &blob,
             };
             write::write_or_roll_back(disk, new, &before, || agent.turn_to_write(&meta.game, mode))
-                .map(|()| writing)
+                .map(|origins| (origins, writing))
         })
         .await??;
         self.store.set_base(game, &base).await?;
+        self.store.set_origins(game, &base.version, &origins).await?;
         drop(writing);
         if let Err(e) = journal::remove(&self.dirs, game) {
             tracing::warn!("{game}: keeping the record of a finished load: {e:#}");

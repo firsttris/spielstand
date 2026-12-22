@@ -3,6 +3,8 @@
 
 use std::{
     collections::{BTreeMap, HashMap},
+    io,
+    ops::ControlFlow,
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, RwLock,
@@ -35,6 +37,7 @@ use crate::{
     lookup::{Lookup, Wine, is_bare_prefix},
     pace::Pace,
     places::Places,
+    roots::LaterRoots,
 };
 
 /// How long a pass's listing of the Wine prefixes is used at most, however long the pass runs.
@@ -110,6 +113,7 @@ pub struct Ludusavi {
     launcher_pool: Option<rayon::ThreadPool>,
     /// A game runs: looking through the whole manifest waits.
     paused: AtomicBool,
+    later_roots: LaterRoots,
     passes: Mutex<Passes>,
 }
 
@@ -149,8 +153,14 @@ impl Ludusavi {
         let manifest = manifest::load(&config, download)?;
         Ok(Self {
             downloads: true,
+            later_roots: LaterRoots::common(config.clone()),
             ..Self::with(config, manifest, StrictPath::from(dir.to_path_buf()))
         })
+    }
+
+    pub fn with_later_roots(mut self, later: LaterRoots) -> Self {
+        self.later_roots = later;
+        self
     }
 
     pub fn with(config: Config, manifest: Manifest, app_dir: StrictPath) -> Self {
@@ -180,6 +190,7 @@ impl Ludusavi {
             pool: None,
             launcher_pool: None,
             paused: AtomicBool::new(false),
+            later_roots: LaterRoots::default(),
             passes: Mutex::default(),
         }
     }
@@ -201,9 +212,16 @@ impl Ludusavi {
         Ok(self)
     }
 
+    /// Ludusavi's roots, with those that turned up since.
+    fn found_roots(&self) -> Vec<Root> {
+        let mut roots = self.config.expanded_roots();
+        roots.extend(self.later_roots.get());
+        roots
+    }
+
     /// Ludusavi's roots plus one Wine root per extra prefix.
     fn roots(&self) -> Vec<Root> {
-        let mut roots = self.config.expanded_roots();
+        let mut roots = self.found_roots();
         for prefix in self.wine_prefixes.read().unwrap().iter() {
             roots.push(Root::new(prefix.display().to_string(), Store::OtherWine));
         }
@@ -259,6 +277,7 @@ impl Ludusavi {
 
     /// Forgets the launcher scan when a launcher installed or removed a game since.
     fn notice_installs(&self) {
+        self.later_roots.look();
         let read = installs::fingerprint(&self.launcher_roots());
         let stale = self
             .launchers
@@ -359,22 +378,21 @@ impl Ludusavi {
         waited
     }
 
-    fn files_of(&self, game: &str, shared: bool) -> Vec<PathBuf> {
+    fn files_of(&self, game: &str, shared: bool) -> io::Result<Vec<PathBuf>> {
         let known = self.known();
         let Some(entry) = known.manifest.0.get(game) else {
-            return vec![];
+            return Ok(vec![]);
         };
-        let files = self.look(&[entry], None, shared, |lookup| lookup.files(game, entry));
+        let files = self.look(&[entry], None, shared, |lookup| lookup.files(game, entry))?;
         self.places.remember(game, &files, Instant::now());
-        files
+        Ok(files)
     }
 }
 
 impl Scanner for Ludusavi {
     fn anchors(&self) -> Anchors {
         let mut roots: Vec<(String, PathBuf)> = self
-            .config
-            .expanded_roots()
+            .found_roots()
             .iter()
             .filter_map(|r| Some((store_key(r.store()), r.path().as_std_path_buf().ok()?)))
             .collect();
@@ -391,18 +409,18 @@ impl Scanner for Ludusavi {
         }
     }
 
-    fn save_files(&self, game: &str) -> Vec<PathBuf> {
+    fn save_files(&self, game: &str) -> io::Result<Vec<PathBuf>> {
         self.files_of(game, false)
     }
 
-    fn save_files_for_deciding(&self, game: &str) -> Vec<PathBuf> {
+    fn save_files_for_deciding(&self, game: &str) -> io::Result<Vec<PathBuf>> {
         self.files_of(game, true)
     }
 
     fn save_places(&self, game: &str) -> Vec<PathBuf> {
         self.places
             .recall(game, Instant::now())
-            .unwrap_or_else(|| self.save_files_for_deciding(game))
+            .unwrap_or_else(|| self.save_files_for_deciding(game).unwrap_or_default())
     }
 
     fn begin_pass(&self) {
@@ -435,9 +453,12 @@ impl Scanner for Ludusavi {
                 self.look(&games, Some(&Listings::default()), false, |lookup| {
                     for (name, game) in rest.by_ref() {
                         let mut any = false;
-                        lookup.visit(name, game, |_| {
-                            any = true;
-                            std::ops::ControlFlow::Break(())
+                        lookup.visit(name, game, |file| {
+                            any = file.is_ok();
+                            match any {
+                                true => ControlFlow::Break(()),
+                                false => ControlFlow::Continue(()),
+                            }
                         });
                         if any {
                             found.push(name.clone());
@@ -494,7 +515,7 @@ impl Scanner for Ludusavi {
         game_folders: Vec<PathBuf>,
         own_prefixes: BTreeMap<String, PathBuf>,
     ) {
-        let changed = *self.wine_prefixes.read().unwrap() != wine_prefixes;
+        let changed = self.later_roots.look() | (*self.wine_prefixes.read().unwrap() != wine_prefixes);
         *self.wine_prefixes.write().unwrap() = wine_prefixes;
         *self.game_folders.write().unwrap() = game_folders;
         *self.own_prefixes.write().unwrap() = own_prefixes;

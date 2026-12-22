@@ -9,15 +9,16 @@
 
 use std::{
     collections::BTreeSet,
+    io,
     path::{Path, PathBuf},
 };
 
 use spielstand_core::{
     custom,
     pack::{self, Source},
-    portable::{self, Anchors},
+    portable::{self, Anchors, Unplaced},
 };
-use spielstand_protocol::VersionMeta;
+use spielstand_protocol::{GameProblem, VersionMeta};
 
 use crate::{
     anchored,
@@ -27,8 +28,10 @@ use crate::{
     gate::Refusal,
     journal::{self, Change, Load, Place},
     locks::Held,
+    origin::Origins,
     prefixes,
     swap::{self, Seen, staged_name},
+    unclear::Unclear,
 };
 
 /// The disk a version is written to; `prefix` is the game's prefix here.
@@ -79,17 +82,24 @@ pub fn targets(
     meta.files
         .iter()
         .map(|f| {
+            let unplaced = || anyhow::anyhow!("no place for {} on this device", f.path);
             let target = if portable::is_in_save_dir(&f.path) {
                 let dir = prefix.ok_or_else(|| anyhow::anyhow!("no save folder for {} here", meta.game))?;
-                portable::resolve_in_save_dir(&f.path, dir)
+                portable::resolve_in_save_dir(&f.path, dir).ok_or_else(unplaced)?
             } else if portable::is_in_prefix(&f.path) {
                 let prefix =
                     prefix.ok_or_else(|| anyhow::anyhow!("no Wine prefix for {} here", meta.game))?;
-                target_in_prefix(&f.path, prefix, &anchors.home)
+                target_in_prefix(&f.path, prefix, &anchors.home).ok_or_else(unplaced)?
             } else {
-                portable::from_portable(&f.path, anchors)
-            }
-            .ok_or_else(|| anyhow::anyhow!("no place for {} on this device", f.path))?;
+                portable::place(&f.path, anchors).map_err(|e| match e {
+                    Unplaced::Unknown => unplaced(),
+                    Unplaced::NotInstalled(place) => Unclear(GameProblem::PlaceMissing { place }).into(),
+                    Unplaced::Several(places) => {
+                        let candidates = places.iter().map(|p| p.display().to_string()).collect();
+                        Unclear(GameProblem::SeveralPlaces { candidates }).into()
+                    }
+                })?
+            };
             anyhow::ensure!(
                 anchored::is_allowed_target(&target, anchors, prefix),
                 "refusing to write {}",
@@ -145,7 +155,7 @@ fn stage(package: Package<'_>, places: &[(String, PathBuf)]) -> anyhow::Result<(
 }
 
 /// The game's save files that are not part of the version now going to `places`.
-fn extras(disk: Disk<'_>, game: &str, places: &[(String, PathBuf)]) -> Vec<PathBuf> {
+fn extras(disk: Disk<'_>, game: &str, places: &[(String, PathBuf)]) -> io::Result<Vec<PathBuf>> {
     // Compared by real path: a file seen through a linked profile folder is the same file.
     let targets: BTreeSet<PathBuf> = places.iter().map(|(_, t)| real_path(t)).collect();
     let portables: BTreeSet<&str> = places.iter().map(|(p, _)| p.as_str()).collect();
@@ -161,13 +171,13 @@ fn extras(disk: Disk<'_>, game: &str, places: &[(String, PathBuf)]) -> Vec<PathB
     let other_profile = |s: &Source| {
         portables.contains(s.portable.as_str()) && disk.prefix.is_some_and(|p| in_prefix(&s.path, p))
     };
-    let (sources, _) = disk::sources_of(disk.scanner, game, disk::save_files(disk.scanner, game));
-    sources
+    let (sources, _) = disk::sources_of(disk.scanner, game, disk::save_files(disk.scanner, game)?);
+    let extras = sources
         .into_iter()
         .filter(|s| !elsewhere(&s.path) && !other_profile(s))
         .map(|s| real_path(&s.path))
-        .filter(|real| !targets.contains(real))
-        .collect()
+        .filter(|real| !targets.contains(real));
+    Ok(extras.collect())
 }
 
 /// What `new` will change, before anything on the disk is touched.
@@ -209,8 +219,8 @@ fn plan(disk: Disk<'_>, begun: &Begun, versioned: &BTreeSet<String>) -> anyhow::
         .zip(&load.version.files)
         .map(|((_, target), file)| (target.clone(), file.sha256.clone()))
         .collect();
-    let changes = swap::plan(&new, extras(disk, game, places), versioned, &load.trash.0)?;
-    let left = disk::every_save_file(disk.scanner, game);
+    let changes = swap::plan(&new, extras(disk, game, places)?, versioned, &load.trash.0)?;
+    let left = disk::every_save_file(disk.scanner, game)?;
     let load = Load {
         changes: changes.iter().map(|(c, _)| c.clone()).collect(),
         left: left.into_iter().map(Place).collect(),
@@ -220,7 +230,8 @@ fn plan(disk: Disk<'_>, begun: &Begun, versioned: &BTreeSet<String>) -> anyhow::
     Ok(Planned { load, changes })
 }
 
-fn swap_in(disk: Disk<'_>, planned: &Planned) -> anyhow::Result<()> {
+/// Says where the saves are now.
+fn swap_in(disk: Disk<'_>, planned: &Planned) -> anyhow::Result<Origins> {
     swap::apply(&planned.changes)?;
     let meta = &planned.load.version;
     let check = disk::read(disk.scanner, &meta.game)?;
@@ -229,7 +240,7 @@ fn swap_in(disk: Disk<'_>, planned: &Planned) -> anyhow::Result<()> {
         "after writing, the disk does not hold {}",
         meta.id
     );
-    Ok(())
+    Ok(Origins::of(&meta.game, &check.sources, check.prefix.as_deref()))
 }
 
 /// Writes `meta` (its package at `blob`) to the disk. The caller has made a version of what is
@@ -254,18 +265,18 @@ pub fn write(
     let written = stage(new, &begun.places)
         .and_then(|()| plan(disk, &begun, &versioned))
         .and_then(|planned| swap_in(disk, &planned));
-    written.and(journal::remove(dirs, &meta.game))
+    written.and_then(|_| journal::remove(dirs, &meta.game))
 }
 
 /// Writes `new` once `turn` allows it, if the disk still holds `before`; if the write fails, puts
-/// that back. The record of the load stays until the caller noted the game's new base, or until
+/// that back. Says where the saves are then. The record of the load stays until the caller noted the game's new base, or until
 /// what could not be put back is settled later.
 pub fn write_or_roll_back(
     disk: Disk<'_>,
     new: Package<'_>,
     before: &Before<'_>,
     turn: impl FnOnce() -> anyhow::Result<Held>,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<Origins> {
     let game = &new.meta.game;
     let begun = begin(disk, new, before.version)?;
     let staged = Staged(&begun.load);
@@ -285,8 +296,9 @@ pub fn write_or_roll_back(
             return Err(e);
         }
     };
-    let Err(e) = swap_in(disk, &planned) else {
-        return Ok(());
+    let e = match swap_in(disk, &planned) {
+        Ok(origins) => return Ok(origins),
+        Err(e) => e,
     };
     drop(staged);
     match swap::roll_back(&planned.load, before.package).and_then(|()| journal::remove(disk.dirs, game)) {

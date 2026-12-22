@@ -46,6 +46,23 @@ describe("viewLocation", () => {
     });
   });
 
+  it("says what keeps a game from being backed up", () => {
+    const need = (problem: GameReport["problem"]) => viewLocation(at({ report: report({ problem }) })).need;
+    expect(need({ kind: "backupFailed", message: "no" })).toEqual({ kind: "backupFailed", message: "no" });
+    expect(need({ kind: "placeMissing", place: "/sd/prefix" })).toEqual({
+      kind: "placeMissing",
+      place: "/sd/prefix",
+      isPrefix: true,
+    });
+    expect(need({ kind: "placeMissing", place: "steamapps/common/Hades" })).toMatchObject({
+      isPrefix: false,
+    });
+    expect(need({ kind: "severalPlaces", candidates: ["/a", "/b"] })).toEqual({
+      kind: "severalPlaces",
+      candidates: ["/a", "/b"],
+    });
+  });
+
   it("asks which emulator holds a Switch game, or to start it once in Ryujinx", () => {
     const several = report({ problem: { kind: "severalEmulators", candidates: ["/eden/X", "/ryu/0"] } });
     expect(viewLocation(at({ report: several })).need).toEqual({

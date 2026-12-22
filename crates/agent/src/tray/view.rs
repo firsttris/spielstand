@@ -142,6 +142,9 @@ fn attention_entries(status: &Status) -> Vec<Entry> {
     let problems = status.problems.iter().map(|(g, p)| {
         let short = match p {
             GameProblem::Failed { .. } => "Laden fehlgeschlagen".to_string(),
+            GameProblem::BackupFailed { .. } => "Sichern fehlgeschlagen".to_string(),
+            GameProblem::PlaceMissing { .. } => "Ort der Spielstände fehlt".to_string(),
+            GameProblem::SeveralPlaces { .. } => "Spielstand an mehreren Orten".to_string(),
             other => text::problem(other),
         };
         item(format!("Problem: {g} ({short})"), Some(Action::OpenWebUi))

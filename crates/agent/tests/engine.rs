@@ -9,7 +9,10 @@ use ludusavi::{
         manifest::{Manifest, Store},
     },
 };
-use spielstand_agent::engine::{Ludusavi, Scanner};
+use spielstand_agent::{
+    engine::{Ludusavi, Scanner},
+    roots::LaterRoots,
+};
 
 #[test]
 fn finds_native_and_wine_saves() {
@@ -61,13 +64,19 @@ Not Installed:
     let background = Ludusavi::with(config, manifest, app).in_background().unwrap();
     let found: BTreeSet<String> = background.games_with_saves().into_iter().collect();
     assert_eq!(found, games);
-    assert_eq!(engine.save_files("Demo Game"), vec![native.join("save1.dat")]);
-    assert_eq!(engine.save_files("Wine Game"), vec![roaming.join("slot.sav")]);
+    assert_eq!(
+        engine.save_files("Demo Game").unwrap(),
+        vec![native.join("save1.dat")]
+    );
+    assert_eq!(
+        engine.save_files("Wine Game").unwrap(),
+        vec![roaming.join("slot.sav")]
+    );
     // The places are those found lately (looking again hashes every save); the files are always
     // looked for.
     std::fs::write(native.join("save2.dat"), "new").unwrap();
     assert_eq!(engine.save_places("Demo Game"), vec![native.join("save1.dat")]);
-    assert_eq!(engine.save_files("Demo Game").len(), 2);
+    assert_eq!(engine.save_files("Demo Game").unwrap().len(), 2);
     assert_eq!(engine.save_places("Demo Game").len(), 2);
     assert!(engine.steam_cloud("Demo Game"));
     assert!(!engine.steam_cloud("Wine Game"));
@@ -103,14 +112,14 @@ Hades:
         manifest,
         StrictPath::from(dir.path().join("app")),
     );
-    assert!(engine.save_files("Hades").is_empty(), "not a root yet");
+    assert!(engine.save_files("Hades").unwrap().is_empty(), "not a root yet");
 
     engine.configure(
         vec![prefix.clone()],
         vec![dir.path().join("Games")],
         Default::default(),
     );
-    let found = engine.save_files("Hades");
+    let found = engine.save_files("Hades").unwrap();
     assert!(!found.is_empty(), "the configured prefix is scanned");
     assert_eq!(engine.games_with_saves(), vec!["Hades".to_string()]);
     assert_eq!(engine.find_title("HADES").as_deref(), Some("Hades"));
@@ -225,9 +234,9 @@ fn custom_games_add_games_and_places_to_the_manifest() {
             ..Default::default()
         },
     ]);
-    assert_eq!(engine.save_files("Indie"), vec![indie.join("slot1")]);
+    assert_eq!(engine.save_files("Indie").unwrap(), vec![indie.join("slot1")]);
     assert_eq!(
-        engine.save_files("Hades"),
+        engine.save_files("Hades").unwrap(),
         vec![known.join("Profile2.sav"), moved.join("Profile1.sav")],
         "extended, not replaced"
     );
@@ -238,8 +247,11 @@ fn custom_games_add_games_and_places_to_the_manifest() {
     assert_eq!(engine.find_title("indie").as_deref(), Some("Indie"));
 
     engine.set_custom_games(&[]);
-    assert!(engine.save_files("Indie").is_empty());
-    assert_eq!(engine.save_files("Hades"), vec![known.join("Profile2.sav")]);
+    assert!(engine.save_files("Indie").unwrap().is_empty());
+    assert_eq!(
+        engine.save_files("Hades").unwrap(),
+        vec![known.join("Profile2.sav")]
+    );
 }
 
 /// A game installed while the agent runs is recognised by its install folder without a restart,
@@ -266,6 +278,65 @@ New Game: { files: { <base>/save: {} }, installDir: { New Game: {} } }
     assert_eq!(games(&engine), vec!["Old Game"]);
     std::fs::create_dir_all(steam.join("steamapps/common/New Game")).unwrap();
     assert_eq!(games(&engine), vec!["New Game", "Old Game"]);
+}
+
+/// A Steam library on a drive that is mounted while the agent runs.
+#[test]
+fn a_library_that_turns_up_later_is_looked_into_and_anchors_paths() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = dir.path().join("sd/library");
+    let manifest: Manifest =
+        serde_yaml::from_str("Indie: { files: { <base>/Saves: {} }, installDir: { Indie: {} } }").unwrap();
+    let mounted = library.clone();
+    let later = LaterRoots::new(Box::new(move || {
+        let root = Root::new(mounted.to_string_lossy().to_string(), Store::Steam);
+        mounted.is_dir().then_some(root).into_iter().collect()
+    }));
+    let engine = Ludusavi::with(
+        Config::default(),
+        manifest,
+        StrictPath::from(dir.path().join("app")),
+    )
+    .with_later_roots(later);
+    let look = || {
+        engine.configure(vec![], vec![], Default::default());
+        spielstand_agent::disk::read(&engine, "Indie").unwrap().files
+    };
+    assert!(look().is_empty());
+    let saves = library.join("steamapps/common/Indie/Saves");
+    std::fs::create_dir_all(&saves).unwrap();
+    std::fs::write(saves.join("1.sav"), "level 3").unwrap();
+    let found: Vec<String> = look().into_iter().map(|f| f.path).collect();
+    assert_eq!(found, ["<root:steam>/steamapps/common/Indie/Saves/1.sav"]);
+}
+
+/// What is in a folder that cannot be read is not gone. (Root reads every folder.)
+#[cfg(unix)]
+#[test]
+fn a_folder_that_cannot_be_read_is_an_error_not_an_empty_one() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let locked = home.join("Indie/slot 2");
+    std::fs::create_dir_all(&locked).unwrap();
+    std::fs::write(home.join("Indie/1.sav"), "a").unwrap();
+    std::fs::write(locked.join("2.sav"), "b").unwrap();
+    std::os::unix::fs::symlink("nowhere", home.join("Indie/link to nothing")).unwrap();
+    let manifest: Manifest = serde_yaml::from_str("Indie: { files: { <home>/Indie: {} } }").unwrap();
+    let config = Config {
+        roots: vec![Root::new(home.to_string_lossy().to_string(), Store::OtherHome)],
+        ..Config::default()
+    };
+    let engine = Ludusavi::with(config, manifest, StrictPath::from(dir.path().join("app")));
+    assert_eq!(engine.save_files("Indie").unwrap().len(), 2);
+    let mode = |mode| std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(mode)).unwrap();
+    mode(0o000);
+    if std::fs::read_dir(&locked).is_err() {
+        let error = engine.save_files("Indie").unwrap_err();
+        assert!(error.to_string().contains("slot 2"), "{error}");
+        assert_eq!(engine.games_with_saves(), ["Indie"], "it still has saves");
+    }
+    mode(0o755);
 }
 
 /// While a game runs, looking through the whole manifest waits, also at the start.

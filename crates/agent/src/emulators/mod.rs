@@ -9,7 +9,10 @@ pub mod ryujinx;
 pub mod scanner;
 pub mod yuzu;
 
-use std::path::{Path, PathBuf};
+use std::{
+    io,
+    path::{Path, PathBuf},
+};
 
 use spielstand_protocol::GameProblem;
 
@@ -184,29 +187,39 @@ pub fn ini_value(ini: &str, group: &str, key: &str) -> Option<String> {
 }
 
 /// Every regular file below `dir`, without the emulator's own files at its top (`skip`).
-/// Links are not followed: a save is plain files.
-pub fn list_files(dir: &Path, skip: &[&str]) -> Vec<PathBuf> {
-    fn walk(dir: &Path, top: bool, skip: &[&str], out: &mut Vec<PathBuf>) {
-        let Ok(entries) = std::fs::read_dir(dir) else {
-            return;
+/// Links are not followed: a save is plain files. A folder that is not there has none; one that
+/// cannot be read is an error, as its files are not gone.
+pub fn list_files(dir: &Path, skip: &[&str]) -> io::Result<Vec<PathBuf>> {
+    fn walk(dir: &Path, top: bool, skip: &[&str], out: &mut Vec<PathBuf>) -> io::Result<()> {
+        let entries = match std::fs::read_dir(dir) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(io::Error::new(e.kind(), format!("{}: {e}", dir.display()))),
         };
-        for entry in entries.flatten() {
-            let Ok(kind) = entry.file_type() else { continue };
+        for entry in entries {
+            let entry = entry?;
+            let kind = entry.file_type()?;
             let name = entry.file_name();
             if top && skip.iter().any(|s| name == *s) {
                 continue;
             }
             if kind.is_dir() {
-                walk(&entry.path(), false, skip, out);
+                walk(&entry.path(), false, skip, out)?;
             } else if kind.is_file() {
                 out.push(entry.path());
             }
         }
+        Ok(())
     }
     let mut out = vec![];
-    walk(dir, true, skip, &mut out);
+    walk(dir, true, skip, &mut out)?;
     out.sort();
-    out
+    Ok(out)
+}
+
+/// Whether `files` says there are none; a folder that cannot be read may well hold some.
+fn none(files: &io::Result<Vec<PathBuf>>) -> bool {
+    files.as_ref().is_ok_and(Vec::is_empty)
 }
 
 fn save_dir(install: &Install, title: &str) -> Option<PathBuf> {
@@ -224,7 +237,7 @@ fn titles(install: &Install) -> Vec<String> {
 }
 
 /// The save files of `title` in `dir`, one of its save folders.
-pub fn files_in(dir: &Path) -> Vec<PathBuf> {
+pub fn files_in(dir: &Path) -> io::Result<Vec<PathBuf>> {
     list_files(dir, yuzu::OWN_FILES)
 }
 
@@ -239,8 +252,23 @@ fn real(path: &Path) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
-/// The save folder of `title` on this device: the one chosen in the web UI, else the one
-/// emulator that has a save of it, else the one emulator that can take it. Several of either is
+/// `dir` is a save folder of `title` in `install`, in whichever profile.
+fn is_save_dir(install: &Install, title: &str, dir: &Path) -> bool {
+    let of_the_current = save_dir(install, title).is_some_and(|d| real(&d) == real(dir));
+    of_the_current
+        || match install.kind {
+            Kind::Ryujinx => ryujinx::is_save_dir(install, title, dir),
+            _ => yuzu::is_save_dir(install, title, dir),
+        }
+}
+
+/// `dir` is a save folder of `title` in one of `installs`, in whichever profile.
+pub fn is_any_save_dir(installs: &[Install], title: &str, dir: &Path) -> bool {
+    installs.iter().any(|i| is_save_dir(i, title, dir))
+}
+
+/// The save folder of `title` on this device: the one chosen in the web UI (which stays the
+/// game's when the emulator changes to another profile), else the one emulator that has a save of it, else the one emulator that can take it. Several of either is
 /// a question for the web UI. Ryujinx only reads saves it created, so it can take a title only
 /// once the game has been started there.
 pub fn place(installs: &[Install], title: &str, chosen: Option<&Path>) -> Result<Place, GameProblem> {
@@ -259,11 +287,14 @@ pub fn place(installs: &[Install], title: &str, chosen: Option<&Path>) -> Result
         });
     }
     if let Some(chosen) = chosen
-        && let Some(p) = possible.iter().find(|p| real(&p.dir) == real(chosen))
+        && let Some(install) = installs.iter().find(|i| is_save_dir(i, title, chosen))
     {
-        return Ok(p.clone());
+        return Ok(Place {
+            dir: chosen.to_path_buf(),
+            emulator: install.kind.name(),
+        });
     }
-    let holding: Vec<&Place> = possible.iter().filter(|p| !files_in(&p.dir).is_empty()).collect();
+    let holding: Vec<&Place> = possible.iter().filter(|p| !none(&files_in(&p.dir))).collect();
     let several = |places: Vec<&Place>| GameProblem::SeveralEmulators {
         candidates: places.iter().map(|p| p.dir.display().to_string()).collect(),
     };
@@ -343,9 +374,24 @@ mod tests {
         // Only at the top: a game's own file of that name deeper down stays.
         std::fs::write(dir.join("slot/ExtraData0"), "x").unwrap();
         let names: Vec<String> = files_in(dir)
+            .unwrap()
             .iter()
             .map(|p| p.strip_prefix(dir).unwrap().display().to_string())
             .collect();
         assert_eq!(names, ["progress.sav", "slot/0.bin", "slot/ExtraData0"]);
+    }
+
+    /// Something that is not a folder in its place: reading fails for another reason than that it
+    /// is not there.
+    #[test]
+    fn a_folder_that_cannot_be_read_is_not_an_empty_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("save");
+        std::fs::write(&file, "x").unwrap();
+        assert_eq!(
+            files_in(&dir.path().join("missing")).unwrap(),
+            Vec::<PathBuf>::new()
+        );
+        assert!(files_in(&file).is_err());
     }
 }

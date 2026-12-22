@@ -7,7 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::{Install, Kind, ini_value, is_title_id, list_files};
+use super::{Install, Kind, files_in, ini_value, is_title_id, none, real};
 
 /// Profiles live in this system save, always under the NAND folder.
 const PROFILES: &str = "system/save/8000000000000010/su/avators/profiles.dat";
@@ -86,7 +86,7 @@ pub fn titles(install: &Install) -> Vec<String> {
         .flatten()
         .filter_map(|e| e.file_name().into_string().ok())
         .filter(|n| is_title_id(n))
-        .filter(|n| !save_files(install, n).is_empty())
+        .filter(|n| save_dir(install, n).is_some_and(|dir| !none(&files_in(&dir))))
         .collect();
     ids.sort();
     ids
@@ -98,10 +98,13 @@ pub fn save_dir(install: &Install, title: &str) -> Option<PathBuf> {
     user_saves(install).map(|d| d.join(title))
 }
 
-pub fn save_files(install: &Install, title: &str) -> Vec<PathBuf> {
-    save_dir(install, title)
-        .map(|d| list_files(&d, OWN_FILES))
-        .unwrap_or_default()
+/// `dir` is `<profile>/<title>` in the folder of all profiles, one that is there.
+pub fn is_save_dir(install: &Install, title: &str, dir: &Path) -> bool {
+    let of_profiles = |dir: &Path| dir.parent()?.parent().map(Path::to_path_buf);
+    let ours = user_saves(install).and_then(|current| current.parent().map(real));
+    dir.is_dir() && dir.file_name().is_some_and(|name| name == title) && ours.is_some() && {
+        of_profiles(&real(dir)) == ours
+    }
 }
 
 /// The name the emulator's game list cached (`game_list/<title id>.appname.txt`), or Citron's

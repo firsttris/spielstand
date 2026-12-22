@@ -64,11 +64,11 @@ impl Scanner for Paused {
     fn anchors(&self) -> Anchors {
         self.inner.anchors()
     }
-    fn save_files(&self, game: &str) -> Vec<PathBuf> {
+    fn save_files(&self, game: &str) -> std::io::Result<Vec<PathBuf>> {
         self.maybe_pause();
         self.inner.save_files(game)
     }
-    fn save_files_for_deciding(&self, game: &str) -> Vec<PathBuf> {
+    fn save_files_for_deciding(&self, game: &str) -> std::io::Result<Vec<PathBuf>> {
         self.save_files(game)
     }
     fn begin_pass(&self) {}

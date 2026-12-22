@@ -3,14 +3,15 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    path::PathBuf,
+    io,
+    path::{Path, PathBuf},
     sync::{Arc, RwLock},
 };
 
 use spielstand_core::portable::Anchors;
 use spielstand_protocol::GameProblem;
 
-use super::{Install, Place, Xdg, files_in, games, installs, name, place, title_id};
+use super::{Install, Place, Xdg, files_in, games, installs, is_any_save_dir, name, place, real, title_id};
 use crate::engine::{Scanner, normalize_title};
 
 pub struct WithEmulators {
@@ -47,24 +48,23 @@ impl Scanner for WithEmulators {
         self.inner.anchors()
     }
 
-    fn save_files(&self, game: &str) -> Vec<PathBuf> {
+    fn save_files(&self, game: &str) -> io::Result<Vec<PathBuf>> {
         match title_id(game) {
             Some(title) => self
                 .place_of(title, game)
-                .map(|p| files_in(&p.dir))
-                .unwrap_or_default(),
+                .map_or_else(|_| Ok(vec![]), |p| files_in(&p.dir)),
             None => self.inner.save_files(game),
         }
     }
 
     fn save_places(&self, game: &str) -> Vec<PathBuf> {
         match title_id(game) {
-            Some(_) => self.save_files(game),
+            Some(_) => self.save_files(game).unwrap_or_default(),
             None => self.inner.save_places(game),
         }
     }
 
-    fn save_files_for_deciding(&self, game: &str) -> Vec<PathBuf> {
+    fn save_files_for_deciding(&self, game: &str) -> std::io::Result<Vec<PathBuf>> {
         match title_id(game) {
             Some(_) => self.save_files(game),
             None => self.inner.save_files_for_deciding(game),
@@ -144,6 +144,17 @@ impl Scanner for WithEmulators {
     fn emulator_place(&self, game: &str) -> Option<Result<Place, GameProblem>> {
         let title = title_id(game)?;
         Some(self.place_of(title, game))
+    }
+
+    fn is_emulator_save(&self, game: &str, dir: &Path) -> bool {
+        title_id(game).is_some_and(|title| is_any_save_dir(&self.installs(), title, dir))
+    }
+
+    fn is_chosen(&self, game: &str, dir: &Path) -> bool {
+        let chosen = self.chosen.read().unwrap();
+        chosen
+            .get(&normalize_title(game))
+            .is_some_and(|c| real(c) == real(dir))
     }
 
     fn emulator_games(&self) -> Vec<String> {

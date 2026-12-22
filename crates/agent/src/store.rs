@@ -18,6 +18,8 @@ use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions},
 };
 
+use crate::origin::Origins;
+
 #[derive(Clone)]
 pub struct Store {
     pool: SqlitePool,
@@ -42,11 +44,12 @@ fn now() -> String {
     Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true)
 }
 
+/// Where the new base lies is not known then.
 async fn write_base(db: impl SqliteExecutor<'_>, game: &str, base: &Base) -> sqlx::Result<()> {
     sqlx::query(
         "INSERT INTO bases (game, version, content_hash, updated_at) VALUES (?, ?, ?, ?)
          ON CONFLICT (game) DO UPDATE SET version = excluded.version, content_hash = excluded.content_hash,
-         updated_at = excluded.updated_at",
+         updated_at = excluded.updated_at, origins = NULL",
     )
     .bind(game)
     .bind(&base.version)
@@ -137,6 +140,46 @@ impl Store {
         }))
     }
 
+    /// Where the saves of the game's base were found, if that is known (see `origin`).
+    pub(crate) async fn origins(&self, game: &str) -> anyhow::Result<Option<Origins>> {
+        let row: Option<(Option<String>,)> = sqlx::query_as("SELECT origins FROM bases WHERE game = ?")
+            .bind(game)
+            .fetch_optional(&self.pool)
+            .await?;
+        // Unreadable (from a later version of the agent) is not known.
+        Ok(row
+            .and_then(|(json,)| json)
+            .and_then(|json| serde_json::from_str(&json).ok()))
+    }
+
+    /// Remembers where the saves of the base are, if that still is `version`.
+    pub(crate) async fn set_origins(
+        &self,
+        game: &str,
+        version: &str,
+        origins: &Origins,
+    ) -> anyhow::Result<()> {
+        sqlx::query("UPDATE bases SET origins = ? WHERE game = ? AND version = ?")
+            .bind(serde_json::to_string(origins).ok())
+            .bind(game)
+            .bind(version)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    /// The disk holds other saves than those of the base: it is based on nothing. The versions stay.
+    pub(crate) async fn forget_base(&self, game: &str, version: &str) -> anyhow::Result<()> {
+        sqlx::query("DELETE FROM bases WHERE game = ? AND version = ?")
+            .bind(game)
+            .bind(version)
+            .execute(&self.pool)
+            .await?;
+        self.changed();
+        Ok(())
+    }
+
+    /// Makes `base` what the disk holds.
     pub async fn set_base(&self, game: &str, base: &Base) -> anyhow::Result<()> {
         write_base(&self.pool, game, base).await?;
         self.changed();

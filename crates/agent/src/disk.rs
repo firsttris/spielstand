@@ -8,6 +8,7 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
+    io,
     path::{Path, PathBuf},
 };
 
@@ -16,14 +17,14 @@ use spielstand_core::{
     pack::{self, Source},
     portable::{self, Anchors},
 };
-use spielstand_protocol::FileEntry;
+use spielstand_protocol::{FileEntry, GameProblem};
 
 pub use crate::{
     snapshot::{UnstableSnapshot, snapshot},
     write::{targets, write},
 };
 
-use crate::{anchored, engine::Scanner, hashes::Hashes, prefixes, write};
+use crate::{anchored, emulators, engine::Scanner, hashes::Hashes, prefixes, unclear::Unclear, write};
 
 pub struct DiskState {
     pub sources: Vec<Source>,
@@ -46,13 +47,13 @@ pub fn is_staging(path: &Path) -> bool {
 /// the folders that hold keys or passwords, whatever path named it. Once the game's own
 /// prefix holds saves, saves in other prefixes are not the game's: an old prefix it moved out
 /// of, or another install. They are neither backed up as the game's state nor touched.
-pub(crate) fn save_files(scanner: &dyn Scanner, game: &str) -> Vec<PathBuf> {
-    only_saves(scanner, game, scanner.save_files(game))
+pub(crate) fn save_files(scanner: &dyn Scanner, game: &str) -> io::Result<Vec<PathBuf>> {
+    Ok(only_saves(scanner, game, scanner.save_files(game)?))
 }
 
 /// [`save_files`] with those in other prefixes, whether or not the game's own one has any now.
-pub(crate) fn every_save_file(scanner: &dyn Scanner, game: &str) -> Vec<PathBuf> {
-    without_own_and_protected(scanner, scanner.save_files(game))
+pub(crate) fn every_save_file(scanner: &dyn Scanner, game: &str) -> io::Result<Vec<PathBuf>> {
+    Ok(without_own_and_protected(scanner, scanner.save_files(game)?))
 }
 
 fn without_own_and_protected(scanner: &dyn Scanner, mut files: Vec<PathBuf>) -> Vec<PathBuf> {
@@ -119,7 +120,7 @@ fn portable_of(path: &Path, place: Place<'_>, anchors: &Anchors) -> String {
 }
 
 pub fn read(scanner: &dyn Scanner, game: &str) -> anyhow::Result<DiskState> {
-    let Found { sources, prefix } = fresh(scanner, game);
+    let Found { sources, prefix, .. } = fresh(scanner, game)?;
     state(sources, prefix, pack::describe)
 }
 
@@ -132,7 +133,7 @@ pub fn read_changed(
     files: Vec<PathBuf>,
     hashes: &Hashes,
 ) -> anyhow::Result<DiskState> {
-    let Found { sources, prefix } = found(scanner, game, only_saves(scanner, game, files));
+    let Found { sources, prefix, .. } = found(scanner, game, only_saves(scanner, game, files)).clear()?;
     state(sources, prefix, |s| hashes.describe(s))
 }
 
@@ -156,6 +157,18 @@ pub struct Found {
     pub sources: Vec<Source>,
     /// The Wine prefix the saves are in, if they are in one.
     pub prefix: Option<PathBuf>,
+    /// Why these may not be the game's saves, or not all of them.
+    pub unclear: Option<GameProblem>,
+}
+
+impl Found {
+    /// These, for what must not guess: an error ([`Unclear`]) when they are not clear.
+    fn clear(self) -> Result<Self, Unclear> {
+        match self.unclear {
+            Some(problem) => Err(Unclear(problem)),
+            None => Ok(self),
+        }
+    }
 }
 
 /// Where the saves of `game` are: each file once, with its portable path. For what needs only
@@ -169,8 +182,23 @@ pub fn find(scanner: &dyn Scanner, game: &str) -> Found {
 }
 
 /// Fresh discovery for captures; reporting's cached save places are insufficient here.
-pub(crate) fn fresh(scanner: &dyn Scanner, game: &str) -> Found {
-    found(scanner, game, save_files(scanner, game))
+pub(crate) fn fresh(scanner: &dyn Scanner, game: &str) -> anyhow::Result<Found> {
+    Ok(found(scanner, game, save_files(scanner, game)?).clear()?)
+}
+
+/// The prefix the game is assigned to is not there (a drive that is not mounted): what lies
+/// elsewhere is not its save, and nothing replaces it there.
+fn missing_prefix(scanner: &dyn Scanner, game: &str) -> Option<GameProblem> {
+    let own = scanner.own_prefix(game)?;
+    let missing = emulators::title_id(game).is_none() && !prefixes::is_wine_prefix(&own);
+    missing.then(|| GameProblem::PlaceMissing {
+        place: own.display().to_string(),
+    })
+}
+
+fn same_content(a: &Path, b: &Path) -> bool {
+    let [a, b] = [a, b].map(pack::sha256_file);
+    a.is_ok_and(|a| b.is_ok_and(|b| a == b))
 }
 
 /// Every real file among `files` once, with its portable path, and the prefix they are in.
@@ -201,13 +229,15 @@ pub(crate) fn sources_of(
 
 fn found(scanner: &dyn Scanner, game: &str, files: Vec<PathBuf>) -> Found {
     let (all, prefix) = sources_of(scanner, game, files);
-    let home = scanner.anchors().home;
+    let anchors = scanner.anchors();
     let written = |source: &Source| {
         prefix
             .as_deref()
-            .and_then(|p| write::target_in_prefix(&source.portable, p, &home))
+            .and_then(|p| write::target_in_prefix(&source.portable, p, &anchors.home))
+            .or_else(|| portable::from_portable(&source.portable, &anchors))
             .is_some_and(|target| real_path(&target) == real_path(&source.path))
     };
+    let mut unclear = missing_prefix(scanner, game);
     let mut places: BTreeMap<String, usize> = BTreeMap::new();
     let mut sources: Vec<Source> = vec![];
     for source in all {
@@ -216,10 +246,21 @@ fn found(scanner: &dyn Scanner, game: &str, files: Vec<PathBuf>) -> Found {
                 places.insert(source.portable.clone(), sources.len());
                 sources.push(source);
             }
-            // Two real profiles with the same save path: the one a load would write to.
+            // Two real profiles, or two Steam libraries, with the same save path: the one a load
+            // would write to.
             Some(&at) if written(&source) => sources[at] = source,
-            Some(_) => {}
+            Some(&at) if written(&sources[at]) || same_content(&sources[at].path, &source.path) => {}
+            Some(&at) => {
+                let both = [&sources[at], &source].map(|s| s.path.display().to_string());
+                unclear.get_or_insert(GameProblem::SeveralPlaces {
+                    candidates: both.to_vec(),
+                });
+            }
         }
     }
-    Found { sources, prefix }
+    Found {
+        sources,
+        prefix,
+        unclear,
+    }
 }

@@ -86,14 +86,14 @@ impl Scanner for FakeScanner {
         );
         anchors
     }
-    fn save_files(&self, game: &str) -> Vec<PathBuf> {
+    fn save_files(&self, game: &str) -> std::io::Result<Vec<PathBuf>> {
         let dies = self.dies.lock().unwrap().as_mut().is_some_and(|dies| dies());
         if dies {
             // Without a message: nothing is wrong with the test.
             std::panic::resume_unwind(Box::new("the process died"));
         }
         self.looked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        self.save_places(game)
+        Ok(self.save_places(game))
     }
     fn save_places(&self, game: &str) -> Vec<PathBuf> {
         let mut out = vec![];
@@ -106,7 +106,7 @@ impl Scanner for FakeScanner {
         out.sort();
         out
     }
-    fn save_files_for_deciding(&self, game: &str) -> Vec<PathBuf> {
+    fn save_files_for_deciding(&self, game: &str) -> std::io::Result<Vec<PathBuf>> {
         self.save_files(game)
     }
     fn begin_pass(&self) {
@@ -132,7 +132,7 @@ impl Scanner for FakeScanner {
             self.games.keys().chain(self.profile_saves.keys()).collect();
         names
             .into_iter()
-            .filter(|g| !self.save_files(g).is_empty())
+            .filter(|g| self.save_files(g).is_ok_and(|files| !files.is_empty()))
             .cloned()
             .collect()
     }

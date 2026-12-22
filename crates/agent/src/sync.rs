@@ -16,6 +16,7 @@ use crate::{
     client::Refused,
     disk,
     gate::{self, Refusal},
+    origin::{self, Here},
     outbox::LAUNCH_TRANSFER,
     pass::Pass,
     restore::Cause,
@@ -138,6 +139,9 @@ impl Agent {
         if let (Err(_) | Ok(Outcome::Offline | Outcome::WaitsForUpload), Some(pass)) = (&outcome, pass) {
             pass.forget_heads().await;
         }
+        if outcome.is_ok() {
+            self.backup_works(game);
+        }
         outcome
     }
 
@@ -198,18 +202,27 @@ impl Agent {
     ) -> anyhow::Result<Step> {
         // One lookup, off the runtime's threads, for both the mode and the state.
         let again = asked.again;
-        let (disk, files) = {
+        let looked = {
             let scanner = self.scanner.clone();
             let (g, hashes) = (game.to_string(), self.hashes.clone());
             tokio::task::spawn_blocking(move || {
                 let files = match again {
                     true => scanner.save_files(&g),
                     false => scanner.save_files_for_deciding(&g),
-                };
+                }?;
                 disk::read_changed(scanner.as_ref(), &g, files.clone(), &hashes).map(|d| (d, files))
             })
-            .await??
+            .await?
         };
+        if let Err(e) = &looked {
+            self.backup_failed(game, e);
+        }
+        let (disk, files) = looked?;
+        if let Some((base, _)) = asked.base
+            && !self.follows(game, base, &disk).await?
+        {
+            return Ok(Step::Again);
+        }
         let save_mode = save_mode.unwrap_or_else(|| sync_mode(self.mode_with(game, &files).0));
         let head = asked.heads.heads.get(game);
         let planned = match self
@@ -257,6 +270,22 @@ impl Agent {
                 self.on_conflict(game, mode, &id, &other).await.map(Step::Done)
             }
         }
+    }
+
+    /// Whether what is on the disk follows on `base`; if not, the game has no base any more.
+    async fn follows(&self, game: &str, base: &Base, disk: &disk::DiskState) -> anyhow::Result<bool> {
+        let here = Here {
+            scanner: self.scanner.as_ref(),
+            game,
+            sources: &disk.sources,
+            place: disk.prefix.as_deref(),
+            content_hash: disk.content_hash.as_deref(),
+        };
+        let known = origin::base_of(&self.store, here, Some(base.clone())).await;
+        if let Err(e) = &known {
+            self.backup_failed(game, e);
+        }
+        Ok(known?.is_some())
     }
 
     /// The plan for a disk with content `disk`, after asking the server whether it knows it.

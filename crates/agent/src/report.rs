@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use spielstand_protocol::{DeviceReport, GameReport, SaveMode};
 
-use crate::{agent::Agent, disk, foreign, settings};
+use crate::{agent::Agent, client::Refused, disk, foreign, settings, unclear::for_an_older_server};
 
 /// How the saves of a game were found, for the web UI.
 fn source(prefix: Option<&Path>, laufzeit: &[PathBuf], game_folders: &[PathBuf]) -> Option<String> {
@@ -63,7 +63,11 @@ impl Agent {
     }
 
     pub fn game_report(&self, game: &str) -> GameReport {
-        let disk::Found { sources, prefix } = disk::find(self.scanner.as_ref(), game);
+        let disk::Found {
+            sources,
+            prefix,
+            unclear,
+        } = disk::find(self.scanner.as_ref(), game);
         let files: Vec<PathBuf> = sources.into_iter().map(|s| s.path).collect();
         let settings = self.settings();
         let laufzeit: Vec<PathBuf> = self
@@ -97,7 +101,7 @@ impl Agent {
             prefix: prefix.map(|p| p.display().to_string()),
             effective_mode,
             foreign_sync,
-            problem: self.problem(game).or(emulator_problem),
+            problem: self.problem(game).or(emulator_problem).or(unclear),
             proposed: settings::is_proposed(&settings, game),
         }
     }
@@ -125,7 +129,11 @@ impl Agent {
             report.games.iter().map(|g| g.game.clone()).collect::<Vec<_>>(),
         );
         tokio::task::spawn_blocking(move || agent.update_stellwerk(&games)).await?;
-        self.client.report(&report).await?;
+        if let Err(e) = self.client.report(&report).await {
+            let not_understood = e.downcast_ref::<Refused>().is_some_and(|r| r.status == 422);
+            anyhow::ensure!(not_understood, e);
+            self.client.report(&for_an_older_server(report.clone())).await?;
+        }
         Ok(report)
     }
 

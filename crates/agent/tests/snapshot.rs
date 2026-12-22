@@ -32,14 +32,14 @@ impl Scanner for WritingScanner {
             roots: vec![],
         }
     }
-    fn save_files(&self, _: &str) -> Vec<PathBuf> {
+    fn save_files(&self, _: &str) -> std::io::Result<Vec<PathBuf>> {
         let path = self.save();
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         let n = self.writes.fetch_add(1, Ordering::SeqCst);
         std::fs::write(&path, format!("local write {n}")).unwrap();
-        vec![path]
+        Ok(vec![path])
     }
-    fn save_files_for_deciding(&self, game: &str) -> Vec<PathBuf> {
+    fn save_files_for_deciding(&self, game: &str) -> std::io::Result<Vec<PathBuf>> {
         self.save_files(game)
     }
     fn begin_pass(&self) {}

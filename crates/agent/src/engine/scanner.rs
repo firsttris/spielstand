@@ -1,6 +1,11 @@
 //! What the agent asks of a disk scanner: `Ludusavi` on a real disk, `FakeScanner` in tests.
 
-use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
+use std::{
+    collections::BTreeMap,
+    io,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 pub use spielstand_core::normalize_title;
 use spielstand_core::portable::Anchors;
@@ -10,17 +15,18 @@ use spielstand_protocol::CustomGame;
 /// it on would do without, and nothing would show it.
 pub trait Scanner: Send + Sync {
     fn anchors(&self) -> Anchors;
-    /// The save files of `game` that exist on disk right now.
-    fn save_files(&self, game: &str) -> Vec<PathBuf>;
+    /// The save files of `game` that exist on disk right now. An error when a folder that may hold
+    /// some cannot be read: what is in it is not gone.
+    fn save_files(&self, game: &str) -> io::Result<Vec<PathBuf>>;
     /// The save files of `game` as found lately, for what needs only the places and runs often.
     /// Never for backing up or writing: files may have come or gone since.
     fn save_places(&self, game: &str) -> Vec<PathBuf> {
-        self.save_files(game)
+        self.save_files(game).unwrap_or_default()
     }
     /// The save files of `game` for deciding what to do, not for what gets packed or written:
     /// during a pass (see `ScanPass`) the folders of the Wine prefixes are listed once for all
     /// games, so a save in a folder made since may be missed until the next pass.
-    fn save_files_for_deciding(&self, game: &str) -> Vec<PathBuf>;
+    fn save_files_for_deciding(&self, game: &str) -> io::Result<Vec<PathBuf>>;
     /// A pass over many games begins (see `ScanPass`).
     fn begin_pass(&self);
     /// A pass ends; with the last one, what it shared is forgotten.
@@ -47,8 +53,8 @@ pub trait Scanner: Send + Sync {
         game_folders: Vec<PathBuf>,
         own_prefixes: BTreeMap<String, PathBuf>,
     );
-    /// The prefix `game` is assigned to on this device, if any; for a Switch game, its save
-    /// folder.
+    /// The prefix `game` is assigned to on this device, if any, whether or not it is there now; for
+    /// a Switch game, its save folder.
     fn own_prefix(&self, game: &str) -> Option<PathBuf>;
     /// The name to show for a game whose key is not one (a Switch game's title id).
     fn title(&self, _game: &str) -> Option<String> {
@@ -60,6 +66,14 @@ pub trait Scanner: Send + Sync {
         _game: &str,
     ) -> Option<Result<crate::emulators::Place, spielstand_protocol::GameProblem>> {
         None
+    }
+    /// `dir` is a save folder of the Switch game `game` in an emulator here, in whichever profile.
+    fn is_emulator_save(&self, _game: &str, _dir: &Path) -> bool {
+        false
+    }
+    /// `dir` is the save folder chosen for the Switch game `game`.
+    fn is_chosen(&self, _game: &str, _dir: &Path) -> bool {
+        false
     }
     /// The Switch games with a save on this device.
     fn emulator_games(&self) -> Vec<String> {

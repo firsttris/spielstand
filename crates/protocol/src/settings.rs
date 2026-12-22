@@ -137,6 +137,14 @@ shared! {
         /// The emulator only uses saves it created itself (Ryujinx): the game has to be started
         /// there once before a save can be loaded.
         StartInEmulator { emulator: String },
+        /// The saves could not be backed up, more than once; the message says why.
+        BackupFailed { message: String },
+        /// Where the game's saves belong is not there: the drive its prefix is on is missing, or
+        /// the game is not installed. Nothing is backed up or loaded until it is.
+        PlaceMissing { place: String },
+        /// Several files are the same save, in different places, with different contents. Nothing
+        /// is backed up or loaded until only one is left.
+        SeveralPlaces { candidates: Vec<String> },
     }
 
     /// What a device knows about one game.

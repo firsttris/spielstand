@@ -224,7 +224,7 @@ async fn game_folders_from_the_web_ui_are_searched_for_prefixes() {
     .await;
     write(&desktop.home.join("Games/Hades/pfx"), "steamuser", "x");
     assert!(
-        desktop.agent.scanner.save_files(HADES).is_empty(),
+        desktop.agent.scanner.save_files(HADES).unwrap().is_empty(),
         "not looked at yet"
     );
 
@@ -245,7 +245,7 @@ async fn game_folders_from_the_web_ui_are_searched_for_prefixes() {
         .unwrap();
     assert!(res.status().is_success());
     desktop.agent.refresh_settings().await;
-    assert_eq!(desktop.agent.scanner.save_files(HADES).len(), 1);
+    assert_eq!(desktop.agent.scanner.save_files(HADES).unwrap().len(), 1);
     desktop.agent.observe(HADES).await.unwrap();
     let report = desktop.agent.report().await.unwrap();
     assert_eq!(report.games[0].source.as_deref(), Some("gameFolder"));

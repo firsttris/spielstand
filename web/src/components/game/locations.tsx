@@ -45,11 +45,13 @@ function ChoosePrefix({
   location,
   candidates,
   emulator = false,
+  label,
 }: {
   game: string;
   location: GameLocation;
   candidates: string[];
   emulator?: boolean;
+  label?: string;
 }) {
   const client = useQueryClient();
   const [prefix, setPrefix] = useState(candidates[0] ?? "");
@@ -67,11 +69,12 @@ function ChoosePrefix({
       }}
     >
       <label htmlFor={id} className="text-[13px] text-muted-foreground">
-        {emulator
-          ? m.problem_several_emulators()
-          : candidates.length > 0
-            ? m.problem_several()
-            : m.problem_no_prefix()}
+        {label ??
+          (emulator
+            ? m.problem_several_emulators()
+            : candidates.length > 0
+              ? m.problem_several()
+              : m.problem_no_prefix())}
       </label>
       <div className="flex flex-wrap gap-2">
         {candidates.length > 0 ? (
@@ -127,6 +130,48 @@ function NeedNote({ game, location, need }: { game: string; location: GameLocati
           <CircleAlertIcon className="mt-0.5 size-3.5 shrink-0" />{" "}
           {m.problem_failed({ message: need.message })}
         </p>
+      );
+    case "backupFailed":
+      return (
+        <p className="flex gap-2 text-[13px] text-destructive">
+          <CircleAlertIcon className="mt-0.5 size-3.5 shrink-0" />
+          {m.problem_backup_failed({ message: need.message })}
+        </p>
+      );
+    case "placeMissing":
+      return (
+        <div className="flex flex-col gap-2">
+          <p className="flex gap-2 text-[13px] text-warning">
+            <CircleAlertIcon className="mt-0.5 size-3.5 shrink-0" />
+            {need.isPrefix
+              ? m.problem_prefix_missing({ place: need.place })
+              : m.problem_not_installed({ place: need.place })}
+          </p>
+          {need.isPrefix && (
+            <ChoosePrefix
+              game={game}
+              location={location}
+              candidates={[]}
+              label={m.problem_prefix_missing_other()}
+            />
+          )}
+        </div>
+      );
+    case "severalPlaces":
+      return (
+        <div className="flex gap-2 text-[13px] text-warning">
+          <CircleAlertIcon className="mt-0.5 size-3.5 shrink-0" />
+          <div className="min-w-0">
+            {m.problem_several_places()}
+            <ul>
+              {need.candidates.map((c) => (
+                <li key={c} className="break-all font-mono">
+                  {c}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
       );
     case "proposed":
       return (
