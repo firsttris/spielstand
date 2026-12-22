@@ -120,7 +120,9 @@ impl Remote for Rclone {
         self.run(&args).await.map(|_| ())
     }
     async fn get(&self, rel: &str, local: &Path) -> anyhow::Result<()> {
-        self.run(&["copyto", &self.target(rel), &local.to_string_lossy()])
+        // Not skipped either: `local` may still hold the last file fetched, of the same size.
+        let (target, local) = (self.target(rel), local.to_string_lossy());
+        self.run(&["copyto", &target, &local, "--ignore-times"])
             .await
             .map(|_| ())
     }
