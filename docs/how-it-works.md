@@ -77,7 +77,7 @@ it has, then writes the version.
 The page keeps the version and the PC it shows, or that you chose, while PCs upload, connect and
 disconnect, so a click never loads another version or on another PC. Nothing can be loaded on a PC
 that is offline or plays the game right now: *Load this version* is then disabled and the page says
-why. The files the load replaces, adds or removes are listed, the ones that stay the same are folded into one line.
+why. The server refuses it too, before anything changes, if the game was started a moment ago. The files the load replaces, adds or removes are listed, the ones that stay the same are folded into one line.
 
 Loading means *continue from here*: the loaded version becomes the current state, so what you
 play next builds on it. If a PC uploaded a new state after the page was shown, nothing is loaded
@@ -178,6 +178,9 @@ parent):
 - how long was played on each side since the common ancestor, in how many versions,
 - which files each side changed, added or removed since then, with their sizes, and which file
   both sides changed differently (only one of those changes can be kept).
+
+A PC that plays on while a conflict is open stays one side of it: its newest state is the one to
+choose, the ones before it stay in the list of versions.
 
 A branch whose saves later become the current state (the other PC got them another way) has
 nothing left to choose; its conflict closes by itself.

@@ -9,7 +9,7 @@ use axum_extra::extract::CookieJar;
 use rand::Rng;
 use sha2::{Digest, Sha256};
 
-use crate::{app::AppState, db, error::AppError};
+use crate::{app::AppState, db, error::AppError, presence};
 
 pub const SESSION_COOKIE: &str = "spielstand_session";
 /// Browsers can't add custom headers to cross-site requests without CORS, so this blocks CSRF.
@@ -76,13 +76,12 @@ pub struct Agent {
     pub name: String,
 }
 
-/// Who is online is told in minutes (`presence::STALE_AFTER_MINUTES`), so not every request of an
-/// agent needs a write. A time ahead of the clock is from before the clock was set right.
-fn seen_just_now(last_seen: Option<&str>) -> bool {
-    last_seen.is_some_and(|seen| {
-        let ago = chrono::Utc::now() - db::parse(seen);
-        (chrono::Duration::zero()..chrono::Duration::minutes(1)).contains(&ago)
-    })
+/// Whether the last note is fresh enough (`presence::note_every`). A time ahead of the clock is
+/// from before the clock was set right.
+fn noted_just_now(last_seen: Option<&str>, every: std::time::Duration) -> bool {
+    last_seen
+        .and_then(|seen| (chrono::Utc::now() - db::parse(seen)).to_std().ok())
+        .is_some_and(|ago| ago < every)
 }
 
 pub async fn agent_from_token(state: &AppState, token: &str) -> Result<Agent, AppError> {
@@ -92,7 +91,7 @@ pub async fn agent_from_token(state: &AppState, token: &str) -> Result<Agent, Ap
             .fetch_optional(&state.db)
             .await?;
     let (device_id, name, last_seen) = row.ok_or(AppError::Unauthorized)?;
-    if !seen_just_now(last_seen.as_deref()) {
+    if !noted_just_now(last_seen.as_deref(), presence::note_every(state)) {
         sqlx::query("UPDATE devices SET last_seen = ? WHERE id = ?")
             .bind(db::now())
             .bind(&device_id)

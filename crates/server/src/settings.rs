@@ -70,6 +70,10 @@ pub struct Settings {
     /// SteamGridDB's hosts; only tests and the demo change them.
     #[arg(skip)]
     pub steamgriddb: crate::covers::sgdb::Source,
+
+    /// How long a PC may be silent before its live connection counts as gone; only tests change it.
+    #[arg(skip = crate::presence::STALE_AFTER)]
+    pub silence: std::time::Duration,
 }
 
 impl Settings {
@@ -89,6 +93,7 @@ impl Settings {
             steam: Default::default(),
             steamgriddb_key: None,
             steamgriddb: Default::default(),
+            silence: crate::presence::STALE_AFTER,
         }
     }
 

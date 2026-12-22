@@ -32,6 +32,8 @@ shared! {
         /// The head or the open branches changed after the web UI showed them.
         StateChanged,
         DeviceOffline,
+        /// The game to load a version of runs on that device.
+        DevicePlaying,
         KeepBothImpossible,
         GameFolderNotAbsolute,
         ImportFailed,

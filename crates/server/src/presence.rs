@@ -1,35 +1,85 @@
 //! Who is playing what. A report counts while the agent is connected, or for a few minutes
-//! after the connection dropped (a sleeping laptop must not look idle at once).
+//! after the connection dropped (a sleeping laptop must not look idle at once). A connection
+//! nothing comes through for as long is gone, even if nobody closed it.
 
 use spielstand_protocol::EventKind;
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, time::Duration};
 
-use chrono::{Duration, Utc};
+use chrono::{DateTime, Utc};
 
 use crate::{app::AppState, db};
 
-pub const STALE_AFTER_MINUTES: i64 = 5;
+/// Agents ping every 30 seconds, but not while they catch up or load a version: then only their
+/// requests tell that they are there, and one large package may take a while.
+pub const STALE_AFTER: Duration = Duration::from_secs(5 * 60);
 
+/// Not every request of an agent needs a write: a minute apart is enough for [`STALE_AFTER`].
+pub fn note_every(state: &AppState) -> Duration {
+    state.settings.silence / 5
+}
+
+/// `device` plays `game`, or nothing. Agents say it again whenever they connect: only a change
+/// starts the time anew and goes into the activity.
 pub async fn set_playing(state: &AppState, device: &str, game: Option<&str>) -> anyhow::Result<()> {
-    let since = game.map(|_| db::now());
-    sqlx::query("UPDATE devices SET playing_game = ?, playing_since = ?, last_seen = ? WHERE id = ?")
-        .bind(game)
-        .bind(since)
-        .bind(db::now())
-        .bind(device)
-        .execute(&state.db)
-        .await?;
+    let done = sqlx::query(
+        "UPDATE devices SET playing_game = ?1, playing_since = ?2 WHERE id = ?3 AND playing_game IS NOT ?1",
+    )
+    .bind(game)
+    .bind(game.map(|_| db::now()))
+    .bind(device)
+    .execute(&state.db)
+    .await?;
+    saw(state, device, Utc::now()).await?;
+    if done.rows_affected() == 0 {
+        return Ok(());
+    }
     let text = match game {
         Some(_) => EventKind::Started,
         None => EventKind::Stopped,
     };
-    db::event(&state.db, Some(device), game, text).await?;
+    db::event(&state.db, Some(device), game, text).await
+}
+
+/// The device gave a sign of life at `at`.
+pub async fn saw(state: &AppState, device: &str, at: DateTime<Utc>) -> anyhow::Result<()> {
+    sqlx::query("UPDATE devices SET last_seen = MAX(COALESCE(last_seen, ''), ?) WHERE id = ?")
+        .bind(db::ts(at))
+        .bind(device)
+        .execute(&state.db)
+        .await?;
     Ok(())
 }
 
+/// How long nothing came from the device for sure, by its requests and what was noted with
+/// [`saw`]. A request may have come up to [`note_every`] after the last one noted.
+pub async fn silence(state: &AppState, device: &str) -> anyhow::Result<Duration> {
+    let (seen,): (Option<String>,) = sqlx::query_as("SELECT last_seen FROM devices WHERE id = ?")
+        .bind(device)
+        .fetch_one(&state.db)
+        .await?;
+    Ok(seen.map_or(Duration::MAX, |seen| {
+        silent_for(&seen).saturating_sub(note_every(state))
+    }))
+}
+
+/// Whether `device` plays `game` right now.
+pub async fn plays(state: &AppState, device: &str, game: &str) -> anyhow::Result<bool> {
+    let row: Option<(Option<String>,)> =
+        sqlx::query_as("SELECT last_seen FROM devices WHERE id = ? AND playing_game = ?")
+            .bind(device)
+            .bind(game)
+            .fetch_optional(&state.db)
+            .await?;
+    Ok(row.is_some_and(|(seen,)| is_current(state, device, seen.as_deref())))
+}
+
+/// How long ago `seen` was; not at all if the clock went back.
+fn silent_for(seen: &str) -> Duration {
+    (Utc::now() - db::parse(seen)).to_std().unwrap_or_default()
+}
+
 pub fn is_current(state: &AppState, device: &str, last_seen: Option<&str>) -> bool {
-    state.hub.is_online(device)
-        || last_seen.is_some_and(|s| Utc::now() - db::parse(s) < Duration::minutes(STALE_AFTER_MINUTES))
+    state.hub.is_online(device) || last_seen.is_some_and(|s| silent_for(s) < STALE_AFTER)
 }
 
 /// Games played right now on devices other than `device`, with the device name.

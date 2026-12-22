@@ -25,7 +25,7 @@ use crate::{
     auth::{self, Admin, SESSION_COOKIE, SESSION_DAYS},
     db,
     error::{ApiResult, AppError},
-    importer, keep_both, queries,
+    importer, keep_both, presence, queries,
     throttle::Attempt,
     versions,
 };
@@ -240,6 +240,14 @@ async fn restore(
     }
     if !state.hub.is_online(&req.device) {
         return Err(AppError::device_offline());
+    }
+    // Before the head moves: the PC would load nothing, and what it plays now would end up next to
+    // the new head as a conflict.
+    if presence::plays(&state, &req.device, &game).await? {
+        return Err(AppError::refused(
+            ErrorCode::DevicePlaying,
+            "the game is running on the device",
+        ));
     }
     // Loading a version means continuing from it, so it becomes the current state in both modes:
     // the device's next upload builds on it and must not turn into a conflict. In sync mode the

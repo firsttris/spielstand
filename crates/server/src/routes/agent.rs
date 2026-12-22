@@ -11,6 +11,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{delete, get, post, put},
 };
+use chrono::Utc;
 use futures::{SinkExt, StreamExt};
 use spielstand_protocol::EventKind;
 use spielstand_protocol::{
@@ -18,6 +19,7 @@ use spielstand_protocol::{
     KnownRequest, KnownResponse, OverwriteReport, OwnPrefixChoice, PairRequest, PairResponse, PresenceReport,
     PromoteOutcome, PromoteRequest, SaveMode, ServerMessage, UploadOutcome, VersionMeta, paths,
 };
+use tokio::time::Instant;
 use tokio_util::io::ReaderStream;
 
 use crate::{
@@ -316,8 +318,18 @@ async fn live(state: AppState, agent: Agent, socket: WebSocket) {
         state.hub.disconnect(&agent.device_id, conn);
         return;
     }
+    let mut heard = Utc::now();
+    let mut deadline = Instant::now() + state.settings.silence;
     loop {
         tokio::select! {
+            () = tokio::time::sleep_until(deadline) => {
+                // Too busy to ping, it may still send requests.
+                let _ = presence::saw(&state, &agent.device_id, heard).await;
+                let silence = presence::silence(&state, &agent.device_id).await.unwrap_or_default();
+                let left = state.settings.silence.saturating_sub(silence);
+                if left.is_zero() { break; }
+                deadline = Instant::now() + left;
+            }
             message = outgoing.recv() => {
                 // `None`: the device was removed.
                 let Some(message) = message else { break };
@@ -326,6 +338,8 @@ async fn live(state: AppState, agent: Agent, socket: WebSocket) {
             }
             incoming = rx.next() => {
                 let Some(Ok(message)) = incoming else { break };
+                heard = Utc::now();
+                deadline = Instant::now() + state.settings.silence;
                 let Message::Text(text) = message else { continue };
                 let Ok(parsed) = serde_json::from_str::<AgentMessage>(&text) else { continue };
                 if let Some(reply) = handle(&state, &agent, parsed).await {
@@ -336,11 +350,7 @@ async fn live(state: AppState, agent: Agent, socket: WebSocket) {
         }
     }
     state.hub.disconnect(&agent.device_id, conn);
-    let _ = sqlx::query("UPDATE devices SET last_seen = ? WHERE id = ?")
-        .bind(db::now())
-        .bind(&agent.device_id)
-        .execute(&state.db)
-        .await;
+    let _ = presence::saw(&state, &agent.device_id, heard).await;
 }
 
 async fn handle(state: &AppState, agent: &Agent, message: AgentMessage) -> Option<ServerMessage> {

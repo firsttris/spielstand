@@ -143,6 +143,7 @@
   "error_custom_too_broad": "{path}: the first folder after the placeholder has to be named, not a pattern.",
   "error_custom_too_many_paths": "These are too many paths for one game.",
   "error_device_offline": "The device is not connected.",
+  "error_device_playing": "The game is running on this device. Close it first, then load the version.",
   "error_game_folder": "A game folder starts with / or ~.",
   "error_import": "The import failed: {detail}",
   "error_internal": "Something went wrong on the server. Its log says what.",

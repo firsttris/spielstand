@@ -214,6 +214,9 @@ impl World {
         if !before.is_empty() && !self.states.contains(&before) {
             self.states.push(before.clone());
         }
+        one_side_per_line(&self.server)
+            .await
+            .map_err(|e| format!("{label}: {e}"))?;
         in_use_is_kept(&self.server)
             .await
             .map_err(|e| format!("{label}: {e}"))?;
@@ -489,6 +492,25 @@ async fn seen_contents(s: &common::Server) -> BTreeSet<String> {
             .await
             .unwrap();
     rows.into_iter().map(|(hash,)| hash).collect()
+}
+
+/// Playing on from a state that waits for a choice does not make one more to choose from.
+async fn one_side_per_line(s: &common::Server) -> Result<(), String> {
+    let twice: Vec<(String,)> = sqlx::query_as(
+        "SELECT older.version FROM conflicts older
+         JOIN versions v ON v.parent = older.version AND v.device = older.device
+         JOIN conflicts newer ON newer.version = v.id
+         WHERE older.resolved_at IS NULL AND newer.resolved_at IS NULL",
+    )
+    .fetch_all(&s.state.db)
+    .await
+    .unwrap();
+    match twice.is_empty() {
+        true => Ok(()),
+        false => Err(format!(
+            "to choose from together with what was played on it: {twice:?}"
+        )),
+    }
 }
 
 /// The current state, what every PC holds and every state still to choose can be loaded.

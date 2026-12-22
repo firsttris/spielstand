@@ -79,6 +79,7 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::AlreadySetUp
         | ErrorCode::StateChanged
         | ErrorCode::DeviceOffline
+        | ErrorCode::DevicePlaying
         | ErrorCode::CoversOff
         | ErrorCode::CoverKeyMissing
         | ErrorCode::CoverKeyFromEnvironment => StatusCode::CONFLICT,

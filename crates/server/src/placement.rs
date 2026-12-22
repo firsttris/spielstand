@@ -91,7 +91,18 @@ async fn place_seen_before(
     }
 }
 
+/// A second state waits for a choice. If the device played on from one that waits already, it is
+/// the same side of the conflict: only the newer one is left to choose. Another device's child
+/// stays a side of its own, two people may have played it.
 async fn open_conflict(tx: &mut sqlx::SqliteConnection, device: &str, m: &VersionMeta) -> anyhow::Result<()> {
+    sqlx::query(
+        "UPDATE conflicts SET resolved_at = ? WHERE version = ? AND device = ? AND resolved_at IS NULL",
+    )
+    .bind(db::now())
+    .bind(&m.parent)
+    .bind(device)
+    .execute(&mut *tx)
+    .await?;
     sqlx::query("UPDATE versions SET branch = 1 WHERE id = ?")
         .bind(&m.id)
         .execute(&mut *tx)

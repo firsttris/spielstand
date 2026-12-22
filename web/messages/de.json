@@ -143,6 +143,7 @@
   "error_custom_too_broad": "{path}: Der erste Ordner nach dem Platzhalter muss einen Namen haben, kein Muster.",
   "error_custom_too_many_paths": "Das sind zu viele Pfade für ein Spiel.",
   "error_device_offline": "Das Gerät ist nicht verbunden.",
+  "error_device_playing": "Das Spiel läuft gerade auf diesem Gerät. Beende es und lade den Stand dann.",
   "error_game_folder": "Ein Spiele-Ordner beginnt mit / oder ~.",
   "error_import": "Der Import ist fehlgeschlagen: {detail}",
   "error_internal": "Auf dem Server ist ein Fehler aufgetreten. Was genau, steht in seinem Protokoll.",
