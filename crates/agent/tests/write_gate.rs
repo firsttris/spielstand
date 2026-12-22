@@ -446,3 +446,31 @@ async fn an_upload_cut_short_after_it_arrived_does_not_block_the_outbox() {
     assert_eq!(desktop.agent.store.pending_count().await.unwrap(), 0);
     assert_eq!(server_contents(&s, GAME).await.len(), 2);
 }
+
+/// The server goes silent in the middle of a game's start (it answered the heads just before).
+#[tokio::test]
+async fn a_game_starts_although_the_server_goes_silent_after_a_load() {
+    let s = server().await;
+    let desktop = pc(&s, "desktop", false).await;
+    let v2 = a_newer_head(&s, &desktop).await;
+    let silent = silent_at(&s, spielstand_protocol::paths::BASES).await;
+    let mut wrapper = desktop.other_process().await;
+    wrapper.client = spielstand_agent::client::Client::new(&silent, wrapper.client.token());
+    let start = tokio::time::timeout(Duration::from_secs(30), wrapper.prepare_launch(GAME));
+    assert_eq!(start.await.expect("the start hangs"), Outcome::Loaded(v2));
+}
+
+/// The server under another address, where requests to `path` are never answered.
+async fn silent_at(s: &Server, path: &'static str) -> String {
+    let silence = move |request: axum::extract::Request, next: axum::middleware::Next| async move {
+        if request.uri().path() == path {
+            std::future::pending::<()>().await;
+        }
+        next.run(request).await
+    };
+    let app = spielstand_server::router(s.state.clone()).layer(axum::middleware::from_fn(silence));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(axum::serve(listener, app).into_future());
+    url
+}
