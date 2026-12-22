@@ -148,6 +148,16 @@
       }
     }
   ],
+  "files_same": [
+    {
+      "declarations": ["input n", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "{n} Datei bleibt gleich",
+        "nPlural=other": "{n} Dateien bleiben gleich"
+      }
+    }
+  ],
   "foreign_stellwerk": "Stellwerk synchronisiert diesen Spielstand noch mit. Die Ausnahme wird gerade eingetragen; bis Stellwerk sie übernommen hat, sichert Spielstand hier nur.",
   "foreign_syncthing": "Syncthing synchronisiert diesen Spielstand mit (Ordner {folder}). Solange er dort nicht ausgenommen ist, sichert Spielstand hier nur. Stelle das Spiel auf „Nur sichern“, wenn Syncthing ihn weiter verschieben soll.",
   "game_folders_save": "Ordner speichern",
@@ -302,9 +312,13 @@
   "recent_title": "Zuletzt gespielt",
   "resolve_this": "Mit diesem Zweig weiterspielen",
   "restore_button": "Diese Version laden",
+  "restore_choose_device": "PC wählen",
   "restore_continues": "Alle PCs spielen danach mit diesem Stand weiter; ihre bisherigen Stände bleiben als Versionen erhalten.",
   "restore_no_device": "Kein Gerät verbunden. Laden geht nur auf ein Gerät, dessen Agent läuft.",
+  "restore_offline": "{device} ist nicht verbunden. Laden geht wieder, sobald der Agent dort läuft, oder wähle einen anderen PC.",
   "restore_on": "auf {device}",
+  "restore_on_offline": "auf {device} (offline)",
+  "restore_running": "Auf {device} läuft das Spiel gerade. Laden geht, sobald es beendet ist.",
   "restore_safety": "Der Stand auf dem Ziel-PC wird vorher als eigene Version gesichert. Du kannst jederzeit zurück.",
   "restore_sent": "An {device} geschickt. Läuft das Spiel dort gerade, wird nicht geladen.",
   "save": "Speichern",

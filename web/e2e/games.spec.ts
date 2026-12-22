@@ -96,6 +96,22 @@ test("game folders are set per device", async ({ page }) => {
   await expect(page.getByRole("dialog").getByLabel("Spiele-Ordner")).toHaveValue("~/Games\n/mnt/spiele");
 });
 
+test("nothing is loaded on a PC that plays the game", async ({ page }) => {
+  await login(page, "/games/Hades%20II");
+  const target = page.getByRole("combobox", { name: "Ziel-PC" });
+  const load = page.getByRole("button", { name: "Diese Version laden" });
+  await target.click();
+  await page.getByRole("option", { name: "auf Steam Deck" }).click();
+  await expect(load).toBeDisabled();
+  await expect(load).toHaveAccessibleDescription(/Auf Steam Deck läuft das Spiel gerade/);
+  // The chosen PC stays when another version is looked at.
+  await page.getByRole("list", { name: "Versionen" }).getByRole("button").first().click();
+  await expect(target).toHaveText("auf Steam Deck");
+  await target.click();
+  await page.getByRole("option", { name: "auf Wohnzimmer-PC" }).click();
+  await expect(load).toBeEnabled();
+});
+
 // Changes what the overview shows, so it runs last.
 test("an overwritten save is shown, can be brought back and dismissed", async ({ page }) => {
   await login(page);

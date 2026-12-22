@@ -148,6 +148,16 @@
       }
     }
   ],
+  "files_same": [
+    {
+      "declarations": ["input n", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "{n} file stays the same",
+        "nPlural=other": "{n} files stay the same"
+      }
+    }
+  ],
   "foreign_stellwerk": "Stellwerk still syncs this save too. The exclusion is being added; until Stellwerk has taken it over, Spielstand only backs up here.",
   "foreign_syncthing": "Syncthing syncs this save too (folder {folder}). As long as it is not excluded there, Spielstand only backs up here. Set the game to “Back up only” if Syncthing should keep moving it.",
   "game_folders_save": "Save folders",
@@ -302,9 +312,13 @@
   "recent_title": "Recently played",
   "resolve_this": "Continue with this branch",
   "restore_button": "Load this version",
+  "restore_choose_device": "Choose a PC",
   "restore_continues": "Every PC continues from this state afterwards; their current states stay as versions.",
   "restore_no_device": "No device connected. Loading needs a device whose agent runs.",
+  "restore_offline": "{device} is not connected. Loading works again once its agent runs, or choose another PC.",
   "restore_on": "on {device}",
+  "restore_on_offline": "on {device} (offline)",
+  "restore_running": "The game is running on {device}. Loading works once it is closed.",
   "restore_safety": "The state on the target PC is saved as its own version first. You can always go back.",
   "restore_sent": "Sent to {device}. If the game runs there right now, nothing is loaded.",
   "save": "Save",

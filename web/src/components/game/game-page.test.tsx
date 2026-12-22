@@ -1,0 +1,351 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Route } from "@/routes/games.$gameId";
+
+/** The game page and the list it links to, without the shell and its own requests. */
+function gamePages(at: string) {
+  const root = createRootRoute();
+  const games = createRoute({ getParentRoute: () => root, path: "/games" });
+  const page = Route.update({
+    id: "/games/$gameId",
+    path: "/games/$gameId",
+    getParentRoute: () => root,
+  } as never);
+  return createRouter({
+    routeTree: root.addChildren([games, page as never]),
+    history: createMemoryHistory({ initialEntries: [at] }),
+  });
+}
+
+const file = (path: string, sha256 = path) => ({ path, size: 1, sha256 });
+
+const version = (id: string, isHead: boolean, files = [file(`<home>/${id}`)], onDevices: string[] = []) => ({
+  meta: {
+    id,
+    game: "G",
+    device: "a",
+    parent: null,
+    createdAt: `2026-12-20T${id.slice(1).padStart(2, "0")}:00:00Z`,
+    trigger: "manual",
+    sessionSeconds: null,
+    files,
+    blobSize: 1,
+    contentHash: id,
+  },
+  deviceName: "PC",
+  isHead,
+  isBranch: false,
+  pinned: false,
+  label: null,
+  onDevices,
+});
+
+const game = (versions: ReturnType<typeof version>[], more: object = {}) => ({
+  id: "G",
+  title: null,
+  head: versions.find((v) => v.isHead)?.meta.id ?? null,
+  versions,
+  conflict: false,
+  playingOn: null,
+  mode: "backup",
+  modeIsDefault: false,
+  locations: [],
+  alerts: [],
+  openBranches: [],
+  conflictView: null,
+  cover: null,
+  coverOrigin: "none",
+  ...more,
+});
+
+const pc = (name: string, more: object = {}) => ({
+  id: `id-${name}`,
+  name,
+  online: true,
+  playing: null,
+  ...more,
+});
+const off = { online: false };
+
+/** What the stubbed server answers, and what the page sent to it. */
+const server: { game: object; devices: object[]; sent: { url: string; body: Record<string, unknown> }[] } = {
+  game: {},
+  devices: [],
+  sent: [],
+};
+
+const json = (body: unknown) =>
+  new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  server.sent = [];
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    if (init.method !== "GET") {
+      server.sent.push({ url, body: JSON.parse(String(init.body)) });
+      return new Response("");
+    }
+    if (url.startsWith("/api/games/")) return json(server.game);
+    if (url === "/api/devices") return json(server.devices);
+    return json({ enabled: false, key: "none", defaultMode: "sync" });
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+
+/** The page asks again every five seconds. */
+const nextPoll = () => wait(6_000);
+
+async function open() {
+  const router = gamePages("/games/G");
+  await router.load();
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: 2_000, retry: 1 } } });
+  render(
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router as never} />
+    </QueryClientProvider>,
+  );
+  await wait(50);
+  return async (to: string) => {
+    await act(async () => router.history.push(to));
+    await wait(50);
+  };
+}
+
+const loadButton = () =>
+  screen.getByRole<HTMLButtonElement>("button", { name: /^(Diese Version laden|Load this version)$/ });
+const target = () => screen.getByRole("combobox", { name: /Ziel-PC|Target PC/ });
+const nameInput = () => screen.getByLabelText<HTMLInputElement>(/Name dieser Version|Name of this version/);
+
+async function click(element: HTMLElement) {
+  fireEvent.click(element);
+  await wait(50);
+}
+
+async function chooseTarget(name: string) {
+  // jsdom has no layout, which Radix' pointer handling and scrolling need; the keyboard works.
+  Element.prototype.scrollIntoView = () => {};
+  fireEvent.keyDown(target(), { key: "Enter" });
+  await wait(50);
+  fireEvent.keyDown(screen.getByRole("option", { name: new RegExp(name) }), { key: "Enter" });
+  await wait(50);
+}
+
+const versionRow = (n: number) =>
+  within(screen.getByRole("list", { name: /Versionen|Versions/ })).getAllByRole("button")[n] as HTMLElement;
+
+describe("the shown version", () => {
+  it("stays when a PC uploads a new one, with what was typed", async () => {
+    server.game = game([version("v2", true), version("v1", false)]);
+    server.devices = [pc("Desk")];
+    await open();
+    fireEvent.change(nameInput(), { target: { value: "boss" } });
+    server.game = game([version("v3", true), version("v2", false), version("v1", false)]);
+    await nextPoll();
+    expect(nameInput().value).toBe("boss");
+    await click(loadButton());
+    expect(server.sent[0]?.body.version).toBe("v1");
+  });
+
+  it("stays when it was the only one", async () => {
+    server.game = game([version("v1", true)]);
+    server.devices = [pc("Desk")];
+    await open();
+    server.game = game([version("v3", true), version("v2", false), version("v1", false)]);
+    await nextPoll();
+    await click(loadButton());
+    expect(server.sent[0]?.body.version).toBe("v1");
+  });
+
+  it("is chosen anew only when it is gone, and then stays again", async () => {
+    server.game = game([version("v3", true), version("v2", false)]);
+    server.devices = [pc("Desk")];
+    await open();
+    server.game = game([version("v3", true), version("v1", false)]);
+    await nextPoll();
+    server.game = game([version("v4", true), version("v3", false), version("v1", false)]);
+    await nextPoll();
+    await click(loadButton());
+    expect(server.sent[0]?.body.version).toBe("v1");
+  });
+});
+
+describe("the target PC", () => {
+  const versions = [version("v2", true), version("v1", false)];
+
+  it("stays when a PC paired earlier comes online", async () => {
+    server.game = game(versions);
+    server.devices = [pc("Desk", off), pc("Deck")];
+    await open();
+    server.devices = [pc("Desk"), pc("Deck")];
+    await nextPoll();
+    expect(target().textContent).toContain("Deck");
+    await click(loadButton());
+    expect(server.sent[0]?.body.device).toBe("id-Deck");
+  });
+
+  it("is shown as offline and not replaced when its connection drops", async () => {
+    server.game = game(versions);
+    server.devices = [pc("Desk"), pc("Deck")];
+    await open();
+    await chooseTarget("Deck");
+    server.devices = [pc("Desk"), pc("Deck", off)];
+    await nextPoll();
+    expect(target().textContent).toMatch(/Deck.*offline/i);
+    expect(loadButton().disabled).toBe(true);
+    expect(screen.getByText(/Deck ist nicht verbunden|Deck is not connected/)).toBeTruthy();
+    server.devices = [pc("Desk"), pc("Deck")];
+    await nextPoll();
+    await click(loadButton());
+    expect(server.sent[0]?.body.device).toBe("id-Deck");
+  });
+
+  it("stays shown as offline when no other PC is connected", async () => {
+    server.game = game(versions);
+    server.devices = [pc("Deck")];
+    await open();
+    server.devices = [pc("Deck", off)];
+    await nextPoll();
+    expect(target().textContent).toMatch(/Deck.*offline/i);
+    expect(loadButton().disabled).toBe(true);
+  });
+
+  it("has to be chosen again when it was removed", async () => {
+    server.game = game(versions);
+    server.devices = [pc("Desk"), pc("Deck")];
+    await open();
+    await chooseTarget("Deck");
+    server.devices = [pc("Desk")];
+    await nextPoll();
+    expect(target().textContent).toMatch(/PC wählen|Choose a PC/);
+    expect(loadButton().disabled).toBe(true);
+  });
+
+  it("stays when another version is chosen", async () => {
+    server.game = game(versions);
+    server.devices = [pc("Desk"), pc("Deck")];
+    await open();
+    await chooseTarget("Deck");
+    await click(versionRow(0));
+    expect(target().textContent).toContain("Deck");
+    await click(loadButton());
+    expect(server.sent[0]?.body).toMatchObject({ device: "id-Deck", version: "v2" });
+  });
+
+  it("is one that is connected now, not one that was when the devices were last read", async () => {
+    server.game = game(versions);
+    server.devices = [pc("Desk"), pc("Deck")];
+    const navigate = await open();
+    await navigate("/games");
+    server.devices = [pc("Desk", off), pc("Deck")];
+    await wait(60_000);
+    await navigate("/games/G");
+    await wait(50);
+    expect(target().textContent).toContain("Deck");
+    expect(loadButton().disabled).toBe(false);
+  });
+
+  it("does not change where a version was sent", async () => {
+    server.game = game(versions);
+    server.devices = [pc("Desk"), pc("Deck")];
+    await open();
+    await click(loadButton());
+    expect(screen.getByText(/(An|Sent to) Desk/)).toBeTruthy();
+    await chooseTarget("Deck");
+    expect(target().textContent).toContain("Deck");
+    expect(screen.getByText(/(An|Sent to) Desk/)).toBeTruthy();
+  });
+});
+
+describe("a PC that plays the game", () => {
+  const versions = [version("v2", true), version("v1", false)];
+  const running = /Auf Deck läuft das Spiel gerade|The game is running on Deck/;
+
+  it("gets no version until the game is closed", async () => {
+    server.game = game(versions);
+    server.devices = [pc("Deck", { playing: "G" })];
+    await open();
+    expect(loadButton().disabled).toBe(true);
+    expect(screen.getByText(running)).toBeTruthy();
+    server.devices = [pc("Deck", { playing: "Another game" })];
+    await nextPoll();
+    expect(loadButton().disabled).toBe(false);
+    expect(screen.queryByText(running)).toBeNull();
+  });
+
+  it("gets no overwritten state back until the game is closed", async () => {
+    const alert = {
+      id: 1,
+      game: "G",
+      deviceId: "id-Deck",
+      deviceName: "Deck",
+      lostVersion: "v2",
+      lostAt: null,
+    };
+    server.game = game(versions, { alerts: [alert] });
+    server.devices = [pc("Desk"), pc("Deck", { playing: "G" })];
+    await open();
+    const restore = () =>
+      screen.getByRole<HTMLButtonElement>("button", { name: /Neueren Stand auf Deck|Bring the newer state/ });
+    expect(restore().disabled).toBe(true);
+    expect(screen.getByText(running)).toBeTruthy();
+    server.devices = [pc("Desk"), pc("Deck")];
+    await nextPoll();
+    await click(restore());
+    expect(server.sent[0]?.body).toMatchObject({ device: "id-Deck", version: "v2" });
+  });
+});
+
+it("another game's page starts with its own version and PC", async () => {
+  server.game = game([version("v2", true), version("v1", false)]);
+  server.devices = [pc("Desk"), pc("Deck")];
+  const navigate = await open();
+  await chooseTarget("Deck");
+  server.game = game([version("v8", true), version("v7", false)], { id: "H" });
+  await navigate("/games/H");
+  expect(target().textContent).toContain("Desk");
+  await click(loadButton());
+  expect(server.sent[0]).toMatchObject({
+    url: "/api/games/H/restore",
+    body: { version: "v7", device: "id-Desk" },
+  });
+});
+
+describe("what loading does to the files", () => {
+  const unchanged = Array.from({ length: 300 }, (_, i) => file(`<home>/same-${i}`));
+
+  it("lists the changed files and folds the unchanged ones into one line", async () => {
+    server.game = game([
+      version("v2", true, [...unchanged, file("<home>/slot", "new")]),
+      version("v1", false, [...unchanged, file("<home>/slot", "old")]),
+    ]);
+    server.devices = [pc("Desk")];
+    await open();
+    const same = screen.getByText(/300 (Dateien bleiben gleich|files stay the same)/);
+    const folded = same.closest("details");
+    expect(folded?.open).toBe(false);
+    expect(folded?.contains(screen.getByTitle("<home>/same-7"))).toBe(true);
+    expect(folded?.contains(screen.getByTitle("<home>/slot"))).toBe(false);
+  });
+
+  it("says so when nothing changes", async () => {
+    server.game = game([version("v2", true, [file("a")]), version("v1", false, [file("a")])]);
+    server.devices = [pc("Desk")];
+    await open();
+    expect(screen.getByText(/1 (Datei bleibt gleich|file stays the same)/)).toBeTruthy();
+  });
+});
