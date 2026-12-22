@@ -649,7 +649,7 @@ async fn keep_both(s: &common::Server, shown: &serde_json::Value) -> Result<(), 
     let sides_live = is_live(s, head.as_str().unwrap()).await && is_live(s, &open[0]).await;
     let ancestor = view["ancestor"]["id"].as_str().unwrap_or_default();
     let expected: &[u16] = match (offered, unchanged) {
-        (true, false) if !sides_live => &[404],
+        (_, false) if open.len() == 1 && !sides_live => &[404],
         (false, _) => &[400],
         (true, _) if !is_there(s, ancestor).await => &[400],
         (true, true) => &[200],
