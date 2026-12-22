@@ -143,7 +143,9 @@ spielstand-agent launch %command%
 Before the game starts, the agent loads the newest state (after saving the one on the disk). If the
 service is working on the game's saves at that moment, the start waits for it, at most 20 seconds;
 then the game starts with the state on the PC, and a notification says so. It never downloads
-Ludusavi's manifest first, if there is one; the service renews it once a day. If the
+Ludusavi's manifest first, if there is one; the service renews it once a day. If the game runs on this PC
+already, also when it was started without the launch option, nothing is loaded, and a notification
+says so. If the
 game is running on another PC right now, a desktop notification says so. After the game ends, it backs up. Steam
 games are recognised by their `SteamAppId`; for other launchers pass the name as in the Ludusavi
 manifest: `spielstand-agent launch --game "Hades II" %command%`.

@@ -10,7 +10,9 @@ use std::{
 use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, RefreshKind, System, UpdateKind};
 
 mod markers;
+mod unwrapped;
 pub use markers::{Lock, lock, wrapped, wrapped_by_others};
+pub use unwrapped::runs_unwrapped;
 
 /// Proton passes Windows paths like `Z:\home\…\steamapps\common\Game\game.exe`.
 fn normalize(s: &str) -> String {
@@ -20,6 +22,15 @@ fn normalize(s: &str) -> String {
 
 /// An install folder as a process's command line shows it: normalized, with a trailing `/`.
 type Folders = Vec<(String, String)>;
+
+/// Folders right below the root or a home would match nearly everything.
+fn folders(installs: &[(String, PathBuf)]) -> Folders {
+    installs
+        .iter()
+        .filter(|(_, dir)| dir.components().count() > 3)
+        .map(|(game, dir)| (game.clone(), format!("{}/", normalize(&dir.to_string_lossy()))))
+        .collect()
+}
 
 /// Which games each process was found to run, by PID and start time: a process's command line
 /// and executable do not change, and a PID used again belongs to a process started later.
@@ -96,10 +107,9 @@ fn texts_of(process: &sysinfo::Process) -> Vec<String> {
 }
 
 impl Watcher {
-    /// Games whose install folder appears in a running process.
-    pub fn running(&mut self, installs: &[(String, PathBuf)]) -> BTreeMap<String, u32> {
-        // Every 5 seconds: only what is matched (command line, executable), read once per
-        // process, and no threads, which share their process's command line and executable.
+    /// Reads the processes. Every 5 seconds: only what is matched (command line, executable), read
+    /// once per process, and no threads, which share their process's command line and executable.
+    fn refresh(&mut self) {
         self.system.refresh_processes_specifics(
             ProcessesToUpdate::All,
             true,
@@ -108,11 +118,12 @@ impl Watcher {
                 .with_exe(UpdateKind::OnlyIfNotSet)
                 .without_tasks(),
         );
-        let dirs: Folders = installs
-            .iter()
-            .filter(|(_, dir)| dir.components().count() > 3)
-            .map(|(game, dir)| (game.clone(), format!("{}/", normalize(&dir.to_string_lossy()))))
-            .collect();
+    }
+
+    /// Games whose install folder appears in a running process.
+    pub fn running(&mut self, installs: &[(String, PathBuf)]) -> BTreeMap<String, u32> {
+        self.refresh();
+        let dirs = folders(installs);
         let processes = self
             .system
             .processes()

@@ -164,11 +164,9 @@ async fn nothing_is_loaded_while_the_wrapper_runs_the_game() {
     );
 }
 
-/// A game started without the wrapper, after the service last looked at the processes.
-#[tokio::test]
-async fn nothing_is_loaded_while_a_process_of_the_game_runs() {
-    let s = server().await;
-    let desktop = pc_with(&s, "desktop", |home| {
+/// A PC with the game installed, a program in its folder.
+async fn installed(s: &Server) -> (Pc, PathBuf) {
+    let desktop = pc_with(s, "desktop", |home| {
         let install = home.join("Games/Elden Ring");
         std::fs::create_dir_all(&install).unwrap();
         std::fs::copy("/bin/sleep", install.join("sleep")).unwrap();
@@ -177,31 +175,62 @@ async fn nothing_is_loaded_while_a_process_of_the_game_runs() {
         (scanner, Sources::default())
     })
     .await;
-    let v2 = a_newer_head(&s, &desktop).await;
-    let sleep = desktop.home.join("Games/Elden Ring/sleep");
+    let program = desktop.home.join("Games/Elden Ring/sleep");
+    (desktop, program)
+}
+
+fn spawn(command: &mut std::process::Command) -> std::process::Child {
     // A file just written can be briefly "busy" for exec while another test forks (ETXTBSY).
-    let mut game = (0..40)
+    (0..40)
         .find_map(|_| {
-            let spawned = std::process::Command::new(&sleep).arg("30").spawn();
+            let spawned = command.spawn();
             if spawned.as_ref().is_err_and(|e| e.raw_os_error() == Some(26)) {
                 std::thread::sleep(Duration::from_millis(50));
                 return None;
             }
             Some(spawned.unwrap())
         })
-        .expect("the copied binary stayed busy");
+        .expect("the copied binary stayed busy")
+}
+
+/// A game started without the wrapper, after the service last looked at the processes; then it
+/// is started again through the wrapper.
+#[tokio::test]
+async fn nothing_is_loaded_while_a_process_of_the_game_runs() {
+    let s = server().await;
+    let (desktop, sleep) = installed(&s).await;
+    let v2 = a_newer_head(&s, &desktop).await;
+    let mut game = spawn(std::process::Command::new(&sleep).arg("30"));
     assert!(desktop.agent.is_running(GAME));
-    assert_eq!(
-        desktop.agent.sync_game(GAME, Mode::Background).await.unwrap(),
-        Outcome::GameRuns
-    );
-    assert_eq!(desktop.read_save().as_deref(), Some("v1"));
+    for mode in [Mode::Background, Mode::Launch] {
+        assert_eq!(
+            desktop.agent.sync_game(GAME, mode).await.unwrap(),
+            Outcome::GameRuns,
+            "{mode:?}"
+        );
+        assert_eq!(desktop.read_save().as_deref(), Some("v1"));
+    }
     game.kill().unwrap();
     game.wait().unwrap();
     assert_eq!(
-        desktop.agent.sync_game(GAME, Mode::Background).await.unwrap(),
+        desktop.agent.sync_game(GAME, Mode::Launch).await.unwrap(),
         Outcome::Loaded(v2)
     );
+}
+
+/// What starts the wrapper names the game's folder too, and is not always its ancestor
+/// (`flatpak-spawn --host`).
+#[tokio::test]
+async fn what_started_the_wrapper_is_not_the_game() {
+    let s = server().await;
+    let (desktop, sleep) = installed(&s).await;
+    let v2 = a_newer_head(&s, &desktop).await;
+    let call = format!("sleep 30; : spielstand-agent launch '{}'", sleep.display());
+    let mut starter = spawn(std::process::Command::new("sh").args(["-c", &call]));
+    let loaded = desktop.agent.sync_game(GAME, Mode::Launch).await.unwrap();
+    starter.kill().unwrap();
+    starter.wait().unwrap();
+    assert_eq!(loaded, Outcome::Loaded(v2));
 }
 
 type Hook = Box<dyn FnMut(usize) + Send>;

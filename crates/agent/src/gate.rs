@@ -111,17 +111,28 @@ impl Agent {
     }
 
     fn has_process(&self, game: &str) -> bool {
-        let folders: InstallDirs = self.installs().into_iter().filter(|(g, _)| g == game).collect();
+        let folders = self.folders_of(game);
         !folders.is_empty() && !Watcher::default().running(&folders).is_empty()
     }
 
+    fn folders_of(&self, game: &str) -> InstallDirs {
+        self.installs().into_iter().filter(|(g, _)| g == game).collect()
+    }
+
+    /// The game was started without the launch option and runs still.
+    fn runs_unwrapped(&self, game: &str) -> bool {
+        let folders = self.folders_of(game);
+        !folders.is_empty() && running::runs_unwrapped(&folders)
+    }
+
     /// [`Agent::is_running`] for a flow in `mode`. The wrapper that is about to start the game does
-    /// not count itself; its own command line, and those of the programs that started it, name
-    /// the game's folder, so the processes tell it nothing.
+    /// not count itself, nor what started it: their command lines name the game's folder too.
     fn runs_for(&self, game: &str, mode: Mode) -> bool {
         match mode {
             Mode::Launch => {
-                running::wrapped_by_others(&self.dirs).iter().any(|g| g == game) || emulator_runs_for(game)
+                running::wrapped_by_others(&self.dirs).iter().any(|g| g == game)
+                    || self.runs_unwrapped(game)
+                    || emulator_runs_for(game)
             }
             Mode::Manual | Mode::Background => self.is_running(game),
         }
