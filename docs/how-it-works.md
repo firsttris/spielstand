@@ -173,6 +173,29 @@ A PC that merely holds another state than the current one is not listed: it catc
 or is meant to differ (*Back up only*). The overview then says how many games are not at the
 current state on every PC instead of *Everything in sync*.
 
+## When a place is missing or unclear
+
+What the agent cannot see is not gone, and it does not guess. In these cases it backs up and loads
+nothing for the game on that PC, and the game's page, the tray icon and `spielstand-agent explain` say
+why:
+
+- The prefix the game is assigned to (1 or 2 above) is not there, for example because its drive is
+  not mounted. A save in another prefix does not stand in for it. If the prefix is gone for good,
+  the game's page takes a new one.
+- A save belongs into the game's folder in a Steam library, but the game is in none of the libraries
+  here. With several libraries the save goes where the game is, also when a folder of the
+  game was left behind in another one.
+- The same save lies in two libraries with different contents, and Steam's records do not say
+  which one the game is in.
+- A folder of the game's saves cannot be read: the files in it do not count as deleted. This one, like
+  any other backup that fails, is shown when it happens twice in a row.
+
+The agent also remembers where a game's saves were. If that place is gone and it finds other saves
+somewhere else (an old prefix after the new one was deleted, or only a part of the files while a
+drive is missing), it backs them up, but as a state of their own: it is a
+[conflict](#conflicts) for you to decide, never on its own the current state of every PC. If the
+saves simply moved, nothing is asked.
+
 ## A new PC
 
 A new PC follows every game it has installed (found by a launcher, Laufzeit or a prefix chosen in

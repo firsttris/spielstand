@@ -75,6 +75,13 @@ docker/       the image: server, agent binaries, rclone
 - **Switch emulators** (`agent/src/emulators/`): `yuzu.rs` and `ryujinx.rs` read each family's
   layout (profiles, save folders, names), `mod.rs` finds the installs and picks a title's save
   folder, `scanner.rs` adds them to Ludusavi's scanner. Saves are stored as `<switch>/…`.
+- **Unclear places** (`agent/src/unclear.rs`): what keeps a game from being backed up is an `Unclear`
+  error with a `GameProblem` in it (`disk.rs` for the saves found, `place.rs` for where a version goes,
+  `core/src/steam.rs` for the library a game is in), so no flow goes on with it. `origin.rs` keeps
+  with a game's base the folders it was found in; other saves in another folder lose the
+  base and so have no parent. `Scanner::save_files` returns an error for a folder it cannot read.
+  A server from before a problem existed refuses the whole report, so it gets such a problem as a
+  failed load.
 - **Uploads** (`server/src/versions.rs`) move the current state with
   `UPDATE games SET head = ? WHERE id = ? AND head IS ?`; anything else becomes a branch. The web
   UI's choices and loads send back what the page showed (`SeenState`: head and open branches) and
