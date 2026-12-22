@@ -103,6 +103,9 @@ The server checks this too, for a PC that noticed the change while it had no con
 older state that arrives later is stored and raises the alert, but does not become the current one.
 It is recognised even if its version was [removed](#retention) in the meantime.
 
+The saves of an imported version are the exception: they are not recognised as older ones. If another
+program puts them back, they become the current state, and the newer one stays in the history.
+
 Two ways back to an older state are meant, and work as before:
 
 - **You load an old version.** It is the current state from then on.
