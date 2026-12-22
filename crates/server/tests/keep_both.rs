@@ -3,9 +3,12 @@
 
 mod common;
 
-use common::{TestAgent, TestServer, seen, start, version_files};
+use std::path::{Path, PathBuf};
+
+use common::{TestAgent, TestServer, seen, start, version, version_files};
 use reqwest::Method;
 use serde_json::{Value, json};
+use spielstand_core::pack;
 use spielstand_protocol::{KnownResponse, UploadStatus, VersionMeta, paths};
 
 const GAME: &str = "Stardew Valley";
@@ -255,4 +258,47 @@ async fn keeping_both_is_not_offered_when_no_save_file_would_be_left() {
     assert_eq!(shown["conflictView"]["canKeepBoth"], false);
     assert_eq!(keep_both(&s, &seen(&shown)).await.status(), 400);
     assert_eq!(s.detail(GAME_PATH).await["head"], head.id.as_str());
+}
+
+/// A version with one file under each of these portable paths.
+fn version_at(work: &Path, files: &[(&str, &str)], parent: Option<&str>) -> (VersionMeta, PathBuf) {
+    let (mut meta, blob) = version(work, GAME, "replaced below", parent);
+    let sources: Vec<pack::Source> = files
+        .iter()
+        .enumerate()
+        .map(|(i, (portable, content))| {
+            let path = work.join(format!("{}-{i}", meta.id));
+            std::fs::write(&path, content).unwrap();
+            pack::Source {
+                portable: portable.to_string(),
+                path,
+            }
+        })
+        .collect();
+    let packed = pack::pack(&sources, &blob).unwrap();
+    meta.content_hash = packed.content_hash;
+    meta.blob_sha256 = packed.blob_sha256;
+    meta.blob_size = packed.blob_size;
+    meta.files = packed.files;
+    (meta, blob)
+}
+
+#[tokio::test]
+async fn a_home_written_out_next_to_the_portable_one_does_not_get_in_the_way() {
+    // The server leaves such a version as it is (`home_paths::rewritten`).
+    let (out, own, other) = ("/home/tristan/.g/slot", "<home>/.g/slot", "<home>/.g/other");
+    let s = start().await;
+    let (desktop, deck) = (s.pair("desktop").await, s.pair("deck").await);
+    let work = s.dir.path();
+    let (v1, blob) = version_at(work, &[(out, "old"), (own, "one"), (other, "o")], None);
+    s.upload_ok(&desktop, &v1, &blob).await;
+    let (v2, blob) = version_at(work, &[(out, "old"), (own, "one"), (other, "o2")], Some(&v1.id));
+    s.upload_ok(&desktop, &v2, &blob).await;
+    let (b1, blob) = version_at(work, &[(out, "old"), (own, "two"), (other, "o")], Some(&v1.id));
+    s.upload_ok(&deck, &b1, &blob).await;
+
+    let shown = s.detail(GAME_PATH).await;
+    assert_eq!(shown["conflictView"]["canKeepBoth"], true);
+    let res = keep_both(&s, &seen(&shown)).await;
+    assert!(res.status().is_success(), "{}", res.text().await.unwrap());
 }
