@@ -246,6 +246,39 @@ mod tests {
         assert_eq!(store.recent(1).await.unwrap().len(), 1);
     }
 
+    /// After an update the service and a game started through the wrapper open the old database
+    /// at the same moment.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_older_database_is_brought_up_to_date_by_several_processes_at_once() {
+        for _ in 0..10 {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("agent.db");
+            let options = SqliteConnectOptions::new()
+                .filename(&path)
+                .create_if_missing(true);
+            let old = SqlitePool::connect_with(options.journal_mode(SqliteJournalMode::Wal))
+                .await
+                .unwrap();
+            let mut first = sqlx::migrate!("./migrations");
+            first.migrations.to_mut().truncate(1);
+            first.run(&old).await.unwrap();
+            sqlx::query("INSERT INTO bases VALUES ('G', 'v1', 'h', '')")
+                .execute(&old)
+                .await
+                .unwrap();
+            old.close().await;
+            let opened = futures::future::join_all((0..3).map(|_| {
+                let path = path.clone();
+                tokio::spawn(async move { Store::open(&path).await })
+            }))
+            .await;
+            for store in opened {
+                let base = store.unwrap().unwrap().base("G").await.unwrap().unwrap();
+                assert_eq!(base.version, "v1");
+            }
+        }
+    }
+
     /// The clock was set back between two offline sessions: the later version has the smaller id.
     #[tokio::test]
     async fn the_outbox_keeps_the_order_it_was_filled_in() {
