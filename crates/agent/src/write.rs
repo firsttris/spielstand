@@ -183,11 +183,31 @@ fn extras(disk: Disk<'_>, game: &str, places: &[(String, PathBuf)]) -> io::Resul
     Ok(extras.collect())
 }
 
+/// `places`, but a link to another of the game's saves is written through: that file counts once,
+/// so one of the two names would keep the old state. Not when the version has both.
+fn through_links(
+    disk: Disk<'_>,
+    game: &str,
+    places: Vec<(String, PathBuf)>,
+) -> io::Result<Vec<(String, PathBuf)>> {
+    if !places.iter().any(|(_, t)| t.is_symlink()) {
+        return Ok(places);
+    }
+    let saves = disk::save_files(disk.scanner, game)?;
+    let taken: Vec<PathBuf> = places.iter().map(|(_, t)| t.clone()).collect();
+    let through = |target: PathBuf| match target.is_symlink().then(|| real_path(&target)) {
+        Some(real) if saves.contains(&real) && !taken.contains(&real) => real,
+        _ => target,
+    };
+    Ok(places.into_iter().map(|(p, t)| (p, through(t))).collect())
+}
+
 /// What `new` will change, before anything on the disk is touched.
 fn begin(disk: Disk<'_>, new: Package<'_>, previous: Option<&VersionMeta>) -> anyhow::Result<Begun> {
     let game = &new.meta.game;
     let places = targets(new.meta, &disk.scanner.anchors(), disk.prefix)?;
     refuse_protected(&places, &disk.scanner.anchors().home)?;
+    let places = through_links(disk, game, places)?;
     let load = Load {
         version: new.meta.clone(),
         previous: previous.cloned(),
