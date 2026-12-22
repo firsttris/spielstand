@@ -12,11 +12,13 @@ const units: [Intl.RelativeTimeFormatUnit, number][] = [
 /** "vor 3 Minuten" / "3 minutes ago"; under a minute: "gerade eben" / "just now". */
 export function relative(iso: string, now: Date = new Date()): string {
   const seconds = Math.round((new Date(iso).getTime() - now.getTime()) / 1000);
-  const fmt = new Intl.RelativeTimeFormat(getLocale(), { numeric: "auto" });
+  const inWords = (value: number, unit: Intl.RelativeTimeFormatUnit, numeric: "always" | "auto") =>
+    new Intl.RelativeTimeFormat(getLocale(), { numeric }).format(value, unit);
   for (const [unit, size] of units) {
-    if (Math.abs(seconds) >= size) return fmt.format(Math.trunc(seconds / size), unit);
+    // Always a number: 47 hours are one full day, but not "yesterday".
+    if (Math.abs(seconds) >= size) return inWords(Math.trunc(seconds / size), unit, "always");
   }
-  return fmt.format(0, "minute");
+  return inWords(0, "minute", "auto");
 }
 
 /** The year only where it is not the current one, so an old version is not taken for a new one. */
