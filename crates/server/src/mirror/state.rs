@@ -241,24 +241,41 @@ async fn marks(state: &AppState) -> anyhow::Result<Marks> {
         .collect())
 }
 
-/// Writes the marks of every version. `before` stays for versions this server lacks (a restore
-/// may still bring them back), as far as it says anything.
-pub async fn write_marks(state: &AppState, remote: &dyn Remote, before: Marks) -> anyhow::Result<()> {
-    let telling = before
+/// The marks of `before` worth writing again for versions this server lacks: a restore may still
+/// bring them back. An empty one says that a mark was taken away; it stays as long as the mirror
+/// holds the version. Only if there are such marks, the mirror is listed to find out.
+pub async fn still_told(state: &AppState, remote: &dyn Remote, before: Marks) -> anyhow::Result<Marks> {
+    let own: BTreeSet<String> = sqlx::query_as("SELECT id FROM versions")
+        .fetch_all(&state.db)
+        .await?
         .into_iter()
+        .map(|(id,)| id)
+        .collect();
+    let lacking: Marks = before
+        .into_iter()
+        .filter(|(id, _)| !own.contains(id))
         .map(|(id, mark)| {
-            (
-                id,
-                Mark {
-                    pending: false,
-                    ..mark
-                },
-            )
+            let pending = false;
+            (id, Mark { pending, ..mark })
         })
-        .filter(|(_, mark)| *mark != Mark::default());
+        .collect();
+    let empty = Mark::default();
+    if lacking.values().all(|mark| *mark != empty) {
+        return Ok(lacking);
+    }
+    let files = remote.list().await?;
+    let held: BTreeSet<&str> = records(&files).into_iter().map(|(id, _)| id).collect();
+    Ok(lacking
+        .into_iter()
+        .filter(|(id, mark)| *mark != empty || held.contains(id.as_str()))
+        .collect())
+}
+
+/// Writes the marks of every version, and those of `before` for versions this server lacks.
+pub async fn write_marks(state: &AppState, remote: &dyn Remote, before: Marks) -> anyhow::Result<()> {
     let server = ServerState {
         id: server_id(state).await?,
-        versions: telling.chain(marks(state).await?).collect(),
+        versions: before.into_iter().chain(marks(state).await?).collect(),
     };
     put_json(state, remote, &server, SERVER).await
 }

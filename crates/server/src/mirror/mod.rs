@@ -100,7 +100,8 @@ pub async fn sync_once(state: &AppState, remote: &dyn Remote) -> anyhow::Result<
     // The marks go before the versions and the current states after them: whenever a round is
     // cut off, the mirror knows the marks of all it holds and names no state it lacks. Until the
     // marks are written again, they announce the versions as pending.
-    state::write_marks(state, remote, before.marks.clone()).await?;
+    let marks = state::still_told(state, remote, before.marks).await?;
+    state::write_marks(state, remote, marks.clone()).await?;
     let mut problems = vec![];
     for (id,) in &pending {
         if let Err(e) = copy_one(state, remote, id).await {
@@ -108,7 +109,7 @@ pub async fn sync_once(state: &AppState, remote: &dyn Remote) -> anyhow::Result<
         }
     }
     if problems.len() < pending.len() {
-        state::write_marks(state, remote, before.marks).await?;
+        state::write_marks(state, remote, marks).await?;
     }
     state::write_heads(state, remote, before.heads).await?;
     anyhow::ensure!(
