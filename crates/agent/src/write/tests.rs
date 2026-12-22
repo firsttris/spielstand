@@ -1,0 +1,162 @@
+//! Swapping a version in, and what becomes of the files that were there.
+
+use std::collections::BTreeMap;
+
+use super::*;
+use crate::{config::Dirs, engine::FakeScanner, locks};
+
+/// A game whose version "new" goes to two places, of which the scanner knows only the first.
+struct Fixture {
+    dir: tempfile::TempDir,
+    dirs: Dirs,
+    scanner: FakeScanner,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        std::fs::create_dir_all(home.join("known")).unwrap();
+        std::fs::create_dir_all(home.join("unseen")).unwrap();
+        Self {
+            dirs: Dirs::under(dir.path()),
+            scanner: FakeScanner {
+                games: BTreeMap::from([("G".to_string(), vec![home.join("known")])]),
+                anchors: Anchors { home, roots: vec![] },
+                ..Default::default()
+            },
+            dir,
+        }
+    }
+
+    fn file(&self, rel: &str) -> PathBuf {
+        self.dir.path().join("home").join(rel)
+    }
+
+    fn read(&self, rel: &str) -> Option<String> {
+        std::fs::read_to_string(self.file(rel)).ok()
+    }
+
+    /// A version that holds `files`, with its package.
+    fn version(&self, id: &str, files: &[(&str, &str)]) -> (VersionMeta, PathBuf) {
+        let sources: Vec<Source> = files
+            .iter()
+            .enumerate()
+            .map(|(n, (rel, content))| {
+                let path = self.dir.path().join(format!("{id}-{n}"));
+                std::fs::write(&path, content).unwrap();
+                Source {
+                    portable: format!("<home>/{rel}"),
+                    path,
+                }
+            })
+            .collect();
+        let blob = self.dir.path().join(format!("{id}.tar.zst"));
+        let packed = pack::pack(&sources, &blob).unwrap();
+        let meta = VersionMeta {
+            id: id.into(),
+            game: "G".into(),
+            parent: None,
+            device: "d".into(),
+            created_at: Utc::now(),
+            trigger: spielstand_protocol::Trigger::Manual,
+            session_seconds: None,
+            content_hash: packed.content_hash,
+            blob_sha256: packed.blob_sha256,
+            blob_size: packed.blob_size,
+            files: packed.files,
+            prefix: None,
+            title: None,
+            merged_from: None,
+        };
+        (meta, blob)
+    }
+
+    /// Writes `new` over `old`, which is what the agent backed up.
+    fn write(&self, new: &(VersionMeta, PathBuf), old: &(VersionMeta, PathBuf)) -> anyhow::Result<()> {
+        let disk = Disk {
+            dirs: &self.dirs,
+            scanner: &self.scanner,
+            prefix: None,
+        };
+        let before = Before {
+            content_hash: Some(&old.0.content_hash),
+            version: Some(&old.0),
+            package: &|_| old.1.clone(),
+        };
+        let new = Package {
+            meta: &new.0,
+            blob: &new.1,
+        };
+        write_or_roll_back(disk, new, &before, || {
+            locks::write_turn(&self.dirs, "G", locks::WRITE_WAIT)
+        })
+    }
+
+    fn trashed(&self) -> Vec<String> {
+        let Ok(writes) = std::fs::read_dir(self.dirs.trash()) else {
+            return vec![];
+        };
+        writes
+            .flat_map(|w| std::fs::read_dir(w.unwrap().path()).unwrap())
+            .map(|f| std::fs::read_to_string(f.unwrap().path()).unwrap())
+            .collect()
+    }
+
+    fn staged(&self) -> bool {
+        ["known", "unseen"].iter().any(|d| {
+            std::fs::read_dir(self.file(d))
+                .unwrap()
+                .any(|e| disk::is_staging(&e.unwrap().path()))
+        })
+    }
+}
+
+#[test]
+fn a_file_in_a_target_s_place_that_is_in_no_version_goes_to_the_trash() {
+    let f = Fixture::new();
+    let old = f.version("old", &[("known/a", "old")]);
+    let new = f.version("new", &[("known/a", "new")]);
+    std::fs::write(f.file("known/a"), "old").unwrap();
+    f.write(&new, &old).unwrap();
+    assert_eq!(f.read("known/a").as_deref(), Some("new"));
+    assert!(f.trashed().is_empty(), "the old state is a version");
+
+    // The same version once more, with a place the scanner does not look at.
+    let wider = f.version("wider", &[("known/a", "newer"), ("unseen/b", "b")]);
+    std::fs::write(f.file("unseen/b"), "nobody backed this up").unwrap();
+    // The check after writing finds one file less than the version has.
+    assert!(f.write(&wider, &new).is_err());
+    assert_eq!(f.read("known/a").as_deref(), Some("new"), "put back");
+    assert_eq!(
+        f.read("unseen/b").as_deref(),
+        Some("nobody backed this up"),
+        "also what was in no version"
+    );
+    assert!(!f.staged());
+}
+
+#[test]
+fn saves_that_changed_after_the_backup_are_not_written_over() {
+    let f = Fixture::new();
+    let old = f.version("old", &[("known/a", "old")]);
+    let new = f.version("new", &[("known/a", "new")]);
+    std::fs::write(f.file("known/a"), "played since").unwrap();
+    let refused = f.write(&new, &old).unwrap_err();
+    assert_eq!(refused.downcast_ref::<Refusal>(), Some(&Refusal::Changed));
+    assert_eq!(f.read("known/a").as_deref(), Some("played since"));
+    assert!(!f.staged() && f.trashed().is_empty());
+}
+
+#[test]
+fn nothing_in_the_trash_is_written_over() {
+    let f = Fixture::new();
+    let mut trash = Trash::new(&f.dirs, "G", std::iter::empty());
+    for content in ["first", "second", "third"] {
+        std::fs::write(f.file("known/a"), content).unwrap();
+        trash.take(&f.file("known/a")).unwrap();
+    }
+    let mut kept = f.trashed();
+    kept.sort();
+    assert_eq!(kept, ["first", "second", "third"]);
+}

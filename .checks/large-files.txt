@@ -1,7 +1,6 @@
 # Files with more than 400 lines from before the check (checks file-size, firsttris/workflows).
 # They may grow; split them in a pull request of their own. `checks file-size --clean` removes the
 # ones that are gone or small again.
-crates/agent/src/agent.rs
 crates/agent/src/daemon.rs
 crates/agent/src/engine.rs
 crates/agent/src/snapshot.rs

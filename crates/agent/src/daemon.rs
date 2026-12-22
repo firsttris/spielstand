@@ -4,19 +4,19 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::PathBuf,
-    sync::Arc,
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
 use futures::{SinkExt, StreamExt};
 use spielstand_protocol::{AgentMessage, ServerMessage, Trigger, paths};
-use tokio::sync::Mutex;
 use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest};
 
 use crate::{
     agent::Agent,
     config::Dirs,
     disk, emulators,
+    gate::{self, Refusal},
     running::{self, Watcher},
     sync::{Mode, Outcome},
     tray, update,
@@ -67,10 +67,18 @@ impl Default for Timings {
     }
 }
 
-type Playing = Arc<Mutex<BTreeMap<String, (u32, Instant)>>>;
+/// The games the process watcher sees running, since when. Everyone asks the live state, not a
+/// copy from before a long pass; locked only for a moment, never across an await.
+type Playing = Arc<Mutex<BTreeMap<String, Instant>>>;
 
-fn busy(agent: &Agent, game: &str, playing: &BTreeMap<String, (u32, Instant)>) -> bool {
-    playing.contains_key(game) || running::wrapped(&agent.dirs).iter().any(|g| g == game)
+/// Whether `game` is left alone for now. What keeps saves from being written into a running game
+/// is the look right before a write (see `gate`); this saves the work of getting there.
+fn busy(agent: &Agent, game: &str, playing: &Playing) -> bool {
+    playing.lock().unwrap().contains_key(game) || running::wrapped(&agent.dirs).iter().any(|g| g == game)
+}
+
+fn any_game_runs(agent: &Agent, playing: &Playing) -> bool {
+    !playing.lock().unwrap().is_empty() || !running::wrapped(&agent.dirs).is_empty()
 }
 
 async fn report(agent: &Agent) {
@@ -79,7 +87,7 @@ async fn report(agent: &Agent) {
     }
 }
 
-async fn on_message(agent: &Agent, message: ServerMessage, playing: &BTreeMap<String, (u32, Instant)>) {
+async fn on_message(agent: &Agent, message: ServerMessage, playing: &Playing) {
     let result = match message {
         ServerMessage::NewHead { game, .. } if !busy(agent, &game, playing) => {
             let result = agent.sync_game(&game, Mode::Background).await.map(|_| ());
@@ -87,7 +95,8 @@ async fn on_message(agent: &Agent, message: ServerMessage, playing: &BTreeMap<St
             result
         }
         ServerMessage::Restore { game, version } => {
-            let result = if busy(agent, &game, playing) {
+            let result = agent.restore_version(&game, &version).await;
+            if let Err(Some(Refusal::GameRuns)) = result.as_ref().map_err(gate::refusal) {
                 agent
                     .ui
                     .info(
@@ -95,10 +104,7 @@ async fn on_message(agent: &Agent, message: ServerMessage, playing: &BTreeMap<St
                         "Der Stand wurde nicht geladen. Beende das Spiel und versuche es erneut.",
                     )
                     .await;
-                Ok(())
-            } else {
-                agent.restore_version(&game, &version).await
-            };
+            }
             report(agent).await;
             result
         }
@@ -121,8 +127,8 @@ async fn on_message(agent: &Agent, message: ServerMessage, playing: &BTreeMap<St
 }
 
 /// Never while a game runs: its saves are backed up when it ends, by this agent.
-async fn update(agent: &Agent, playing: &BTreeMap<String, (u32, Instant)>) -> anyhow::Result<()> {
-    if !playing.is_empty() || !running::wrapped(&agent.dirs).is_empty() {
+async fn update(agent: &Agent, playing: &Playing) -> anyhow::Result<()> {
+    if any_game_runs(agent, playing) {
         agent
             .ui
             .info(
@@ -140,18 +146,8 @@ async fn update(agent: &Agent, playing: &BTreeMap<String, (u32, Instant)>) -> an
 }
 
 async fn back_up_now(agent: &Agent, game: &str) -> anyhow::Result<()> {
-    let _working = agent.lock_game(game).await;
-    let scanner = agent.scanner.clone();
-    disk::snapshot(
-        &agent.dirs,
-        &agent.store,
-        scanner.as_ref(),
-        &agent.config.device_id,
-        game,
-        Trigger::Manual,
-        None,
-    )
-    .await?;
+    let _working = agent.lock_game(game, Mode::Manual).await?;
+    agent.snapshot(game, Trigger::Manual, None).await?;
     agent.flush().await?;
     Ok(())
 }
@@ -180,7 +176,7 @@ async fn connect(agent: &Agent, playing: &Playing) -> anyhow::Result<()> {
     tracing::info!("connected to {}", agent.client.server());
     agent.status.update(|s| s.connected = true);
     let _ = agent.flush().await;
-    catch_up(agent, &playing.lock().await.clone()).await;
+    catch_up(agent, playing).await;
     report(agent).await;
     let mut ping = tokio::time::interval(Duration::from_secs(30));
     loop {
@@ -191,8 +187,7 @@ async fn connect(agent: &Agent, playing: &Playing) -> anyhow::Result<()> {
                 if let Message::Text(text) = message?
                     && let Ok(parsed) = serde_json::from_str::<ServerMessage>(&text)
                 {
-                    let snapshot = playing.lock().await.clone();
-                    on_message(agent, parsed, &snapshot).await;
+                    on_message(agent, parsed, playing).await;
                 }
             }
         }
@@ -205,7 +200,7 @@ const CATCH_UP_REST: u32 = 4;
 const LONGEST_REST: Duration = Duration::from_secs(2);
 
 /// Syncs every game to follow that is not running; uploads changes, fetches new heads.
-async fn catch_up(agent: &Agent, playing: &BTreeMap<String, (u32, Instant)>) {
+async fn catch_up(agent: &Agent, playing: &Playing) {
     let games = agent.games_to_follow().await;
     let pass = agent.pass();
     for game in games.iter().filter(|g| !busy(agent, g, playing)) {
@@ -236,7 +231,7 @@ fn full_scan_done(dirs: &Dirs) {
 }
 
 /// Games with saves this agent does not know yet.
-async fn discover(agent: &Agent, playing: &BTreeMap<String, (u32, Instant)>) {
+async fn discover(agent: &Agent, playing: &Playing) {
     let started = Instant::now();
     let scanner = agent.scanner.clone();
     let Ok(found) = tokio::task::spawn_blocking(move || scanner.games_with_saves()).await else {
@@ -272,7 +267,7 @@ async fn watch_processes(agent: &Agent, playing: &Playing, every: Duration) {
         // runs, which waits while a game runs, and only this loop says when that ends.
         if reading.is_none() && installs_at.elapsed() > INSTALLS_EVERY {
             let a = agent.clone();
-            reading = Some(tokio::task::spawn_blocking(move || a.install_dirs()));
+            reading = Some(tokio::task::spawn_blocking(move || a.read_installs()));
             installs_at = Instant::now();
         }
         if let Some(done) = reading.take_if(|r| r.is_finished()) {
@@ -295,36 +290,38 @@ async fn watch_processes(agent: &Agent, playing: &Playing, every: Duration) {
         agent
             .scanner
             .pause(!now_running.is_empty() || !wrapped.is_empty());
-        let mut state = playing.lock().await;
-        for (game, pid) in &now_running {
-            if !state.contains_key(game) {
-                tracing::info!("{game} started");
-                if emulators::title_id(game).is_none() {
-                    let _ = agent.client.presence(Some(game)).await;
-                    // Started without the launch option: say what it is played on top of.
-                    let (a, g) = (agent.clone(), game.clone());
-                    tokio::spawn(async move { a.game_started(&g).await });
-                }
-                state.insert(game.clone(), (*pid, Instant::now()));
+        for game in now_running.keys() {
+            if playing.lock().unwrap().contains_key(game) {
+                continue;
+            }
+            playing.lock().unwrap().insert(game.clone(), Instant::now());
+            tracing::info!("{game} started");
+            if emulators::title_id(game).is_none() {
+                let _ = agent.client.presence(Some(game)).await;
+                // Started without the launch option: say what it is played on top of.
+                let (a, g) = (agent.clone(), game.clone());
+                tokio::spawn(async move { a.game_started(&g).await });
             }
         }
-        let ended: Vec<(String, Instant)> = state
+        let ended: Vec<(String, Instant)> = playing
+            .lock()
+            .unwrap()
             .iter()
             .filter(|(g, _)| !now_running.contains_key(*g))
-            .map(|(g, (_, t))| (g.clone(), *t))
+            .map(|(g, started)| (g.clone(), *started))
             .collect();
         for (game, started) in ended {
-            state.remove(&game);
             tracing::info!("{game} ended");
+            // Still among the running ones: the session is recorded before anyone else syncs it.
             if let Err(e) = agent.after_session(&game, started.elapsed().as_secs()).await {
                 tracing::warn!("{game}: after session: {e:#}");
             }
+            playing.lock().unwrap().remove(&game);
             // A new state that arrived while the game was open was not loaded then; now it is.
             if let Err(e) = agent.sync_game(&game, Mode::Background).await {
                 tracing::warn!("{game}: sync after session: {e:#}");
             }
         }
-        drop(state);
         tokio::time::sleep(every).await;
     }
 }
@@ -435,10 +432,10 @@ pub async fn run_with(agent: Agent, timings: Timings) -> anyhow::Result<()> {
     // Looking through the disk takes minutes with many games; the live connection (and with it
     // "online" and the agent's version in the web UI) does not wait for it. The save watcher
     // follows the games that scan finds, so it starts after it.
-    let (a, t) = (agent.clone(), timings.clone());
+    let (a, p, t) = (agent.clone(), playing.clone(), timings.clone());
     tasks.spawn(async move {
         if full_scan_due(&a.dirs, t.full_scan) {
-            discover(&a, &BTreeMap::new()).await;
+            discover(&a, &p).await;
             full_scan_done(&a.dirs);
         }
         report(&a).await;
@@ -453,12 +450,10 @@ pub async fn run_with(agent: Agent, timings: Timings) -> anyhow::Result<()> {
         loop {
             tokio::time::sleep(t.catch_up).await;
             let _ = a.flush().await;
-            let snapshot = p.lock().await.clone();
-            catch_up(&a, &snapshot).await;
-            let played = !snapshot.is_empty() || !running::wrapped(&a.dirs).is_empty();
-            if !played && full_scan_due(&a.dirs, t.full_scan) {
+            catch_up(&a, &p).await;
+            if !any_game_runs(&a, &p) && full_scan_due(&a.dirs, t.full_scan) {
                 a.configure_scanner();
-                discover(&a, &snapshot).await;
+                discover(&a, &p).await;
                 full_scan_done(&a.dirs);
             }
             report(&a).await;
@@ -472,9 +467,7 @@ pub async fn run_with(agent: Agent, timings: Timings) -> anyhow::Result<()> {
         loop {
             sync_now.notified().await;
             let _ = a.flush().await;
-            // Not holding the lock while catching up: the process watcher needs it
-            let snapshot = p.lock().await.clone();
-            catch_up(&a, &snapshot).await;
+            catch_up(&a, &p).await;
             report(&a).await;
         }
     });

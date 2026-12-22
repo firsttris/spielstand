@@ -7,6 +7,7 @@ use crate::{
     choices,
     client::Refused,
     custom::{Preview, Refusal},
+    gate,
     inspect::{Explained, FoundFile, GameView, Games, OpenConflict},
     sync::{Outcome, head_device},
 };
@@ -208,6 +209,48 @@ pub fn explained(e: &Explained) -> String {
         out.push(format!("{}:\n{}", count(e.files.len()), files(&e.files)));
     }
     out.join("\n")
+}
+
+/// Why a game's saves were not touched, and what now.
+pub fn not_loaded(refusal: gate::Refusal) -> &'static str {
+    match refusal {
+        gate::Refusal::GameRuns => {
+            "Das Spiel läuft gerade; beende es zuerst. Solange es läuft, wird nichts geladen."
+        }
+        gate::Refusal::Busy => {
+            "Ein anderer Vorgang von Spielstand arbeitet gerade an diesem Spiel; es wurde nichts geändert."
+        }
+        gate::Refusal::Changed => {
+            "Die Spielstände haben sich währenddessen geändert; es wurde nichts geladen. Versuche es erneut."
+        }
+    }
+}
+
+/// The notification for a game that starts without being in step with the server, as title and
+/// body.
+pub fn not_synced(game: &str, synced: &anyhow::Result<Outcome>) -> Option<(String, String)> {
+    let (title, body) = match synced {
+        Ok(Outcome::Offline) => (
+            "Server nicht erreichbar",
+            "Gespielt wird der Stand auf diesem PC; abgeglichen wird später.".to_string(),
+        ),
+        Ok(Outcome::WaitsForUpload) => (
+            "noch nicht hochgeladen",
+            "Gespielt wird der Stand auf diesem PC; er ist gesichert und wird hochgeladen, sobald der \
+             Server ihn annimmt."
+                .to_string(),
+        ),
+        Ok(Outcome::GameRuns) => (
+            "neuerer Stand nicht geladen",
+            "Das Spiel oder sein Emulator läuft schon; solange wird nichts geladen.".to_string(),
+        ),
+        Ok(_) => return None,
+        Err(e) => (
+            "Abgleich fehlgeschlagen",
+            gate::refusal(e).map_or_else(|| format!("{e:#}"), |r| not_loaded(r).to_string()),
+        ),
+    };
+    Some((format!("{game}: {title}"), body))
 }
 
 /// What answering a conflict on the command line did.

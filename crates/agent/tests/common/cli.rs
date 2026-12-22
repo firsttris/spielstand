@@ -9,7 +9,8 @@ use spielstand_agent::{
 };
 use spielstand_protocol::PairRequest;
 
-pub const MANIFEST: &str = "Hades:\n  files:\n    <home>/.local/share/Hades:\n      tags: [save]\n";
+pub const MANIFEST: &str = "Hades:\n  files:\n    <home>/.local/share/Hades:\n      tags: [save]\n\
+                            Celeste:\n  files:\n    <home>/.local/share/Celeste:\n      tags: [save]\n";
 
 pub struct Cli {
     pub root: PathBuf,
@@ -64,14 +65,23 @@ impl Cli {
         Self { root, home }
     }
 
+    pub fn dirs(&self) -> Dirs {
+        Dirs::under(&self.root.join("agent"))
+    }
+
+    pub fn read(&self, rel: &str) -> Option<String> {
+        std::fs::read_to_string(self.home.join(rel)).ok()
+    }
+
     pub fn save(&self, rel: &str, content: &str) {
         let file = self.home.join(rel);
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(file, content).unwrap();
     }
 
-    pub async fn run(&self, args: &[&str]) -> Ran {
-        let out = tokio::process::Command::new(env!("CARGO_BIN_EXE_spielstand-agent"))
+    pub fn command(&self, args: &[&str]) -> tokio::process::Command {
+        let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_spielstand-agent"));
+        command
             .args(args)
             .env_clear()
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
@@ -80,10 +90,12 @@ impl Cli {
             .env("XDG_DATA_HOME", self.home.join(".local/share"))
             .env("SPIELSTAND_AGENT_HOME", self.root.join("agent"))
             .env("SPIELSTAND_MANIFEST", self.root.join("manifest.yaml"))
-            .env("RUST_LOG", "error")
-            .output()
-            .await
-            .unwrap();
+            .env("RUST_LOG", "error");
+        command
+    }
+
+    pub async fn run(&self, args: &[&str]) -> Ran {
+        let out = self.command(args).output().await.unwrap();
         Ran {
             ok: out.status.success(),
             stdout: String::from_utf8_lossy(&out.stdout).into(),

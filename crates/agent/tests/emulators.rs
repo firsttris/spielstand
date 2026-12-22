@@ -68,6 +68,10 @@ fn ryujinx(home: &Path, save: bool) -> PathBuf {
     folder.join("0")
 }
 
+/// Every load looks at the processes of the whole machine: the test that runs an "emulator" holds
+/// this alone, the others share it.
+static EMULATOR: tokio::sync::RwLock<()> = tokio::sync::RwLock::const_new(());
+
 async fn switch_pc(s: &Server, name: &str, setup: impl FnOnce(&Path)) -> Pc {
     pc_with_scanner(s, name, |home| {
         setup(home);
@@ -96,6 +100,7 @@ fn read(dir: &Path, rel: &str) -> Option<String> {
 
 #[tokio::test]
 async fn a_save_moves_from_eden_to_ryujinx_and_back() {
+    let _turn = EMULATOR.read().await;
     let s = server().await;
     let mut eden_dir = PathBuf::new();
     let desktop = switch_pc(&s, "desktop", |home| eden_dir = eden(home, [7; 16])).await;
@@ -162,6 +167,7 @@ async fn a_save_moves_from_eden_to_ryujinx_and_back() {
 
 #[tokio::test]
 async fn a_new_pc_with_eden_gets_the_save_in_its_own_profile() {
+    let _turn = EMULATOR.read().await;
     let s = server().await;
     let mut there = PathBuf::new();
     let desktop = switch_pc(&s, "desktop", |home| there = eden(home, [7; 16])).await;
@@ -180,6 +186,7 @@ async fn a_new_pc_with_eden_gets_the_save_in_its_own_profile() {
 
 #[tokio::test]
 async fn ryujinx_needs_the_game_started_once() {
+    let _turn = EMULATOR.read().await;
     let s = server().await;
     let mut there = PathBuf::new();
     let desktop = switch_pc(&s, "desktop", |home| there = eden(home, [7; 16])).await;
@@ -209,6 +216,7 @@ async fn ryujinx_needs_the_game_started_once() {
 
 #[tokio::test]
 async fn two_emulators_with_a_save_are_a_question_until_one_is_chosen() {
+    let _turn = EMULATOR.read().await;
     let s = server().await;
     let (mut eden_dir, mut ryu_dir) = (PathBuf::new(), PathBuf::new());
     let pc = switch_pc(&s, "desktop", |home| {
@@ -271,6 +279,7 @@ async fn two_emulators_with_a_save_are_a_question_until_one_is_chosen() {
 /// closed, the new state is loaded.
 #[tokio::test]
 async fn nothing_is_written_while_an_emulator_runs() {
+    let _turn = EMULATOR.write().await;
     use spielstand_agent::daemon::{Timings, run_with};
     use std::time::Duration;
 

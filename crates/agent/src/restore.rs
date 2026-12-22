@@ -1,0 +1,162 @@
+//! Loading a version onto this PC's disk: the only way the agent changes a save. Keeps what was
+//! there as a version first; see `gate` for when it writes at all.
+
+use std::path::{Path, PathBuf};
+
+use spielstand_protocol::{GameProblem, Trigger, VersionMeta};
+
+use crate::{
+    agent::Agent,
+    gate::{self, Refusal},
+    status::Work,
+    store::Base,
+    sync::Mode,
+    write::{self, Before, Disk, Package},
+};
+
+/// Why a version is loaded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Cause {
+    /// The person chose it: what the disk holds then is backed up, whatever it is.
+    Chosen,
+    /// Only the server moved on. A disk that changed after all is another case to decide.
+    FastForward,
+}
+
+/// How often a load that was chosen begins again when the saves change meanwhile.
+const ATTEMPTS: usize = 3;
+
+impl Agent {
+    /// Loads version `id` onto the disk, keeping what was there as a version first. Refused
+    /// ([`Refusal`]) while the game runs.
+    pub async fn restore_version(&self, game: &str, id: &str) -> anyhow::Result<()> {
+        let _working = self.lock_game(game, Mode::Manual).await?;
+        self.load(game, id, Mode::Manual, Cause::Chosen).await
+    }
+
+    /// [`Agent::restore_version`] for a flow that holds the game's lock already.
+    pub(crate) async fn load(&self, game: &str, id: &str, mode: Mode, cause: Cause) -> anyhow::Result<()> {
+        self.check_not_running(game, mode).await?;
+        let meta = self.client.meta(id).await?;
+        anyhow::ensure!(meta.game == game, "version {id} belongs to {}", meta.game);
+        let prefix = match self.prefix_for(game, &meta) {
+            Ok(p) => p,
+            Err(problem) => {
+                self.set_problem(game, Some(problem.clone()));
+                anyhow::bail!("{game}: {problem:?}");
+            }
+        };
+        let _loading = self.status.busy(Work::Load(game.to_string()));
+        let blob = self.blob_for(&meta).await?;
+        let mut left = ATTEMPTS;
+        let written = loop {
+            left -= 1;
+            let written = self
+                .back_up_and_write(&meta, &blob, prefix.as_deref(), mode, cause)
+                .await;
+            let changed = written
+                .as_ref()
+                .is_err_and(|e| gate::refusal(e) == Some(Refusal::Changed));
+            if !changed || cause == Cause::FastForward || left == 0 {
+                break written;
+            }
+        };
+        if let Err(e) = written {
+            // Nothing is wrong with a game that runs.
+            if gate::refusal(&e).is_none() {
+                self.set_problem(
+                    game,
+                    Some(GameProblem::Failed {
+                        message: format!("{e:#}"),
+                    }),
+                );
+            }
+            return Err(e);
+        }
+        self.loaded(&meta).await
+    }
+
+    async fn back_up_and_write(
+        &self,
+        meta: &VersionMeta,
+        blob: &Path,
+        prefix: Option<&Path>,
+        mode: Mode,
+        cause: Cause,
+    ) -> anyhow::Result<()> {
+        let game = &meta.game;
+        let made = self.snapshot(game, Trigger::BeforeRestore, None).await?;
+        if made.is_some() && cause == Cause::FastForward {
+            return Err(Refusal::Changed.into());
+        }
+        let previous = match made {
+            Some(meta) => Some(meta),
+            None => self.base_version(game).await?,
+        };
+        let content_hash = self.store.base(game).await?.map(|b| b.content_hash);
+        let agent = self.clone();
+        let (meta, blob, prefix) = (meta.clone(), blob.to_path_buf(), prefix.map(Path::to_path_buf));
+        tokio::task::spawn_blocking(move || {
+            let disk = Disk {
+                dirs: &agent.dirs,
+                scanner: agent.scanner.as_ref(),
+                prefix: prefix.as_deref(),
+            };
+            let before = Before {
+                content_hash: content_hash.as_deref(),
+                version: previous.as_ref(),
+                package: &|version| agent.package_of(&version.id),
+            };
+            let new = Package {
+                meta: &meta,
+                blob: &blob,
+            };
+            write::write_or_roll_back(disk, new, &before, || agent.turn_to_write(&meta.game, mode))
+        })
+        .await?
+    }
+
+    async fn loaded(&self, meta: &VersionMeta) -> anyhow::Result<()> {
+        self.set_problem(&meta.game, None);
+        self.places_changed.notify_one();
+        self.store
+            .set_base(
+                &meta.game,
+                &Base {
+                    version: meta.id.clone(),
+                    content_hash: meta.content_hash.clone(),
+                },
+            )
+            .await?;
+        if let Err(e) = self.client.report_base(&meta.game, &meta.id).await {
+            tracing::warn!("report base: {e:#}");
+        }
+        let _ = self.flush().await;
+        Ok(())
+    }
+
+    /// The package of a version this PC made: in the outbox until it is sent.
+    fn package_of(&self, id: &str) -> PathBuf {
+        let name = format!("{id}.tar.zst");
+        [self.dirs.outbox(), self.dirs.outbox().join("rejected")]
+            .into_iter()
+            .map(|dir| dir.join(&name))
+            .find(|p| p.exists())
+            .unwrap_or_else(|| self.cached(id))
+    }
+
+    /// The game's base, the state to put back if writing fails, with its package on this PC.
+    async fn base_version(&self, game: &str) -> anyhow::Result<Option<VersionMeta>> {
+        // An empty version: based on nothing the server knows (see `Store::forget_refused`)
+        let Some(base) = self.store.base(game).await?.filter(|b| !b.version.is_empty()) else {
+            return Ok(None);
+        };
+        let pending = self.store.pending().await?;
+        if let Some(p) = pending.into_iter().find(|p| p.meta.id == base.version) {
+            return Ok(Some(p.meta));
+        }
+        let meta = self.client.meta(&base.version).await?;
+        self.blob_for(&meta).await?;
+        Ok(Some(meta))
+    }
+}

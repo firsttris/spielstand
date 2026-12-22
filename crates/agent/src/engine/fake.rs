@@ -20,6 +20,8 @@ pub struct FakeScanner {
     pub games: BTreeMap<String, Vec<PathBuf>>,
     pub profile_saves: BTreeMap<String, String>,
     pub steam_cloud: Vec<String>,
+    /// Where games are installed, to recognise a running one.
+    pub install_dirs: Vec<(String, PathBuf)>,
     pub wine_prefixes: RwLock<Vec<PathBuf>>,
     pub game_folders: RwLock<Vec<PathBuf>>,
     pub own_prefixes: RwLock<BTreeMap<String, PathBuf>>,
@@ -108,7 +110,7 @@ impl Scanner for FakeScanner {
         None
     }
     fn install_dirs(&self) -> Vec<(String, PathBuf)> {
-        vec![]
+        self.install_dirs.clone()
     }
     /// A fake disk lists the games installed on it.
     fn installed_games(&self) -> std::collections::BTreeSet<String> {

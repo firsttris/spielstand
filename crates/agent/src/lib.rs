@@ -13,16 +13,19 @@ pub mod disk;
 pub mod emulators;
 pub mod engine;
 pub mod foreign;
+pub mod gate;
 pub mod hashes;
 pub mod inspect;
 pub mod installs;
 pub mod listings;
+pub mod locks;
 pub mod lookup;
 pub mod pace;
 pub mod pass;
 pub mod places;
 pub mod prefixes;
 pub mod report;
+pub mod restore;
 pub mod running;
 pub mod settings;
 pub mod skill;
@@ -36,6 +39,7 @@ pub mod tray;
 pub mod update;
 pub mod watch;
 pub mod wine_index;
+mod write;
 
 use std::sync::Arc;
 

@@ -386,3 +386,28 @@ async fn a_new_game_with_the_same_first_save_becomes_the_current_state() {
     );
     assert_eq!(desktop.read_save().as_deref(), Some("start"));
 }
+
+/// The newer state another program replaced had not reached the server yet: the alert is raised
+/// once it has, and the newer state comes back.
+#[tokio::test]
+async fn an_older_state_over_one_that_waits_for_its_upload_is_noticed_once_that_arrived() {
+    let s = server().await;
+    let desktop = pc(&s, "desktop", false).await;
+    desktop.write_save("v1");
+    desktop.agent.after_session(GAME, 60).await.unwrap();
+    s.accept_uploads(&desktop, false);
+    desktop.write_save("v2");
+    desktop.agent.after_session(GAME, 60).await.unwrap();
+    desktop.write_save("v1");
+    assert_eq!(
+        desktop.agent.sync_game(GAME, Mode::Background).await.unwrap(),
+        Outcome::WaitsForUpload
+    );
+    assert_eq!(desktop.read_save().as_deref(), Some("v1"));
+
+    s.accept_uploads(&desktop, true);
+    let outcome = desktop.agent.sync_game(GAME, Mode::Background).await.unwrap();
+    assert!(matches!(outcome, Outcome::Loaded(_)), "{outcome:?}");
+    assert_eq!(desktop.read_save().as_deref(), Some("v2"));
+    assert_eq!(desktop.ui.notices.lock().unwrap().len(), 1, "it said so");
+}

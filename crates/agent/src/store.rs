@@ -80,6 +80,27 @@ impl Store {
         }))
     }
 
+    /// The game's base, and whether it still waits in the outbox. Both from one moment: the
+    /// outbox is sent by every flow and process, whatever game it works on.
+    pub async fn base_and_unsent(&self, game: &str) -> anyhow::Result<Option<(Base, bool)>> {
+        let row: Option<(String, String, bool)> = sqlx::query_as(
+            "SELECT version, content_hash, EXISTS (SELECT 1 FROM outbox WHERE outbox.id = bases.version)
+             FROM bases WHERE game = ?",
+        )
+        .bind(game)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.map(|(version, content_hash, unsent)| {
+            (
+                Base {
+                    version,
+                    content_hash,
+                },
+                unsent,
+            )
+        }))
+    }
+
     pub async fn set_base(&self, game: &str, base: &Base) -> anyhow::Result<()> {
         sqlx::query(
             "INSERT INTO bases (game, version, content_hash, updated_at) VALUES (?, ?, ?, ?)
@@ -131,8 +152,10 @@ impl Store {
         Ok(())
     }
 
+    /// What waits for upload, in the order it was made: a version comes after its parent. Not by
+    /// id, which starts with the time of a clock that may have been set back in between.
     pub async fn pending(&self) -> anyhow::Result<Vec<Pending>> {
-        let rows: Vec<(String, String)> = sqlx::query_as("SELECT meta_json, blob FROM outbox ORDER BY id")
+        let rows: Vec<(String, String)> = sqlx::query_as("SELECT meta_json, blob FROM outbox ORDER BY rowid")
             .fetch_all(&self.pool)
             .await?;
         rows.into_iter()
@@ -238,5 +261,47 @@ mod tests {
             .collect();
         assert_eq!(games, ["Hades", "Celeste"]);
         assert_eq!(store.recent(1).await.unwrap().len(), 1);
+    }
+
+    /// The clock was set back between two offline sessions: the later version has the smaller id.
+    #[tokio::test]
+    async fn the_outbox_keeps_the_order_it_was_filled_in() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("agent.db")).await.unwrap();
+        let version = |id: &str, parent: &str| VersionMeta {
+            id: id.into(),
+            game: "G".into(),
+            parent: Some(parent.into()),
+            device: "d".into(),
+            created_at: Utc::now(),
+            trigger: spielstand_protocol::Trigger::Session,
+            session_seconds: None,
+            content_hash: String::new(),
+            blob_sha256: String::new(),
+            blob_size: 0,
+            files: vec![],
+            prefix: None,
+            title: None,
+            merged_from: None,
+        };
+        for (id, parent) in [("b", "head"), ("a", "b")] {
+            let blob = dir.path().join(id);
+            store.enqueue(&version(id, parent), &blob).await.unwrap();
+        }
+        let waiting = store.pending().await.unwrap();
+        let ids: Vec<&str> = waiting.iter().map(|p| p.meta.id.as_str()).collect();
+        assert_eq!(ids, ["b", "a"], "the parent first");
+
+        let base = |version: &str| Base {
+            version: version.into(),
+            content_hash: "h".into(),
+        };
+        store.set_base("G", &base("a")).await.unwrap();
+        assert_eq!(store.base_and_unsent("G").await.unwrap(), Some((base("a"), true)));
+        store.confirmed("a").await.unwrap();
+        assert_eq!(
+            store.base_and_unsent("G").await.unwrap(),
+            Some((base("a"), false))
+        );
     }
 }

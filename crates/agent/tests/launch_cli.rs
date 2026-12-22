@@ -1,0 +1,145 @@
+//! The launch wrapper and `sync` as the real binary: processes of their own next to the service.
+
+mod common;
+
+use std::{collections::BTreeMap, time::Duration};
+
+use common::cli::Cli;
+use spielstand_agent::{
+    Mode,
+    engine::FakeScanner,
+    running,
+    settings::Sources,
+    store::{Base, Store},
+};
+use spielstand_core::portable::Anchors;
+
+const HADES: &str = ".local/share/Hades/save";
+const CELESTE: &str = ".local/share/Celeste/save";
+
+/// Another PC with both games.
+async fn deck(server: &common::Server) -> common::Pc {
+    common::pc_with(server, "deck", |home| {
+        let scanner = FakeScanner {
+            anchors: Anchors {
+                home: home.to_path_buf(),
+                roots: vec![],
+            },
+            games: BTreeMap::from([
+                ("Hades".to_string(), vec![home.join(".local/share/Hades")]),
+                ("Celeste".to_string(), vec![home.join(".local/share/Celeste")]),
+            ]),
+            ..Default::default()
+        };
+        (scanner, Sources::default())
+    })
+    .await
+}
+
+async fn play(pc: &common::Pc, game: &str, save: &str, content: &str) {
+    pc.agent.sync_game(game, Mode::Background).await.unwrap();
+    let file = pc.home.join(save);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(file, content).unwrap();
+    pc.agent.after_session(game, 60).await.unwrap();
+}
+
+async fn until(what: &str, check: impl Fn() -> bool) {
+    for _ in 0..400 {
+        if check() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("timed out waiting for: {what}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sync_leaves_a_running_game_alone_and_goes_on_after_an_error() {
+    let server = common::server().await;
+    let cli = Cli::paired(&server).await;
+    let deck = deck(&server).await;
+    cli.save(HADES, "hades 1");
+    cli.save(CELESTE, "celeste 1");
+    for game in ["Hades", "Celeste"] {
+        assert!(cli.run(&["sync", game]).await.ok);
+    }
+    play(&deck, "Hades", HADES, "hades 2").await;
+    play(&deck, "Celeste", CELESTE, "celeste 2").await;
+
+    // A game this PC knows, whose state on the server it cannot load.
+    play(&deck, "Hades", HADES, "hades 3").await;
+    let store = Store::open(&cli.dirs().db()).await.unwrap();
+    let hades = store.base("Hades").await.unwrap().unwrap();
+    let game = running::lock(&cli.dirs(), "Celeste").unwrap();
+    let ran = cli.run(&["sync"]).await;
+    assert!(ran.ok, "{}", ran.stderr);
+    assert!(ran.stdout.contains("Celeste: läuft gerade"), "{}", ran.stdout);
+    assert_eq!(cli.read(CELESTE).as_deref(), Some("celeste 1"));
+    assert_eq!(cli.read(HADES).as_deref(), Some("hades 3"));
+    drop(game);
+
+    // Celeste comes first and fails: its base is no version the server knows.
+    std::fs::remove_file(cli.home.join(CELESTE)).unwrap();
+    let unknown = Base {
+        version: "unknown".into(),
+        content_hash: "unknown".into(),
+    };
+    store.set_base("Celeste", &unknown).await.unwrap();
+    play(&deck, "Hades", HADES, "hades 4").await;
+    let ran = cli.run(&["sync"]).await;
+    assert!(!ran.ok, "{}", ran.stdout);
+    assert!(ran.stderr.contains("Celeste"), "{}", ran.stderr);
+    assert_eq!(cli.read(HADES).as_deref(), Some("hades 4"));
+    assert_ne!(store.base("Hades").await.unwrap().unwrap(), hades);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_wrapped_game_loads_before_counts_as_running_and_is_backed_up_after() {
+    let server = common::server().await;
+    let cli = Cli::paired(&server).await;
+    let deck = deck(&server).await;
+    play(&deck, "Hades", HADES, "deck").await;
+    let game = "cat \"$HOME/.local/share/Hades/save\" > \"$HOME/seen\"; until [ -e \"$HOME/quit\" ]; do sleep 0.05; done; \
+                printf played > \"$HOME/.local/share/Hades/save\"; exit 7";
+    let mut wrapper = cli
+        .command(&["launch", "--game", "Hades", "--", "sh", "-c", game])
+        .spawn()
+        .unwrap();
+    until("the game sees the deck's state", || {
+        cli.read("seen").as_deref() == Some("deck")
+    })
+    .await;
+    assert_eq!(running::wrapped(&cli.dirs()), ["Hades"]);
+    play(&deck, "Hades", HADES, "deck again").await;
+    let ran = cli.run(&["sync"]).await;
+    assert!(ran.stdout.contains("Hades: läuft gerade"), "{}", ran.stdout);
+    assert_eq!(cli.read(HADES).as_deref(), Some("deck"));
+
+    cli.save("quit", "");
+    let status = wrapper.wait().await.unwrap();
+    assert_eq!(status.code(), Some(7), "the game's own exit code");
+    assert!(running::wrapped(&cli.dirs()).is_empty());
+    assert!(
+        common::server_contents(&server, "Hades")
+            .await
+            .contains(&"played".to_string())
+    );
+}
+
+/// The wrapper is killed (the battery dies, a crash): nothing it held stays held.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_killed_wrapper_leaves_no_running_game_behind() {
+    let server = common::server().await;
+    let cli = Cli::paired(&server).await;
+    cli.save(HADES, "x");
+    let mut wrapper = cli
+        .command(&["launch", "--game", "Hades", "--", "sleep", "3"])
+        .spawn()
+        .unwrap();
+    until("the game runs", || !running::wrapped(&cli.dirs()).is_empty()).await;
+    wrapper.kill().await.unwrap();
+    assert!(running::wrapped(&cli.dirs()).is_empty());
+    let ran = cli.run(&["sync", "Hades"]).await;
+    assert!(ran.ok && !ran.stdout.contains("läuft gerade"), "{}", ran.stdout);
+}

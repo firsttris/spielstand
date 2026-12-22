@@ -3,7 +3,7 @@
 pub mod cli;
 
 use std::{
-    collections::{BTreeMap, VecDeque},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::Duration,
@@ -29,6 +29,30 @@ pub struct Server {
     pub state: AppState,
     pub cookie: String,
     pub dir: tempfile::TempDir,
+    /// The tokens of PCs whose uploads fail while everything else works, as behind a proxy that
+    /// limits the size of a request.
+    refused_uploads: RefusedUploads,
+}
+
+type RefusedUploads = Arc<Mutex<BTreeSet<String>>>;
+
+async fn refuse_uploads(
+    axum::extract::State(refused): axum::extract::State<RefusedUploads>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let is_upload = request.method() == axum::http::Method::POST
+        && request.uri().path() == spielstand_protocol::paths::VERSIONS;
+    let token = request
+        .headers()
+        .get("authorization")
+        .and_then(|h| h.to_str().ok())
+        .and_then(|h| h.strip_prefix("Bearer "));
+    let refused = is_upload && token.is_some_and(|t| refused.lock().unwrap().contains(t));
+    if refused {
+        return axum::response::IntoResponse::into_response(axum::http::StatusCode::PAYLOAD_TOO_LARGE);
+    }
+    next.run(request).await
 }
 
 pub async fn server() -> Server {
@@ -39,7 +63,12 @@ pub async fn server() -> Server {
     tokio::fs::create_dir_all(state.settings.tmp_dir()).await.unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
-    tokio::spawn(axum::serve(listener, router(state.clone())).into_future());
+    let refused_uploads = RefusedUploads::default();
+    let app = router(state.clone()).layer(axum::middleware::from_fn_with_state(
+        refused_uploads.clone(),
+        refuse_uploads,
+    ));
+    tokio::spawn(axum::serve(listener, app).into_future());
     let res = reqwest::Client::new()
         .post(format!("{url}/api/setup"))
         .header("x-spielstand-csrf", "1")
@@ -59,6 +88,7 @@ pub async fn server() -> Server {
         state,
         cookie,
         dir,
+        refused_uploads,
     }
 }
 
@@ -139,10 +169,30 @@ impl Pc {
 
     /// The same PC, but the server can't be reached.
     pub fn offline(&self) -> Agent {
-        let mut agent = self.agent.clone();
-        agent.client = Client::new("http://127.0.0.1:9", &self.agent.config.token);
-        agent
+        offline(&self.agent)
     }
+
+    /// The agent of another process on this PC (the launch wrapper, the command line): the same
+    /// files and database, nothing else in common.
+    pub async fn other_process(&self) -> Agent {
+        let a = &self.agent;
+        Agent::new(
+            a.dirs.clone(),
+            a.config.clone(),
+            Store::open(&a.dirs.db()).await.unwrap(),
+            Client::new(a.client.server(), a.client.token()),
+            a.scanner.clone(),
+            self.ui.clone(),
+            a.sources.clone(),
+        )
+    }
+}
+
+/// `agent` without its server.
+pub fn offline(agent: &Agent) -> Agent {
+    let mut agent = agent.clone();
+    agent.client = Client::new("http://127.0.0.1:9", &agent.config.token);
+    agent
 }
 
 pub async fn pc(server: &Server, name: &str, steam_cloud: bool) -> Pc {
@@ -259,6 +309,16 @@ pub fn exists(p: &Path) -> bool {
 }
 
 impl Server {
+    /// Whether uploads from `pc` go through; everything else does.
+    pub fn accept_uploads(&self, pc: &Pc, accept: bool) {
+        let token = pc.agent.config.token.clone();
+        let mut refused = self.refused_uploads.lock().unwrap();
+        match accept {
+            true => refused.remove(&token),
+            false => refused.insert(token),
+        };
+    }
+
     pub fn admin(&self, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
         reqwest::Client::new()
             .request(method, format!("{}{path}", self.url))

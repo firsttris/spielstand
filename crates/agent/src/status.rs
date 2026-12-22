@@ -108,12 +108,12 @@ impl Feed {
 
 /// Whether a conflict is open for a game after a flow ran: `was_open` is whether the game's
 /// base was an open branch before, `base_moved` whether the flow changed the base. `None` when
-/// the flow could not tell (offline). A conflict ends when this PC loads another state, its own
+/// the flow could not tell (offline, or nothing was decided yet). A conflict ends when this PC loads another state, its own
 /// state becomes the current one, or the disk turns out to hold the current state already.
 pub fn conflict_after(outcome: &Outcome, was_open: bool, base_moved: bool) -> Option<bool> {
     match outcome {
         Outcome::Conflict { .. } => Some(true),
-        Outcome::Offline => None,
+        Outcome::Offline | Outcome::WaitsForUpload | Outcome::GameRuns => None,
         Outcome::Loaded(_) | Outcome::Uploaded => Some(false),
         Outcome::UpToDate | Outcome::SkippedSteamCloud => Some(was_open && !base_moved),
     }

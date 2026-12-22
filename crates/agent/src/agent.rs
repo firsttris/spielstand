@@ -46,8 +46,15 @@ pub struct Agent {
     /// The hashes of save files that did not change, for the catch-up.
     pub(crate) hashes: Arc<Hashes>,
     /// One lock per game, see [`Agent::lock_game`].
-    games_in_work: Arc<Mutex<BTreeMap<String, Arc<tokio::sync::Mutex<()>>>>>,
+    pub(crate) games_in_work: Arc<Mutex<BTreeMap<String, Arc<tokio::sync::Mutex<()>>>>>,
+    /// The games' install folders once they were read, see [`Agent::installs`].
+    pub(crate) installs: Arc<Mutex<Option<InstallDirs>>>,
+    /// How long a game's start waits for another process that works on its saves.
+    pub launch_wait: std::time::Duration,
 }
+
+/// Games with a folder each is installed in.
+pub type InstallDirs = Vec<(String, PathBuf)>;
 
 pub(crate) fn sync_mode(mode: SaveMode) -> SyncMode {
     match mode {
@@ -80,23 +87,11 @@ impl Agent {
             status: Feed::default(),
             hashes: Arc::default(),
             games_in_work: Arc::default(),
+            installs: Arc::default(),
+            launch_wait: crate::gate::LAUNCH_WAIT,
         };
         agent.configure_scanner();
         agent
-    }
-
-    /// Held while a flow reads and writes one game's disk and base. The file watcher, the
-    /// server's pushes and the catch-up run side by side; interleaved on one game, a flow can
-    /// decide on heads fetched before another one recorded a change, and fast-forward over it.
-    pub(crate) async fn lock_game(&self, game: &str) -> tokio::sync::OwnedMutexGuard<()> {
-        let lock = self
-            .games_in_work
-            .lock()
-            .unwrap()
-            .entry(game.to_string())
-            .or_default()
-            .clone();
-        lock.lock_owned().await
     }
 
     pub(crate) fn cached(&self, id: &str) -> PathBuf {
@@ -296,24 +291,6 @@ impl Agent {
         made
     }
 
-    /// The state to put back if writing fails: a fresh snapshot, or the base it equals.
-    pub(crate) async fn fallback(&self, game: &str) -> anyhow::Result<Option<(VersionMeta, PathBuf)>> {
-        if let Some(meta) = self.snapshot(game, Trigger::BeforeRestore, None).await? {
-            let blob = self.dirs.outbox().join(format!("{}.tar.zst", meta.id));
-            return Ok(Some((meta, blob)));
-        }
-        let Some(base) = self.store.base(game).await? else {
-            return Ok(None);
-        };
-        let pending = self.store.pending().await?;
-        if let Some(p) = pending.into_iter().find(|p| p.meta.id == base.version) {
-            return Ok(Some((p.meta, p.blob)));
-        }
-        let meta = self.client.meta(&base.version).await?;
-        let blob = self.blob_for(&meta).await?;
-        Ok(Some((meta, blob)))
-    }
-
     /// The prefix of `game` on this device, for a version with saves inside a prefix.
     pub fn prefix_for(&self, game: &str, meta: &VersionMeta) -> Result<Option<PathBuf>, GameProblem> {
         // A Switch game: the title's save folder in this device's emulator.
@@ -391,7 +368,7 @@ impl Agent {
 
     /// Install folders to recognise running games: the launchers' and Laufzeit's (the folder of
     /// each game's `.exe`, under the manifest's name for it).
-    pub fn install_dirs(&self) -> Vec<(String, PathBuf)> {
+    pub fn install_dirs(&self) -> InstallDirs {
         let mut dirs = self.scanner.install_dirs();
         for game in self.sources.laufzeit_games().unwrap_or_default() {
             let Some(folder) = game.exe.parent().filter(|f| f.components().count() > 1) else {
