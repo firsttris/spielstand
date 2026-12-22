@@ -23,6 +23,18 @@ pub fn note_every(state: &AppState) -> Duration {
     state.settings.silence / 5
 }
 
+/// `device` started `game`, or stopped. If it was gone before, the session noted last may have
+/// ended unseen (a flat battery, no network): then the same game is a new session.
+pub async fn started_or_stopped(state: &AppState, device: &str, game: Option<&str>) -> anyhow::Result<()> {
+    if game.is_some() && state.hub.take_return(device) {
+        sqlx::query("UPDATE devices SET playing_game = NULL, playing_since = NULL WHERE id = ?")
+            .bind(device)
+            .execute(&state.db)
+            .await?;
+    }
+    set_playing(state, device, game).await
+}
+
 /// `device` plays `game`, or nothing. Agents say it again whenever they connect: only a change
 /// starts the time anew and goes into the activity.
 pub async fn set_playing(state: &AppState, device: &str, game: Option<&str>) -> anyhow::Result<()> {

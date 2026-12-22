@@ -284,5 +284,5 @@ async fn report_presence(
     agent: Agent,
     Json(req): Json<PresenceReport>,
 ) -> ApiResult<()> {
-    Ok(presence::set_playing(&state, &agent.device_id, req.game.as_deref()).await?)
+    Ok(presence::started_or_stopped(&state, &agent.device_id, req.game.as_deref()).await?)
 }

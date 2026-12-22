@@ -91,6 +91,9 @@ pub async fn agent_from_token(state: &AppState, token: &str) -> Result<Agent, Ap
             .fetch_optional(&state.db)
             .await?;
     let (device_id, name, last_seen) = row.ok_or(AppError::Unauthorized)?;
+    if !presence::is_current(state, &device_id, last_seen.as_deref()) {
+        state.hub.note_return(&device_id);
+    }
     if !noted_just_now(last_seen.as_deref(), presence::note_every(state)) {
         sqlx::query("UPDATE devices SET last_seen = ? WHERE id = ?")
             .bind(db::now())
