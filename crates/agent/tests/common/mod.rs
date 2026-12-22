@@ -1,6 +1,7 @@
 #![allow(dead_code)]
 
 pub mod cli;
+pub mod front;
 
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
@@ -29,27 +30,30 @@ pub struct Server {
     pub state: AppState,
     pub cookie: String,
     pub dir: tempfile::TempDir,
-    /// The tokens of PCs whose uploads fail while everything else works, as behind a proxy that
+    /// What fails for which PC (path and token) while everything else works, as behind a proxy that
     /// limits the size of a request.
-    refused_uploads: RefusedUploads,
+    refused: Refused,
 }
 
-type RefusedUploads = Arc<Mutex<BTreeSet<String>>>;
+type Refused = Arc<Mutex<BTreeSet<(&'static str, String)>>>;
 
-async fn refuse_uploads(
-    axum::extract::State(refused): axum::extract::State<RefusedUploads>,
+async fn refuse(
+    axum::extract::State(refused): axum::extract::State<Refused>,
     request: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> axum::response::Response {
-    let is_upload = request.method() == axum::http::Method::POST
-        && request.uri().path() == spielstand_protocol::paths::VERSIONS;
     let token = request
         .headers()
         .get("authorization")
         .and_then(|h| h.to_str().ok())
         .and_then(|h| h.strip_prefix("Bearer "));
-    let refused = is_upload && token.is_some_and(|t| refused.lock().unwrap().contains(t));
-    if refused {
+    let is_refused = request.method() == axum::http::Method::POST
+        && token.is_some_and(|token| {
+            let refused = refused.lock().unwrap();
+            let is_meant = |(path, t): &(&str, String)| *path == request.uri().path() && t == token;
+            refused.iter().any(is_meant)
+        });
+    if is_refused {
         return axum::response::IntoResponse::into_response(axum::http::StatusCode::PAYLOAD_TOO_LARGE);
     }
     next.run(request).await
@@ -63,11 +67,8 @@ pub async fn server() -> Server {
     tokio::fs::create_dir_all(state.settings.tmp_dir()).await.unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
-    let refused_uploads = RefusedUploads::default();
-    let app = router(state.clone()).layer(axum::middleware::from_fn_with_state(
-        refused_uploads.clone(),
-        refuse_uploads,
-    ));
+    let refused = Refused::default();
+    let app = router(state.clone()).layer(axum::middleware::from_fn_with_state(refused.clone(), refuse));
     tokio::spawn(axum::serve(listener, app).into_future());
     let res = reqwest::Client::new()
         .post(format!("{url}/api/setup"))
@@ -88,7 +89,7 @@ pub async fn server() -> Server {
         state,
         cookie,
         dir,
-        refused_uploads,
+        refused,
     }
 }
 
@@ -311,11 +312,16 @@ pub fn exists(p: &Path) -> bool {
 impl Server {
     /// Whether uploads from `pc` go through; everything else does.
     pub fn accept_uploads(&self, pc: &Pc, accept: bool) {
-        let token = pc.agent.config.token.clone();
-        let mut refused = self.refused_uploads.lock().unwrap();
+        self.accept(spielstand_protocol::paths::VERSIONS, pc, accept);
+    }
+
+    /// Whether what `pc` posts to `path` goes through; everything else does.
+    pub fn accept(&self, path: &'static str, pc: &Pc, accept: bool) {
+        let meant = (path, pc.agent.config.token.clone());
+        let mut refused = self.refused.lock().unwrap();
         match accept {
-            true => refused.remove(&token),
-            false => refused.insert(token),
+            true => refused.remove(&meant),
+            false => refused.insert(meant),
         };
     }
 

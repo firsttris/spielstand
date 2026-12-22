@@ -1,20 +1,23 @@
 //! HTTP calls to the server.
 
-use std::{path::Path, time::Duration};
+use std::time::Duration;
 
-use futures::StreamExt;
 use spielstand_protocol::{
     AgentSettings, BackupOnlyRequest, BaseReport, CustomGame, DeviceReport, HeadsResponse, KnownRequest,
     KnownResponse, OverwriteReport, OwnPrefixChoice, PairRequest, PairResponse, PresenceReport,
-    PromoteOutcome, PromoteRequest, UploadOutcome, VersionMeta, paths,
+    PromoteOutcome, PromoteRequest, VersionMeta, paths,
 };
-use tokio::io::AsyncWriteExt;
+
+mod transfer;
+pub use transfer::{Patience, StoodStill};
 
 #[derive(Clone)]
 pub struct Client {
     http: reqwest::Client,
     server: String,
     token: String,
+    /// How long a package's transfer may stand still.
+    pub patience: Patience,
 }
 
 fn framed_prefix(meta: &VersionMeta) -> anyhow::Result<Vec<u8>> {
@@ -56,13 +59,13 @@ impl Client {
     pub fn new(server: &str, token: &str) -> Self {
         let http = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(5))
-            .timeout(Duration::from_secs(600))
             .build()
             .expect("http client");
         Self {
             http,
             server: server.trim_end_matches('/').to_string(),
             token: token.to_string(),
+            patience: Patience::default(),
         }
     }
 
@@ -76,18 +79,6 @@ impl Client {
 
     fn url(&self, path: &str) -> String {
         format!("{}{path}", self.server)
-    }
-
-    /// The agent binary the server hands out for this machine.
-    pub async fn agent_binary(&self) -> anyhow::Result<Vec<u8>> {
-        let path = format!("/download/agent/{}", std::env::consts::ARCH);
-        let res = self
-            .http
-            .get(self.url(&path))
-            .timeout(Duration::from_secs(300))
-            .send()
-            .await?;
-        Ok(ok(res).await?.bytes().await?.to_vec())
     }
 
     pub async fn pair(server: &str, req: &PairRequest) -> anyhow::Result<PairResponse> {
@@ -110,21 +101,6 @@ impl Client {
         Ok(ok(res).await?.json().await?)
     }
 
-    pub async fn upload(&self, meta: &VersionMeta, blob: &Path) -> anyhow::Result<UploadOutcome> {
-        let prefix = framed_prefix(meta)?;
-        let file = tokio::fs::File::open(blob).await?;
-        let body = futures::stream::once(async move { Ok::<_, std::io::Error>(bytes::Bytes::from(prefix)) })
-            .chain(tokio_util::io::ReaderStream::new(file));
-        let res = self
-            .http
-            .post(self.url(paths::VERSIONS))
-            .bearer_auth(&self.token)
-            .body(reqwest::Body::wrap_stream(body))
-            .send()
-            .await?;
-        Ok(ok(res).await?.json().await?)
-    }
-
     pub async fn meta(&self, id: &str) -> anyhow::Result<VersionMeta> {
         let res = self
             .http
@@ -134,29 +110,6 @@ impl Client {
             .send()
             .await?;
         Ok(ok(res).await?.json().await?)
-    }
-
-    /// Downloads a package to `target` (written to a temporary name first).
-    pub async fn download(&self, id: &str, target: &Path) -> anyhow::Result<()> {
-        let res = ok(self
-            .http
-            .get(self.url(&paths::version_blob(id)))
-            .bearer_auth(&self.token)
-            .send()
-            .await?)
-        .await?;
-        if let Some(dir) = target.parent() {
-            tokio::fs::create_dir_all(dir).await?;
-        }
-        let tmp = target.with_extension("partial");
-        let mut file = tokio::fs::File::create(&tmp).await?;
-        let mut stream = res.bytes_stream();
-        while let Some(chunk) = stream.next().await {
-            file.write_all(&chunk?).await?;
-        }
-        file.sync_all().await?;
-        tokio::fs::rename(&tmp, target).await?;
-        Ok(())
     }
 
     pub async fn promote(&self, id: &str, expected_head: Option<&str>) -> anyhow::Result<PromoteOutcome> {

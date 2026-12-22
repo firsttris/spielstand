@@ -44,6 +44,7 @@ impl Agent {
     pub async fn games_here(&self) -> Vec<String> {
         let mut games = self.store.tracked_games().await.unwrap_or_default();
         games.extend(self.problems.lock().unwrap().keys().cloned());
+        games.extend(self.held_back.lock().unwrap().keys().cloned());
         // A Switch game held by two emulators is backed up only once one is chosen: say so.
         let scanner = self.scanner.clone();
         let unclear = tokio::task::spawn_blocking(move || {
@@ -119,23 +120,35 @@ impl Agent {
             .collect();
         self.status.update(|s| s.problems = problems);
         self.refresh_status().await;
-        self.update_stellwerk(&report.games.iter().map(|g| g.game.clone()).collect::<Vec<_>>());
+        let (agent, games) = (
+            self.clone(),
+            report.games.iter().map(|g| g.game.clone()).collect::<Vec<_>>(),
+        );
+        tokio::task::spawn_blocking(move || agent.update_stellwerk(&games)).await?;
         self.client.report(&report).await?;
         Ok(report)
     }
 
-    /// The save files of every game Spielstand moves itself, for Stellwerk to leave alone.
+    /// The save files of every game Spielstand moves itself, for Stellwerk to leave alone; also
+    /// those of a game that is loaded only once it does.
     pub fn update_stellwerk(&self, games: &[String]) {
-        let Some(dir) = self.sources.stellwerk_dir.clone() else {
+        let installed = self
+            .sources
+            .stellwerk_dir
+            .as_deref()
+            .filter(|d| foreign::stellwerk_installed(d));
+        let Some(dir) = installed else {
             return;
         };
+        let is_moved = |game: &str| self.configured_mode(game) == SaveMode::Sync;
         let files: Vec<PathBuf> = games
             .iter()
-            .filter(|g| self.configured_mode(g) == SaveMode::Sync)
+            .filter(|g| is_moved(g))
             .flat_map(|g| disk::find(self.scanner.as_ref(), g).sources)
             .map(|s| disk::real_path(&s.path))
+            .chain(self.awaited_places(is_moved))
             .collect();
-        match foreign::write_drop_in(&dir, &foreign::drop_in(&files)) {
+        match foreign::write_drop_in(dir, &foreign::drop_in(&files)) {
             Ok(true) => tracing::info!("updated Stellwerk's exclusions"),
             Ok(false) => {}
             Err(e) => tracing::warn!("Stellwerk exclusions: {e:#}"),

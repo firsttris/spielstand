@@ -11,7 +11,8 @@
 //! own, with only the files and the database in common. Whatever changes a save here in the
 //! end is the agent loading the server's current state: a step that leaves the disk changed
 //! leaves it with exactly that, and while a game runs no step changes it. A PC's uploads can fail
-//! while the server answers everything else.
+//! while the server answers everything else, and so can its question whether the server knows a
+//! state.
 //!
 //! Old versions are also removed in between, at once or after their time in the trash. Only that
 //! may take a state away, never one that is in use, and an older save that comes back never
@@ -30,7 +31,7 @@ use std::{
 };
 
 use spielstand_agent::{Agent, Choice, Mode, pass::Pass, running};
-use spielstand_protocol::FileEntry;
+use spielstand_protocol::{FileEntry, paths};
 use spielstand_server::gc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,6 +53,8 @@ enum Op {
     Toggle(usize),
     /// The server begins or stops refusing the PC's uploads; everything else works.
     ToggleUploads(usize),
+    /// The server begins or stops failing to say whether it knows a state of the PC.
+    ToggleKnown(usize),
     /// The background service runs its catch-up.
     Background(usize),
     /// The file watcher saw a change and the files went quiet.
@@ -104,6 +107,7 @@ fn op(pcs: usize) -> impl Strategy<Value = Op> {
         1 => (0..pcs).prop_flat_map(|p| slot(p).prop_map(move |s| Op::Missed(p, s))),
         2 => (0..pcs).prop_map(Op::Toggle),
         1 => (0..pcs).prop_map(Op::ToggleUploads),
+        1 => (0..pcs).prop_map(Op::ToggleKnown),
         2 => (0..pcs).prop_map(Op::Background),
         2 => (0..pcs).prop_map(Op::Observe),
         2 => (0..pcs, 0..pcs).prop_map(|(a, b)| Op::Copy(a, b)),
@@ -148,6 +152,8 @@ struct World {
     online: Vec<bool>,
     /// Whose uploads go through.
     uploads: Vec<bool>,
+    /// Who learns whether the server knows a state.
+    known: Vec<bool>,
     /// Every state an agent must keep.
     written: Vec<String>,
     /// One pass per PC for the whole history: background syncs and observations share the
@@ -398,6 +404,7 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), Stri
         wrappers: vec![],
         online: vec![true; n],
         uploads: vec![true; n],
+        known: vec![true; n],
         written: vec![],
         unobserved: vec![Default::default(); n],
         states: vec![],
@@ -437,6 +444,10 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), Stri
             Op::ToggleUploads(p) => {
                 w.uploads[p] = !w.uploads[p];
                 w.server.accept_uploads(&w.pcs[p], w.uploads[p]);
+            }
+            Op::ToggleKnown(p) => {
+                w.known[p] = !w.known[p];
+                w.server.accept(paths::KNOWN, &w.pcs[p], w.known[p]);
             }
             Op::Background(p) if w.online[p] => {
                 let pass = w.passes[p].clone();
@@ -544,6 +555,7 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), Stri
     for p in 0..n {
         w.online[p] = true;
         w.server.accept_uploads(&w.pcs[p], true);
+        w.server.accept(paths::KNOWN, &w.pcs[p], true);
         let label = format!("final pc{p}");
         w.unasked_step(p, &label, sync_after_flush).await?;
     }

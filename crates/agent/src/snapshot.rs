@@ -174,7 +174,7 @@ async fn record(request: &Request<'_>, base: Option<Base>, capture: Captured) ->
         created_at: now,
         trigger: request.trigger,
         session_seconds: request.seconds,
-        content_hash: packed.content_hash.clone(),
+        content_hash: packed.content_hash,
         blob_sha256: packed.blob_sha256,
         blob_size: packed.blob_size,
         files: packed.files,
@@ -184,20 +184,13 @@ async fn record(request: &Request<'_>, base: Option<Base>, capture: Captured) ->
     };
     let target = request.dirs.outbox().join(format!("{id}.tar.zst"));
     blob.persist(&target)?;
-    if let Err(e) = request.store.enqueue(&meta, &target).await {
+    // The file before the row that names it, also after a power cut.
+    std::fs::File::open(&target)?.sync_all()?;
+    std::fs::File::open(request.dirs.outbox())?.sync_all()?;
+    if let Err(e) = request.store.record(&meta, &target).await {
         let _ = tokio::fs::remove_file(&target).await;
         return Err(e);
     }
-    request
-        .store
-        .set_base(
-            request.game,
-            &Base {
-                version: id,
-                content_hash: packed.content_hash,
-            },
-        )
-        .await?;
     Ok(meta)
 }
 

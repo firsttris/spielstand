@@ -13,7 +13,10 @@ use std::{
 
 use chrono::{SecondsFormat, Utc};
 use spielstand_protocol::VersionMeta;
-use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions};
+use sqlx::{
+    SqliteExecutor,
+    sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions},
+};
 
 #[derive(Clone)]
 pub struct Store {
@@ -37,6 +40,39 @@ pub struct Pending {
 
 fn now() -> String {
     Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true)
+}
+
+async fn write_base(db: impl SqliteExecutor<'_>, game: &str, base: &Base) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO bases (game, version, content_hash, updated_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT (game) DO UPDATE SET version = excluded.version, content_hash = excluded.content_hash,
+         updated_at = excluded.updated_at",
+    )
+    .bind(game)
+    .bind(&base.version)
+    .bind(&base.content_hash)
+    .bind(now())
+    .execute(db)
+    .await
+    .map(|_| ())
+}
+
+async fn write_waiting(
+    db: impl SqliteExecutor<'_>,
+    meta: &VersionMeta,
+    blob: &std::path::Path,
+) -> anyhow::Result<()> {
+    sqlx::query(
+        "INSERT OR IGNORE INTO outbox (id, game, meta_json, blob, created_at) VALUES (?, ?, ?, ?, ?)",
+    )
+    .bind(&meta.id)
+    .bind(&meta.game)
+    .bind(serde_json::to_string(meta)?)
+    .bind(blob.to_string_lossy().to_string())
+    .bind(now())
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 impl Store {
@@ -102,19 +138,36 @@ impl Store {
     }
 
     pub async fn set_base(&self, game: &str, base: &Base) -> anyhow::Result<()> {
-        sqlx::query(
-            "INSERT INTO bases (game, version, content_hash, updated_at) VALUES (?, ?, ?, ?)
-             ON CONFLICT (game) DO UPDATE SET version = excluded.version, content_hash = excluded.content_hash,
-             updated_at = excluded.updated_at",
-        )
-        .bind(game)
-        .bind(&base.version)
-        .bind(&base.content_hash)
-        .bind(now())
-        .execute(&self.pool)
-        .await?;
+        write_base(&self.pool, game, base).await?;
         self.changed();
         Ok(())
+    }
+
+    /// A new version of what the disk holds: it waits for its upload and is the game's base,
+    /// both or neither.
+    pub async fn record(&self, meta: &VersionMeta, blob: &std::path::Path) -> anyhow::Result<()> {
+        let base = Base {
+            version: meta.id.clone(),
+            content_hash: meta.content_hash.clone(),
+        };
+        let mut tx = self.pool.begin().await?;
+        write_waiting(&mut *tx, meta, blob).await?;
+        write_base(&mut *tx, &meta.game, &base).await?;
+        tx.commit().await?;
+        self.changed();
+        Ok(())
+    }
+
+    /// Whether the package of version `id` may be needed on this PC: it is a game's base, or it
+    /// waits for its upload.
+    pub async fn needs_package(&self, id: &str) -> anyhow::Result<bool> {
+        let (needed,): (bool,) = sqlx::query_as(
+            "SELECT EXISTS (SELECT 1 FROM bases WHERE version = ?1) OR EXISTS (SELECT 1 FROM outbox WHERE id = ?1)",
+        )
+        .bind(id)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(needed)
     }
 
     pub async fn tracked_games(&self) -> anyhow::Result<Vec<String>> {
@@ -138,16 +191,7 @@ impl Store {
     }
 
     pub async fn enqueue(&self, meta: &VersionMeta, blob: &std::path::Path) -> anyhow::Result<()> {
-        sqlx::query(
-            "INSERT OR IGNORE INTO outbox (id, game, meta_json, blob, created_at) VALUES (?, ?, ?, ?, ?)",
-        )
-        .bind(&meta.id)
-        .bind(&meta.game)
-        .bind(serde_json::to_string(meta)?)
-        .bind(blob.to_string_lossy().to_string())
-        .bind(now())
-        .execute(&self.pool)
-        .await?;
+        write_waiting(&self.pool, meta, blob).await?;
         self.changed();
         Ok(())
     }
@@ -183,16 +227,20 @@ impl Store {
         Ok(n)
     }
 
-    /// Forgets a version the server refused: out of the outbox, its later versions that are
+    /// Forgets a version the server refused, or whose package is gone: out of the outbox, its later versions that are
     /// still waiting point to its parent instead, and when the disk was based on it, the game
     /// is based on that parent again (an empty version: on nothing) with an empty content hash,
     /// which no disk matches, so the next snapshot packs the save files anew.
     pub async fn forget_refused(&self, refused: &VersionMeta) -> anyhow::Result<()> {
         let mut tx = self.pool.begin().await?;
-        sqlx::query("DELETE FROM outbox WHERE id = ?")
+        let left = sqlx::query("DELETE FROM outbox WHERE id = ?")
             .bind(&refused.id)
             .execute(&mut *tx)
             .await?;
+        if left.rows_affected() == 0 {
+            // Another flow or process was first, or it arrived after all.
+            return Ok(());
+        }
         let rows: Vec<(String, String)> = sqlx::query_as("SELECT id, meta_json FROM outbox WHERE game = ?")
             .bind(&refused.game)
             .fetch_all(&mut *tx)

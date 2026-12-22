@@ -23,6 +23,7 @@ fn fast() -> Timings {
         rewatch: Duration::from_millis(500),
         reconnect_min: Duration::from_millis(100),
         reconnect_max: Duration::from_millis(200),
+        ..Timings::default()
     }
 }
 

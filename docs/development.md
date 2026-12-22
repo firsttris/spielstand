@@ -1,6 +1,6 @@
 # Development
 
-Requires Rust (stable) and [Bun](https://bun.com) 1.4 (the version in `packageManager` of web/package.json).
+Requires Rust (stable) and [Bun](https://bun.com) 1.5 (the version in `packageManager` of web/package.json).
 
 ```bash
 git clone https://github.com/firsttris/spielstand && cd spielstand
@@ -53,7 +53,13 @@ docker/       the image: server, agent binaries, rclone
   written by the flows; `tray/` shows it as a StatusNotifierItem with a dbusmenu on zbus (`view.rs`
   is the pure part, `icon.rs` draws the pixmaps, `watcher.rs` registers with the panel whenever it
   appears).
-  The watcher, the server's pushes and the catch-up run as separate tasks; each flow holds its
+  `outbox.rs` sends what waits: a flow only its own game's versions (it holds that game's lock), the
+  service all of them, and a failure ends the turn of its game, not of the others.
+  `client/transfer.rs` moves packages and gives up when nothing moves, not after a total time.
+  `expiry.rs` removes old packages and trash, `held_back.rs` checks a first load for other sync
+  programs, `conflicts.rs` announces a conflict once. `connection.rs` is the live connection: it
+  hands messages to a task of their own, so that work neither delays a ping nor ends with it.
+  The watcher, the server's pushes, the scan, the end of a session and the catch-up run as separate tasks; each flow holds its
   game's lock (`lock_game`), so none decides on what another one has only half done. The launch
   wrapper and the command line are processes of their own, so that lock is also a `flock` on a file
   (`locks.rs`), which the kernel lets go of however a process ends. A flow over
@@ -126,7 +132,8 @@ docker/       the image: server, agent binaries, rclone
   sidebar (a bar on small screens) with language and theme (`components/app-switches.tsx`,
   `lib/theme.ts`) and the status box, built like Haul's and Namarr's; the login card has the same head.
 - **Ludusavi** is used as a library, pinned to one version (`ludusavi = "=0.31.0"`), behind the
-  `Scanner` trait in `agent/src/engine.rs` with tests against the real crate.
+  `Scanner` trait in `agent/src/engine.rs` with tests against the real crate; `engine/manifest.rs`
+  says when its manifest is downloaded.
 
 The types in `web/src/bindings` are generated:
 
@@ -149,8 +156,8 @@ cargo test -p spielstand-protocol --features ts
 
 The simulation checks the central promise: whatever happens, every state a game's saves were ever
 in on any PC is still a version. Each PC has two agents there, the service and the launch wrapper,
-with only the files and the database in common; uploads can fail while the server answers
-everything else; a step that changes a disk must leave it with the server's current state, and none
+with only the files and the database in common; uploads, and the question whether the server knows a
+state, can fail while it answers everything else; a step that changes a disk must leave it with the server's current state, and none
 may change it while the game runs. It also clicks the web UI's conflict chooser, sometimes on a
 view that is out of date: a choice or "keep both" must go through exactly when nothing changed
 since, and "keep both" must hold each file as the side that changed it. In between, retention

@@ -131,7 +131,7 @@ impl Agent {
         if let Err(e) = self.client.report_base(&meta.game, &meta.id).await {
             tracing::warn!("report base: {e:#}");
         }
-        let _ = self.flush().await;
+        self.send_of(&meta.game).await;
         Ok(())
     }
 

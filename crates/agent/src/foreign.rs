@@ -6,20 +6,27 @@
 //! Stellwerk agent turns each path into an anchored Syncthing pattern for the folder it is in.
 //! Whether a file is excluded is read back from the folder's `.stignore`, which Syncthing writes.
 
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 
 use spielstand_protocol::ForeignSync;
+
+use crate::disk::real_path;
 
 /// Syncthing's folder marker.
 const MARKER: &str = ".stfolder";
 const DROP_IN: &str = "spielstand.list";
 
+/// Every Syncthing folder `path` lies in, the innermost first: one can lie in another.
+fn syncthing_folders(path: &Path) -> impl Iterator<Item = &Path> {
+    path.ancestors().skip(1).filter(|dir| dir.join(MARKER).is_dir())
+}
+
 /// The root of the Syncthing folder `path` lies in.
 pub fn syncthing_folder(path: &Path) -> Option<PathBuf> {
-    path.ancestors()
-        .skip(1)
-        .find(|dir| dir.join(MARKER).is_dir())
-        .map(Path::to_path_buf)
+    syncthing_folders(path).next().map(Path::to_path_buf)
 }
 
 /// A path relative to a Syncthing folder as a pattern that matches exactly that path: rooted
@@ -69,20 +76,50 @@ pub fn stellwerk_installed(dir: &Path) -> bool {
     dir.join("agent.json").is_file()
 }
 
-/// Another program syncing the folder `files` lie in, and whether all of them are excluded.
-pub fn check(files: &[PathBuf], stellwerk: bool) -> Option<ForeignSync> {
-    let folder = files.iter().find_map(|f| syncthing_folder(f))?;
+/// The files in each Syncthing folder, by their real paths: Syncthing does not follow links, so a
+/// file is synced where it really is, whatever path leads there.
+fn by_folder(files: &[PathBuf]) -> BTreeMap<PathBuf, Vec<PathBuf>> {
+    let mut folders_of: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
+    let mut found: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
+    for file in files.iter().map(|f| real_path(f)) {
+        let dir = file.parent().unwrap_or(&file).to_path_buf();
+        let folders = folders_of
+            .entry(dir)
+            .or_insert_with(|| syncthing_folders(&file).map(Path::to_path_buf).collect());
+        for folder in folders {
+            found.entry(folder.clone()).or_default().push(file.clone());
+        }
+    }
+    found
+}
+
+fn all_excluded(folder: &Path, files: &[PathBuf]) -> bool {
     let lines: Vec<String> = std::fs::read_to_string(folder.join(".stignore"))
         .map(|t| t.lines().map(str::to_string).collect())
         .unwrap_or_default();
-    let all = files
+    files.iter().all(|f| excluded(f, folder, &lines))
+}
+
+/// Another program syncing a folder some of `files` lie in, or will once they are written, and
+/// whether they are excluded there. With several folders, one where they are not comes first.
+pub fn check(files: &[PathBuf], stellwerk: bool) -> Option<ForeignSync> {
+    let (folder, excluded) = by_folder(files)
+        .into_iter()
+        .map(|(folder, files)| {
+            let excluded = all_excluded(&folder, &files);
+            (folder, excluded)
+        })
+        .min_by_key(|(_, excluded)| *excluded)?;
+    // As the person knows it, if their path leads there without a link in between.
+    let shown = files
         .iter()
-        .filter(|f| f.starts_with(&folder))
-        .all(|f| excluded(f, &folder, &lines));
+        .filter_map(|f| syncthing_folder(f))
+        .find(|f| real_path(f) == folder)
+        .unwrap_or(folder);
     Some(ForeignSync {
         tool: if stellwerk { "stellwerk" } else { "syncthing" }.into(),
-        folder: folder.display().to_string(),
-        excluded: all,
+        folder: shown.display().to_string(),
+        excluded,
     })
 }
 
@@ -190,6 +227,49 @@ mod tests {
             !check(&[save, other], false).unwrap().excluded,
             "every file must be excluded"
         );
+    }
+
+    /// Two folders of a game in two Syncthing folders: both must leave them out.
+    #[test]
+    fn a_save_in_a_second_syncthing_folder_counts_too() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (a, b) = (tmp.path().join("A"), tmp.path().join("B"));
+        syncthing_folder_with(&a, "/G\n");
+        syncthing_folder_with(&b, "");
+        let files = [a.join("G/1.sav"), b.join("G/2.sav")];
+        let found = check(&files, false).unwrap();
+        assert_eq!((found.folder, found.excluded), (b.display().to_string(), false));
+        syncthing_folder_with(&b, "/G\n");
+        assert!(check(&files, false).unwrap().excluded);
+    }
+
+    /// One Syncthing folder in another: both sync what lies in the inner one.
+    #[test]
+    fn a_save_in_nested_syncthing_folders_must_be_left_out_of_both() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (outer, inner) = (tmp.path().join("all"), tmp.path().join("all/games"));
+        syncthing_folder_with(&outer, "");
+        syncthing_folder_with(&inner, "/G\n");
+        let files = [inner.join("G/1.sav")];
+        assert!(!check(&files, false).unwrap().excluded);
+        syncthing_folder_with(&outer, "/games/G\n");
+        assert!(check(&files, false).unwrap().excluded);
+    }
+
+    /// `~/saves` is a link to `/mnt/sync/saves`, and `/mnt/sync` is the Syncthing folder.
+    #[test]
+    fn a_save_reached_through_a_link_into_a_syncthing_folder_is_found() {
+        let tmp = tempfile::tempdir().unwrap();
+        let sync = tmp.path().join("mnt/sync");
+        std::fs::create_dir_all(sync.join("saves")).unwrap();
+        syncthing_folder_with(&sync, "");
+        let link = tmp.path().join("saves");
+        std::os::unix::fs::symlink(sync.join("saves"), &link).unwrap();
+        // Also one that is not there yet
+        let files = [link.join("G/1.sav")];
+        assert!(!check(&files, false).unwrap().excluded);
+        syncthing_folder_with(&sync, "/saves/G/1.sav\n");
+        assert!(check(&files, false).unwrap().excluded);
     }
 
     #[test]

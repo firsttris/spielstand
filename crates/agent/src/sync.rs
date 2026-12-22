@@ -13,8 +13,10 @@ use spielstand_protocol::{HeadsResponse, Trigger, UploadStatus};
 
 use crate::{
     agent::{Agent, sync_mode},
+    client::Refused,
     disk,
     gate::{self, Refusal},
+    outbox::LAUNCH_TRANSFER,
     pass::Pass,
     restore::Cause,
     status,
@@ -148,7 +150,7 @@ impl Agent {
     ) -> anyhow::Result<Outcome> {
         let _working = self.lock_game(game, mode).await?;
         for n in 0..DECISIONS {
-            let _ = self.flush().await;
+            self.send_of(game).await;
             // Before the heads: a version confirmed after this read may be missing in them.
             let base = self.store.base_and_unsent(game).await?;
             let Ok((heads, fresh)) = self.heads_in(pass).await else {
@@ -170,8 +172,7 @@ impl Agent {
                 Step::Done(outcome) => {
                     let version = |b: Option<Base>| b.map(|b| b.version);
                     let moved = version(self.store.base(game).await?) != version(base.map(|(b, _)| b));
-                    self.status
-                        .set_conflict(game, status::conflict_after(&outcome, was_open, moved));
+                    self.note_conflict(game, status::conflict_after(&outcome, was_open, moved));
                     return Ok(outcome);
                 }
                 Step::Again => {
@@ -208,9 +209,19 @@ impl Agent {
         };
         let save_mode = save_mode.unwrap_or_else(|| sync_mode(self.mode_with(game, &files).0));
         let head = asked.heads.heads.get(game);
-        let planned = self
+        let planned = match self
             .plan(game, asked, disk.content_hash.as_deref(), save_mode)
-            .await;
+            .await
+        {
+            Ok(planned) => planned,
+            Err(e) => {
+                // Whether the disk holds a state of its own or an older one again is not known:
+                // kept like without the server, and nothing decided by it.
+                tracing::warn!("{game}: whether the server knows this state: {e:#}");
+                self.snapshot(game, Trigger::CatchUp, None).await?;
+                return Ok(Step::Done(Outcome::Offline));
+            }
+        };
         let cloud = self.scanner.steam_cloud(game) && !self.config.restore_steam_cloud_games;
         // Heads a pass fetched a while ago may be older than what another process of this PC
         // uploaded since (the launch wrapper): never load, or ask a question, by those.
@@ -246,15 +257,21 @@ impl Agent {
     }
 
     /// The plan for a disk with content `disk`, after asking the server whether it knows it.
-    async fn plan(&self, game: &str, asked: Asked<'_>, disk: Option<&str>, save_mode: SyncMode) -> Plan {
+    async fn plan(
+        &self,
+        game: &str,
+        asked: Asked<'_>,
+        disk: Option<&str>,
+        save_mode: SyncMode,
+    ) -> anyhow::Result<Plan> {
         let base = asked.base.map(|(b, _)| b);
         let head = asked.heads.heads.get(game);
         let known = match disk.filter(|d| Some(*d) != base.map(|b| b.content_hash.as_str())) {
-            Some(hash) => self
-                .client
-                .known(game, hash, base.map(|b| b.version.as_str()))
-                .await
-                .ok(),
+            Some(hash) => Some(
+                self.client
+                    .known(game, hash, base.map(|b| b.version.as_str()))
+                    .await?,
+            ),
             None => None,
         };
         let local = Local {
@@ -280,7 +297,7 @@ impl Agent {
                 is_open_branch: k.is_open_branch,
             })
         });
-        plan::plan(local, known, remote, save_mode)
+        Ok(plan::plan(local, known, remote, save_mode))
     }
 
     /// The disk turned out to hold a version the server knows: remembers it, and says so if that
@@ -289,9 +306,13 @@ impl Agent {
         let (Some(version), Some(hash)) = (&planned.adopt, disk) else {
             return Ok(());
         };
-        self.adopt(game, version, hash).await?;
+        // Before the base says that the disk holds that version: from then on nothing shows that it
+        // replaced a newer one.
         if let Some(lost) = &planned.overwritten {
-            self.client.overwritten(game, lost, version).await?;
+            self.report_overwritten(game, lost, version).await?;
+        }
+        self.adopt(game, version, hash).await?;
+        if planned.overwritten.is_some() {
             self.ui
                 .info(
                     &format!("{game}: älterer Spielstand eingespielt"),
@@ -303,19 +324,26 @@ impl Agent {
         Ok(())
     }
 
+    async fn report_overwritten(&self, game: &str, lost: &str, found: &str) -> anyhow::Result<()> {
+        match self.client.overwritten(game, lost, found).await {
+            // It will not take it next time either (it no longer has that version).
+            Err(e) if e.downcast_ref::<Refused>().is_some_and(|r| r.status == 400) => {
+                tracing::warn!("{game}: replaced by an older state, not reported: {e:#}");
+                Ok(())
+            }
+            reported => reported,
+        }
+    }
+
     async fn upload_change(&self, game: &str, head: String) -> anyhow::Result<Outcome> {
         self.snapshot(game, Trigger::CatchUp, None).await?;
-        let results = match self.flush().await {
-            Ok(results) => results,
-            Err(e) if self.is_unsent(game).await? => {
-                tracing::warn!("{game}: waits for its upload: {e:#}");
-                return Ok(Outcome::WaitsForUpload);
-            }
-            // Stopped at another game's version, after this one's
-            Err(_) => vec![],
-        };
-        Ok(match results.iter().find(|(m, _)| m.game == game) {
-            Some((_, UploadStatus::Branch)) => Outcome::Conflict { head },
+        let sent = self.send_of(game).await;
+        if let Some(e) = &sent.failed {
+            tracing::warn!("{game}: waits for its upload: {e:#}");
+            return Ok(Outcome::WaitsForUpload);
+        }
+        Ok(match sent.status_of(game) {
+            Some(UploadStatus::Branch) => Outcome::Conflict { head },
             _ => Outcome::Uploaded,
         })
     }
@@ -329,7 +357,15 @@ impl Agent {
     }
 
     async fn fast_forward(&self, game: &str, mode: Mode, version: String) -> anyhow::Result<Step> {
-        match self.load(game, &version, mode, Cause::FastForward).await {
+        if self.is_held_back(game, &version).await? {
+            // As if it were only backed up here: nothing to do.
+            return Ok(Step::Done(Outcome::UpToDate));
+        }
+        let loaded = self.load(game, &version, mode, Cause::FastForward).await;
+        if loaded.is_ok() {
+            self.no_longer_held_back(game);
+        }
+        match loaded {
             Ok(()) => Ok(Step::Done(Outcome::Loaded(version))),
             Err(e) => match gate::refusal(&e) {
                 Some(Refusal::GameRuns) => Ok(Step::Done(Outcome::GameRuns)),
@@ -342,18 +378,13 @@ impl Agent {
     /// Both sides changed: keeps this PC's state as a version, then asks if there is someone to.
     async fn on_conflict(&self, game: &str, mode: Mode, head: &str, other: &str) -> anyhow::Result<Outcome> {
         self.snapshot(game, Trigger::CatchUp, None).await?;
-        let _ = self.flush().await;
+        self.send_of(game).await;
         if self.is_unsent(game).await? {
             // The server cannot offer this PC's state as a choice yet.
             return Ok(Outcome::WaitsForUpload);
         }
         if mode == Mode::Background {
-            self.ui
-                .info(
-                    &format!("{game}: auf zwei PCs gespielt"),
-                    "Beide Stände sind gesichert. Wähle in der Web-UI, wie es weitergeht.",
-                )
-                .await;
+            self.announce_conflict(game).await;
             return Ok(Outcome::Conflict {
                 head: head.to_string(),
             });
@@ -397,8 +428,7 @@ impl Agent {
         }
         let outcome = self.resolve(game, Mode::Manual, choice, &head.id).await?;
         // Like a flow: the tray follows (it is open still only if the head moved meanwhile).
-        self.status
-            .set_conflict(game, status::conflict_after(&outcome, true, false));
+        self.note_conflict(game, status::conflict_after(&outcome, true, false));
         Ok(Some(outcome))
     }
 
@@ -438,7 +468,11 @@ impl Agent {
             self.ui.warn_playing_elsewhere(game, device).await;
         }
         let _ = self.client.presence(Some(game)).await;
-        let synced = self.sync_game(game, Mode::Launch).await;
+        let launching = Self {
+            transfer_limit: Some(LAUNCH_TRANSFER),
+            ..self.clone()
+        };
+        let synced = launching.sync_game(game, Mode::Launch).await;
         if let Err(e) = &synced {
             tracing::error!("{game}: before start: {e:#}");
         }
@@ -453,10 +487,7 @@ impl Agent {
         let _working = self.lock_game(game, Mode::Manual).await?;
         let made = self.snapshot(game, Trigger::Session, Some(seconds)).await?;
         let _ = self.client.presence(None).await;
-        if made.is_none() && self.store.pending_count().await? == 0 {
-            return Ok(Outcome::UpToDate);
-        }
-        let mut flushed = self.flush().await;
+        let mut sent = self.send_of(game).await;
         // The server refused this game's package: pack the files again, under the lock held here
         if self.needs_repack(game).await?
             && self
@@ -464,26 +495,19 @@ impl Agent {
                 .await?
                 .is_some()
         {
-            flushed = self.flush().await;
+            sent = self.send_of(game).await;
         }
-        match flushed {
-            Ok(results) if made.is_none() && !results.iter().any(|(m, _)| m.game == game) => {
-                Ok(Outcome::UpToDate)
+        if sent.failed.is_some() {
+            return Ok(Outcome::Offline);
+        }
+        Ok(match sent.status_of(game) {
+            None if made.is_none() => Outcome::UpToDate,
+            Some(UploadStatus::Branch) => {
+                self.note_conflict(game, Some(true));
+                self.announce_conflict(game).await;
+                Outcome::Conflict { head: String::new() }
             }
-            Ok(results) => Ok(match results.iter().find(|(m, _)| m.game == game) {
-                Some((_, UploadStatus::Branch)) => {
-                    self.status.set_conflict(game, Some(true));
-                    self.ui
-                        .info(
-                            &format!("{game}: auf zwei PCs gespielt"),
-                            "Beide Stände sind gesichert. Wähle in der Web-UI, wie es weitergeht.",
-                        )
-                        .await;
-                    Outcome::Conflict { head: String::new() }
-                }
-                _ => Outcome::Uploaded,
-            }),
-            Err(_) => Ok(Outcome::Offline),
-        }
+            _ => Outcome::Uploaded,
+        })
     }
 }

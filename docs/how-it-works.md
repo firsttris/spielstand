@@ -33,7 +33,7 @@ different.
 2. **Write atomically.** New files are written next to the old ones, checked against their hashes and
    only then renamed into place, and only if the disk still holds what was just backed up; if it
    changed meanwhile, the agent looks again and decides anew. Files the version does not have go to
-   the agent's trash, not away, and so does a file in a target's place that is in no version. If
+   the agent's trash (kept for 30 days), not away, and so does a file in a target's place that is in no version. If
    anything fails, the previous state is put back.
 3. **Decide by ancestry, never by clocks.** Each PC remembers which version it last had (its *base*)
    and what its saves looked like then. That gives four cases:
@@ -176,9 +176,12 @@ Two programs that both sync the same save files fight each other. The agent chec
 folder:
 
 - **Syncthing**: if the save lies in a Syncthing folder and is not excluded in its `.stignore`, the
-  game is backed up only on that PC, and the web UI shows the folder and why.
+  game is backed up only on that PC, and the web UI shows the folder and why. Where a link leads
+  is what counts, and with saves in several Syncthing folders each must leave them out. A new
+  PC is checked before the first load: the state waits until the folder it goes to leaves it out.
 - **[Stellwerk](https://github.com/firsttris/stellwerk)**: Spielstand writes the save folders of every
-  game it synchronizes to `~/.local/share/stellwerk-agent/ignore.d/spielstand.list`; Stellwerk then
+  game it synchronizes, also of one that is not loaded here yet for the reason above, to
+  `~/.local/share/stellwerk-agent/ignore.d/spielstand.list`; Stellwerk then
   leaves them out, so it syncs the game and the prefix and Spielstand the saves.
 
 ## Conflicts

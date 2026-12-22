@@ -411,3 +411,27 @@ async fn an_older_state_over_one_that_waits_for_its_upload_is_noticed_once_that_
     assert_eq!(desktop.read_save().as_deref(), Some("v2"));
     assert_eq!(desktop.ui.notices.lock().unwrap().len(), 1, "it said so");
 }
+
+/// A new PC has no save yet, and the folder it goes to is one Syncthing keeps in step.
+#[tokio::test]
+async fn the_first_load_into_a_folder_another_program_syncs_waits_until_it_is_left_out() {
+    let s = server().await;
+    let desktop = pc(&s, "desktop", false).await;
+    desktop.write_save("v1");
+    desktop.agent.after_session(GAME, 60).await.unwrap();
+    let deck = pc(&s, "deck", false).await;
+    let synced = deck.home.join(".local/share");
+    std::fs::create_dir_all(synced.join(".stfolder")).unwrap();
+
+    let sync = async || deck.agent.sync_game(GAME, Mode::Background).await.unwrap();
+    assert_eq!(sync().await, Outcome::UpToDate);
+    assert_eq!(deck.read_save(), None);
+    let (mode, foreign) = deck.agent.reported_mode(GAME);
+    assert_eq!(mode, SaveMode::Backup, "the web UI shows why");
+    assert!(foreign.is_some_and(|f| !f.excluded));
+
+    std::fs::write(synced.join(".stignore"), "/EldenRing\n").unwrap();
+    assert!(matches!(sync().await, Outcome::Loaded(_)));
+    assert_eq!(deck.read_save().as_deref(), Some("v1"));
+    assert_eq!(deck.agent.reported_mode(GAME).0, SaveMode::Sync);
+}
