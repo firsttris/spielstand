@@ -283,7 +283,7 @@ pub async fn pc_with_scanner(
 /// Every save content the server holds for the game, across all versions a person can load.
 pub async fn server_contents(server: &Server, game: &str) -> Vec<String> {
     let rows: Vec<(String,)> =
-        sqlx::query_as("SELECT id FROM versions WHERE game = ? AND deleted_at IS NULL")
+        sqlx::query_as("SELECT id FROM versions WHERE game = ? AND deleted_at IS NULL ORDER BY rowid")
             .bind(game)
             .fetch_all(&server.state.db)
             .await
