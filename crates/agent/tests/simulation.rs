@@ -14,6 +14,10 @@
 //! while the server answers everything else, and so can its question whether the server knows a
 //! state.
 //!
+//! The power can go in the middle of a load: whichever agent comes first afterwards, the mixture it
+//! left never becomes a version; the disk has the whole state from before again, unless something
+//! else changed the saves meanwhile.
+//!
 //! Old versions are also removed in between, at once or after their time in the trash. Only that
 //! may take a state away, never one that is in use, and an older save that comes back never
 //! becomes the current state unless a game wrote it or a person chose it. A version loaded by hand
@@ -23,12 +27,12 @@
 
 mod common;
 
-use common::{GAME, Pc, pc, server, server_contents};
+use common::{GAME, Pc, STAGED, WRITTEN, pc, server, server_contents};
 use proptest::prelude::*;
 use spielstand_core::{pack::sha256_hex, retention::Policy};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    sync::Arc,
+    sync::{Arc, atomic::Ordering},
 };
 
 use spielstand_agent::{Agent, Choice, Mode, pass::Pass, running};
@@ -56,6 +60,10 @@ enum Op {
     ToggleUploads(usize),
     /// The server begins or stops failing to say whether it knows a state of the PC.
     ToggleKnown(usize),
+    /// Someone plays in every slot on the second PC. Then an agent of the first one syncs, and
+    /// if it loads a state the power goes: before anything is written, or with the slots marked
+    /// here still as they were.
+    PowerCut(usize, usize, Process, Option<[bool; SLOTS]>),
     /// The background service runs its catch-up.
     Background(usize),
     /// The file watcher saw a change and the files went quiet.
@@ -98,6 +106,10 @@ fn choice() -> impl Strategy<Value = Choice> {
     prop_oneof![Just(Choice::Mine), Just(Choice::Theirs), Just(Choice::NoAnswer)]
 }
 
+fn process() -> impl Strategy<Value = Process> {
+    prop_oneof![Just(Process::Service), Just(Process::Wrapper)]
+}
+
 /// Mostly the PC's own slot (two people, one slot each), sometimes the other one.
 fn slot(p: usize) -> impl Strategy<Value = usize> {
     prop_oneof![3 => Just(p % SLOTS), 1 => Just((p + 1) % SLOTS)]
@@ -113,6 +125,8 @@ fn op(pcs: usize) -> impl Strategy<Value = Op> {
         1 => (0..pcs).prop_map(Op::ToggleUploads),
         2 => (0..pcs, 0..8usize).prop_map(|(p, k)| Op::LoadByHand(p, k)),
         1 => (0..pcs).prop_map(Op::ToggleKnown),
+        2 => (0..pcs, 0..pcs, process(), proptest::option::weighted(0.8, any::<[bool; SLOTS]>()))
+            .prop_map(|(p, other, process, old)| Op::PowerCut(p, other, process, old)),
         2 => (0..pcs).prop_map(Op::Background),
         2 => (0..pcs).prop_map(Op::Observe),
         2 => (0..pcs, 0..pcs).prop_map(|(a, b)| Op::Copy(a, b)),
@@ -171,6 +185,11 @@ struct World {
     states: Vec<Slots>,
     /// Versions a PC had not sent when it loaded another one by hand.
     set_aside: BTreeSet<String>,
+    /// The saves the loads that were cut off found, per PC: an agent may put them back. Several when
+    /// the power went again before the first one was settled.
+    cut_off: Vec<Vec<BTreeMap<String, String>>>,
+    /// Every mixture such a load left, which must never be a version.
+    mixtures: Vec<BTreeMap<String, String>>,
     /// What the conflict chooser shows: the game's detail when it was opened.
     shown: Option<serde_json::Value>,
 }
@@ -215,6 +234,8 @@ impl World {
                 std::fs::remove_file(file).unwrap();
             }
         }
+        // A state of its own now, whatever it was before.
+        self.mixtures.retain(|m| *m != state);
     }
 
     /// [`World::agent_step`], after which no older save may be the current state: something else
@@ -260,7 +281,7 @@ impl World {
                 self.written.push(content.clone());
             }
         }
-        if !before.is_empty() && !self.states.contains(&before) {
+        if !before.is_empty() && !self.states.contains(&before) && !self.mixtures.contains(&before) {
             self.states.push(before.clone());
         }
         one_side_per_line(&self.server)
@@ -289,7 +310,8 @@ impl World {
     {
         let before = self.kept_step((p, process), label, step).await?;
         let after = self.pcs[p].read_slots();
-        if after == before {
+        let put_back = std::mem::take(&mut self.cut_off[p]).contains(&after);
+        if after == before || put_back {
             return Ok(());
         }
         if self.run == Run::Backup {
@@ -386,6 +408,77 @@ async fn play(
     Ok(())
 }
 
+/// An agent dies during a load; `old` are the slots it had not come to, `None`: it had not
+/// begun. Without a newer state to load this is a sync like any other.
+async fn power_cut(
+    w: &mut World,
+    (p, process): (usize, Process),
+    old: Option<[bool; SLOTS]>,
+    label: &str,
+) -> Result<(), String> {
+    let unsettled = w.cut_off[p].clone();
+    let found = w.pcs[p].read_slots();
+    let died = w.pcs[p].cut_power_at(if old.is_some() { WRITTEN } else { STAGED });
+    let synced = died.clone();
+    w.agent_step((p, process), label, |a| async move {
+        match process {
+            Process::Service => a.sync_game(GAME, Mode::Background).await,
+            Process::Wrapper => Ok(a.prepare_launch(GAME).await),
+        }
+        .map(|_| ())
+        .or_else(|e| match synced.load(Ordering::SeqCst) {
+            true => Ok(()),
+            false => Err(format!("{e:#}")),
+        })
+    })
+    .await?;
+    w.pcs[p].power_is_back();
+    if !died.load(Ordering::SeqCst) {
+        return Ok(());
+    }
+    let loaded = w.pcs[p].read_slots();
+    // What the load replaced is only known here if no other one was cut off before it; then the
+    // disk is left as the agent left it.
+    let old = old.filter(|_| unsettled.is_empty());
+    for slot in (0..SLOTS).filter(|slot| old.is_some_and(|old| old[*slot])) {
+        let file = w.pcs[p].slot_file(slot);
+        let name = file.file_name().unwrap().to_string_lossy().to_string();
+        match found.get(&name) {
+            Some(content) => std::fs::write(file, content).unwrap(),
+            None => drop(std::fs::remove_file(file)),
+        }
+    }
+    let left = w.pcs[p].read_slots();
+    // One of the two may be a state someone made before by copying.
+    if left != found && left != loaded && version_with(&w.server, &left).await.is_none() {
+        w.mixtures.push(left);
+    }
+    w.cut_off[p] = [unsettled, vec![found]].concat();
+    Ok(())
+}
+
+/// The version that holds exactly `slots`.
+async fn version_with(s: &common::Server, slots: &Slots) -> Option<String> {
+    let wanted: Slots = slots
+        .iter()
+        .map(|(name, content)| (name.clone(), sha256_hex(content.as_bytes())))
+        .collect();
+    let detail = s.game(GAME).await;
+    // "Keep both" makes a mixture on purpose.
+    let versions = detail["versions"].as_array()?.iter();
+    let taken = versions.filter(|v| v["meta"]["mergedFrom"].is_null());
+    for id in taken.filter_map(|v| v["meta"]["id"].as_str()) {
+        let files = files_of(s, id).await.into_iter();
+        let by_name: Slots = files
+            .map(|(path, sha)| (path.rsplit('/').next().unwrap().to_string(), sha))
+            .collect();
+        if by_name == wanted {
+            return Some(id.to_string());
+        }
+    }
+    None
+}
+
 async fn service_looks(w: &mut World, p: usize, label: &str) -> Result<(), String> {
     let before = w.pcs[p].read_slots();
     let pass = w.passes[p].clone();
@@ -440,6 +533,8 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), Stri
         unobserved: vec![Default::default(); n],
         states: vec![],
         set_aside: BTreeSet::new(),
+        cut_off: vec![vec![]; n],
+        mixtures: vec![],
         shown: None,
         passes: vec![],
     };
@@ -481,6 +576,13 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), Stri
                 w.known[p] = !w.known[p];
                 w.server.accept(paths::KNOWN, &w.pcs[p], w.known[p]);
             }
+            Op::PowerCut(p, other, process, old) => {
+                for slot in (0..SLOTS).filter(|_| other != p) {
+                    let content = format!("pc{other} step {step} slot {slot}");
+                    play(&mut w, other, (slot, &content), false, &label).await?;
+                }
+                power_cut(&mut w, (p, process), old, &label).await?;
+            }
             Op::Background(p) if w.online[p] => {
                 let pass = w.passes[p].clone();
                 w.unasked_step(p, &label, |a| async move {
@@ -508,6 +610,9 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), Stri
                         w.replace(b, slot, &content, false);
                     }
                 }
+                // Whatever that made is a state of its own now.
+                let copied = w.pcs[b].read_slots();
+                w.mixtures.retain(|m| *m != copied);
             }
             Op::Copy(..) => {}
             Op::PutBack(p, k) => w.put_back(p, k),
@@ -601,6 +706,13 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), Stri
             return Err(format!("pc{p} holds {lost:?}, the server only {contents:?}"));
         }
     }
+    for mixture in &w.mixtures {
+        if let Some(id) = version_with(&w.server, mixture).await {
+            return Err(format!(
+                "version {id} is the mixture {mixture:?} of a load that was cut off"
+            ));
+        }
+    }
     for kept in &w.written {
         if !contents.contains(kept) {
             return Err(format!("lost {kept:?}; server has {contents:?}"));
@@ -654,6 +766,7 @@ async fn load_by_hand(w: &mut World, p: usize, k: usize, label: &str) -> Result<
         a.restore_version(GAME, &id).await.map_err(|e| format!("{e:#}"))
     })
     .await?;
+    w.cut_off[p].clear();
     w.holds_the_head(p)
         .await
         .map_err(|e| format!("{label}: loaded by hand, {e}"))?;
