@@ -136,7 +136,7 @@ impl Agent {
     }
 
     /// The package of a version this PC made: in the outbox until it is sent.
-    fn package_of(&self, id: &str) -> PathBuf {
+    pub(crate) fn package_of(&self, id: &str) -> PathBuf {
         let name = format!("{id}.tar.zst");
         [self.dirs.outbox(), self.dirs.outbox().join("rejected")]
             .into_iter()

@@ -186,7 +186,12 @@ impl Agent {
         let mut queue = self.store.pending().await?.into_iter();
         while let Some(pending) = queue.next() {
             let _uploading = self.status.busy(Work::Upload(pending.meta.game.clone()));
-            let outcome = match self.client.upload(&pending.meta, &pending.blob).await {
+            // In the cache already when a process ended between the upload and `confirmed`.
+            let package = match pending.blob.exists() {
+                true => pending.blob.clone(),
+                false => self.package_of(&pending.meta.id),
+            };
+            let outcome = match self.client.upload(&pending.meta, &package).await {
                 Ok(outcome) => outcome,
                 Err(e) if is_invalid_package(&e) => {
                     self.refused(&pending, &e).await?;
