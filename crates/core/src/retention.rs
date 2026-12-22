@@ -107,7 +107,9 @@ mod tests {
 
     #[test]
     fn keeps_recent_protected_and_one_per_day() {
-        let now = Utc::now();
+        // Fixed at noon: with the real clock the two day10 versions fall on different UTC days
+        // between 01:00 and 05:00, and then both are rightly kept
+        let now: DateTime<Utc> = "2026-06-15T12:00:00Z".parse().unwrap();
         let items = vec![
             item("recent", "a", 1, 0, false, now),
             item("day10-early", "a", 10, 5, false, now),
