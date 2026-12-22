@@ -457,3 +457,33 @@ async fn a_save_in_a_folder_made_later_is_backed_up() {
     .await;
     daemon.abort();
 }
+
+/// The service watches a game's folder from the moment it knows the game, not from the next time
+/// it works out all folders, 10 minutes later.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_game_found_at_the_start_is_watched_right_away() {
+    for _ in 0..5 {
+        let s = server().await;
+        let desktop = pc(&s, "desktop", false).await;
+        desktop.write_save("first");
+        let agent = desktop.agent.clone();
+        let timings = Timings {
+            rewatch: Duration::from_secs(3600),
+            ..fast()
+        };
+        let daemon = tokio::spawn(async move {
+            let _ = run_with(agent, timings).await;
+        });
+        eventually("the first state", || async {
+            server_contents(&s, GAME).await.contains(&"first".into())
+        })
+        .await;
+        tokio::time::sleep(Duration::from_millis(1000)).await;
+        desktop.write_save("second");
+        eventually("the changed state", || async {
+            server_contents(&s, GAME).await.contains(&"second".into())
+        })
+        .await;
+        daemon.abort();
+    }
+}
