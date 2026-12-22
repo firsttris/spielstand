@@ -285,7 +285,7 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), Stri
         shown: None,
         passes: vec![],
     };
-    w.passes = w.pcs.iter().map(|pc| Arc::new(pc.agent.pass())).collect();
+    w.passes = passes(&w.pcs);
     if in_step {
         start_in_step(&mut w).await?;
     }
@@ -402,6 +402,10 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), Stri
                     .await
                     .map_err(|e| format!("{label}: {e}"))?;
                 w.written.retain(|content| !let_go.contains(content));
+                // 30 days in the trash went by, and a pass uses the current states for a minute.
+                if for_good {
+                    w.passes = passes(&w.pcs);
+                }
             }
             Op::OpenChooser => {
                 let detail = w.server.game(GAME).await;
@@ -463,6 +467,11 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), Stri
         }
     }
     Ok(())
+}
+
+/// A new pass over the games for every PC.
+fn passes(pcs: &[Pc]) -> Vec<Arc<Pass>> {
+    pcs.iter().map(|pc| Arc::new(pc.agent.pass())).collect()
 }
 
 /// The PC sends what waits and catches up.
