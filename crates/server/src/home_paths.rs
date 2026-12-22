@@ -90,7 +90,11 @@ pub async fn normalize(db: &Db) -> anyhow::Result<usize> {
         let Some((files, prefix)) = rewritten(&files, prefix.as_deref(), &reported_users(&report)) else {
             continue;
         };
-        sqlx::query("UPDATE versions SET files_json = ?, content_hash = ?, prefix = ? WHERE id = ?")
+        // The mirror gets the new record too: a server rebuilt from it has no reports to tell the
+        // homes from.
+        sqlx::query(
+            "UPDATE versions SET files_json = ?, content_hash = ?, prefix = ?, mirrored_at = NULL WHERE id = ?",
+        )
             .bind(serde_json::to_string(&files)?)
             .bind(pack::content_hash(&files))
             .bind(prefix)

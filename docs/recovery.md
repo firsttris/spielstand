@@ -9,28 +9,52 @@ Spielstand/
   elden-ring/
     20261017T092958939Z-0a2f18349905.tar.zst   the save files
     20261017T092958939Z-0a2f18349905.json      PC, time, parent, files, hashes
-  _state/heads.json                            current states, labels, kept versions
+  _state/heads.json                            the current state of every game
+  _state/server.json                           labels, kept versions, open conflicts
 ```
+
+The two files in `_state` are written again every ten minutes and after every change. A server writes
+only to its own mirror or an empty one: if the mirror holds versions the server does not know, it
+copies nothing, and *Settings → Data* says why. So an empty server that starts on the mirror of a
+lost one leaves it as it is. A version that cannot be copied is named there too; the others are
+copied all the same. With a new, empty mirror, every version is copied again.
 
 Cover art is not in the mirror; it is fetched again ([Cover art](configuration.md#cover-art)). Covers
 you chose by hand are fetched automatically on a rebuilt server, so choose them again if one is
 wrong. The SteamGridDB key is not in the mirror either: it would lie there in plain text, and a new
-one takes a minute on SteamGridDB; enter it again after a rebuild.
+one takes a minute on SteamGridDB; enter it again after a rebuild. Neither are the modes, the custom
+games and the chosen prefixes: a rebuilt server starts with every game on *Synchronize*, so set the
+games you only want backed up (or the default mode) before you pair the PCs.
 
 The packages are plain `tar.zst` files; any version can be unpacked by hand
 (`tar --zstd -xf …`) without Spielstand.
 
 ## Rebuilding a lost server
 
-Start a new, empty server with the same `SPIELSTAND_MIRROR` and the rclone configuration, then:
+Set up the new server with an empty data folder, the same `SPIELSTAND_MIRROR` and the rclone
+configuration, then:
 
 ```bash
+docker compose stop spielstand   # if it is running already
 docker compose run --rm spielstand restore-from-mirror
 docker compose up -d
 ```
 
-All versions, current states and labels come back. The PCs have to be paired again (the device
-tokens are not in the mirror on purpose); their saves are not touched by that.
+All versions, current states, labels, *keep* marks and open conflicts come back. The PCs have to be
+paired again (the device tokens are not in the mirror on purpose); their saves are not touched by
+that. If a PC has uploaded to the new server before the restore, the restore stops: start again with
+an empty data folder. The PC still has its saves.
+
+If something cannot be restored, everything else is, and the command ends with a list of what is
+missing and why:
+
+- **A version is damaged or cannot be read**: put the file back if you have it from elsewhere, or try
+  again if the connection failed. A second run adds only what is missing.
+- **No current state for a game**: its version is damaged, or `_state/heads.json` does not name the
+  game. Servers up to 0.3.16 emptied that file when they started without their data before the
+  restore. Google Drive keeps earlier copies for 30 days: right-click `heads.json`, *Manage
+  versions*, put back the last one that is not empty and run the restore again. Without one, pair a
+  PC, open the game in the web UI and load the version to continue from.
 
 ## Backing up the server itself
 

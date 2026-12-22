@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 
+pub mod mirror;
+
 use std::path::Path;
 
 use chrono::Utc;

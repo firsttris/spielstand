@@ -42,7 +42,16 @@ pub fn check_meta(meta: &VersionMeta, sha: &str, size: u64) -> Result<(), AppErr
     Ok(())
 }
 
-async fn insert(tx: &mut sqlx::SqliteConnection, v: &NewVersion, branch: bool) -> anyhow::Result<()> {
+/// Ids are file names in the mirror and parts of addresses: letters, digits and dashes only.
+pub fn is_version_id(id: &str) -> bool {
+    (1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+
+pub(crate) async fn insert(
+    tx: &mut sqlx::SqliteConnection,
+    v: &NewVersion,
+    branch: bool,
+) -> anyhow::Result<()> {
     let m = &v.meta;
     sqlx::query("INSERT OR IGNORE INTO games (id, head, updated_at) VALUES (?, NULL, ?)")
         .bind(&m.game)
@@ -138,6 +147,9 @@ pub async fn upload(
     version.meta.device = device.to_string();
     // Only the server keeps both sides of a conflict; a device's state has one parent.
     version.meta.merged_from = None;
+    if !is_version_id(&version.meta.id) {
+        return Err(AppError::BadRequest("not a version id".into()));
+    }
     check_meta(&version.meta, &received.sha256, received.size)?;
     let received = crate::upload_validation::validate(state, &version.meta, received).await?;
     let game = version.meta.game.clone();
@@ -219,7 +231,7 @@ async fn place(
     }
 }
 
-/// Inserts a version that did not come from an agent (import, mirror restore). It never moves
+/// Inserts a version that did not come from an agent (import). It never moves
 /// a head: imported history is offered in the timeline, loading it is the user's choice.
 pub async fn insert_external(state: &AppState, version: NewVersion, branch: bool) -> anyhow::Result<bool> {
     let mut tx = state.db.begin().await?;
@@ -233,17 +245,6 @@ pub async fn insert_external(state: &AppState, version: NewVersion, branch: bool
     insert(&mut tx, &version, branch).await?;
     tx.commit().await?;
     Ok(true)
-}
-
-/// Sets a head without compare-and-swap; only for rebuilding a server from its mirror.
-pub async fn set_head_unchecked(state: &AppState, game: &str, id: &str) -> anyhow::Result<()> {
-    sqlx::query("UPDATE games SET head = ?, updated_at = ? WHERE id = ?")
-        .bind(id)
-        .bind(db::now())
-        .bind(game)
-        .execute(&state.db)
-        .await?;
-    Ok(())
 }
 
 /// An agent keeps its own branch ("keep mine"): head moves only if it is still `expected`. Only
@@ -286,6 +287,7 @@ pub async fn promote(
                 device: device.to_string(),
             },
         );
+        state.mirror_wake.notify_one();
     }
     Ok(PromoteOutcome {
         promoted,
@@ -364,6 +366,7 @@ pub async fn continue_from(state: &AppState, game: &str, id: &str, seen: &SeenSt
             device,
         },
     );
+    state.mirror_wake.notify_one();
     Ok(())
 }
 

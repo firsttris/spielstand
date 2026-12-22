@@ -1,0 +1,231 @@
+//! What the mirror keeps besides the versions, in `_state/`: the current state of every game
+//! (`heads.json`, the format of every server so far) and the marks people set on versions with
+//! the open conflicts (`server.json`), and with them whose mirror it is.
+//!
+//! A server without its data must not write its emptiness over them: they are all that tells a
+//! rebuild which version of a game is the current one. So a server writes only to a mirror that
+//! is its own, and keeps what the mirror knows about games and versions it lacks itself.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+
+use super::Remote;
+use crate::{app::AppState, importer::IMPORT_DEVICE};
+
+const DIR: &str = "_state";
+const HEADS: &str = "_state/heads.json";
+const SERVER: &str = "_state/server.json";
+const SERVER_ID: &str = "server_id";
+
+/// The current version of each game.
+pub type Heads = BTreeMap<String, String>;
+/// By version id. Every version of the server is in it, marked or not: one that is missing
+/// came from a server too old to write this file.
+pub type Marks = BTreeMap<String, Mark>;
+
+#[derive(Default, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Mark {
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub pinned: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub branch: bool,
+    /// Since when a conflict over it waits for a choice.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub conflict_since: Option<String>,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct ServerState {
+    id: String,
+    versions: Marks,
+}
+
+/// What `_state/` held; empty where a file is missing or not readable as what it should be.
+#[derive(Default)]
+pub struct MirrorState {
+    server: String,
+    pub marks: Marks,
+    pub heads: Heads,
+}
+
+pub async fn put_json(
+    state: &AppState,
+    remote: &dyn Remote,
+    value: &impl Serialize,
+    rel: &str,
+) -> anyhow::Result<()> {
+    let file = tempfile::NamedTempFile::new_in(state.settings.tmp_dir())?;
+    std::fs::write(file.path(), serde_json::to_vec_pretty(value)?)?;
+    remote.put(file.path(), rel).await
+}
+
+/// The JSON file `rel`, or its default if it is not among `files` or damaged. That it could not
+/// be fetched is an error: it may well hold something.
+async fn get_json<T: DeserializeOwned + Default>(
+    state: &AppState,
+    remote: &dyn Remote,
+    files: &[String],
+    rel: &str,
+) -> anyhow::Result<T> {
+    if !files.iter().any(|f| f == rel) {
+        return Ok(T::default());
+    }
+    let dir = tempfile::tempdir_in(&state.settings.data_dir)?;
+    let local = dir.path().join("state.json");
+    remote.get(rel, &local).await?;
+    Ok(
+        serde_json::from_slice(&std::fs::read(&local)?).unwrap_or_else(|e| {
+            tracing::warn!("mirror: {rel} is damaged: {e}");
+            T::default()
+        }),
+    )
+}
+
+pub async fn read(state: &AppState, remote: &dyn Remote) -> anyhow::Result<MirrorState> {
+    let files = remote.list_dir(DIR).await?;
+    let server: ServerState = get_json(state, remote, &files, SERVER).await?;
+    Ok(MirrorState {
+        server: server.id,
+        marks: server.versions,
+        heads: get_json(state, remote, &files, HEADS).await?,
+    })
+}
+
+/// The version records among the mirror's `files`: the version's id and the path.
+pub fn records(files: &[String]) -> Vec<(&str, &str)> {
+    files
+        .iter()
+        .filter(|f| !f.starts_with("_state/"))
+        .filter_map(|f| {
+            let path = f.strip_suffix(".json")?;
+            Some((path.rsplit('/').next()?, f.as_str()))
+        })
+        .collect()
+}
+
+/// The path of the package next to a record.
+pub fn package_of(record: &str) -> String {
+    format!("{}.tar.zst", record.trim_end_matches(".json"))
+}
+
+/// The id this server signs its mirror with, made on first use.
+async fn server_id(state: &AppState) -> anyhow::Result<String> {
+    sqlx::query("INSERT OR IGNORE INTO server_settings (key, value) VALUES (?, ?)")
+        .bind(SERVER_ID)
+        .bind(uuid::Uuid::new_v4().to_string())
+        .execute(&state.db)
+        .await?;
+    let (id,): (String,) = sqlx::query_as("SELECT value FROM server_settings WHERE key = ?")
+        .bind(SERVER_ID)
+        .fetch_one(&state.db)
+        .await?;
+    Ok(id)
+}
+
+/// Whether the versions `mirrored` were put there by this server (or restored from there): it
+/// knows them all, or one that no other server can have. An import makes the same ids on every
+/// server, so an imported version says nothing until it was copied.
+async fn are_ours(state: &AppState, mirrored: &BTreeSet<&str>) -> anyhow::Result<bool> {
+    let own: Vec<(String, bool)> =
+        sqlx::query_as("SELECT id, mirrored_at IS NOT NULL OR device != ? FROM versions")
+            .bind(IMPORT_DEVICE)
+            .fetch_all(&state.db)
+            .await?;
+    let shared: Vec<bool> = own
+        .iter()
+        .filter(|(id, _)| mirrored.contains(id.as_str()))
+        .map(|(_, telling)| *telling)
+        .collect();
+    Ok(shared.len() == mirrored.len() || shared.contains(&true))
+}
+
+/// Every version the mirror does not list has to be copied, also one that went to another mirror
+/// before, or into the empty folder a disk is mounted on.
+async fn copy_all_but(state: &AppState, mirrored: &BTreeSet<&str>) -> anyhow::Result<()> {
+    sqlx::query(
+        "UPDATE versions SET mirrored_at = NULL
+         WHERE mirrored_at IS NOT NULL AND id NOT IN (SELECT value FROM json_each(?))",
+    )
+    .bind(serde_json::to_string(mirrored)?)
+    .execute(&state.db)
+    .await?;
+    Ok(())
+}
+
+/// What the mirror holds, if this server may write to it: it is this server's own, or it holds
+/// no versions yet.
+pub async fn claim(state: &AppState, remote: &dyn Remote) -> anyhow::Result<MirrorState> {
+    let found = read(state, remote).await?;
+    if found.server == server_id(state).await? {
+        copy_all_but(state, &found.marks.keys().map(String::as_str).collect()).await?;
+        return Ok(found);
+    }
+    let files = remote.list().await?;
+    let packages: BTreeSet<&str> = files.iter().map(String::as_str).collect();
+    let mirrored: BTreeSet<&str> = records(&files)
+        .into_iter()
+        .filter(|(_, record)| packages.contains(package_of(record).as_str()))
+        .map(|(id, _)| id)
+        .collect();
+    anyhow::ensure!(
+        are_ours(state, &mirrored).await?,
+        "the mirror holds {} versions this server does not know, so nothing was copied. To rebuild a \
+         lost server, stop this one and run `spielstand-server restore-from-mirror` with an empty data \
+         folder. To start over, set SPIELSTAND_MIRROR to an empty folder",
+        mirrored.len()
+    );
+    copy_all_but(state, &mirrored).await?;
+    Ok(found)
+}
+
+/// Id, pinned, label, branch, conflict since.
+type MarkRow = (String, bool, Option<String>, bool, Option<String>);
+
+async fn marks(state: &AppState) -> anyhow::Result<Marks> {
+    let rows: Vec<MarkRow> = sqlx::query_as(
+        "SELECT v.id, v.pinned, v.label, v.branch, c.created_at FROM versions v
+         LEFT JOIN conflicts c ON c.version = v.id AND c.resolved_at IS NULL",
+    )
+    .fetch_all(&state.db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, pinned, label, branch, conflict_since)| {
+            let mark = Mark {
+                pinned,
+                label,
+                branch,
+                conflict_since,
+            };
+            (id, mark)
+        })
+        .collect())
+}
+
+/// Writes the marks of every version. `before` stays for versions this server lacks (a restore
+/// may still bring them back), as far as it says anything.
+pub async fn write_marks(state: &AppState, remote: &dyn Remote, before: Marks) -> anyhow::Result<()> {
+    let telling = before.into_iter().filter(|(_, mark)| *mark != Mark::default());
+    let server = ServerState {
+        id: server_id(state).await?,
+        versions: telling.chain(marks(state).await?).collect(),
+    };
+    put_json(state, remote, &server, SERVER).await
+}
+
+/// Writes the current states whose version is in the mirror. For any other game what the mirror
+/// said `before` stays: a restore can use it, and this server knows nothing better.
+pub async fn write_heads(state: &AppState, remote: &dyn Remote, before: Heads) -> anyhow::Result<()> {
+    let own: Vec<(String, String)> = sqlx::query_as(
+        "SELECT g.id, g.head FROM games g JOIN versions v ON v.id = g.head WHERE v.mirrored_at IS NOT NULL",
+    )
+    .fetch_all(&state.db)
+    .await?;
+    let heads: Heads = before.into_iter().chain(own).collect();
+    put_json(state, remote, &heads, HEADS).await
+}

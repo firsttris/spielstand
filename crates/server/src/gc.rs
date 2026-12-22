@@ -81,8 +81,9 @@ pub async fn purge(state: &AppState) -> anyhow::Result<usize> {
         if still_used.is_none() {
             let _ = tokio::fs::remove_file(blobs::path(&state.settings.blobs_dir(), sha)).await;
         }
-        if let Some(remote) = &remote {
-            let (blob_rel, json_rel) = mirror::rel_paths(game, id);
+        if let Some(remote) = &remote
+            && let Ok((blob_rel, json_rel)) = mirror::rel_paths(game, id)
+        {
             let _ = remote.delete(&blob_rel).await;
             let _ = remote.delete(&json_rel).await;
         }
