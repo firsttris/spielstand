@@ -31,8 +31,10 @@ different.
    disk as a version of its own (*saved before loading*). If the disk holds something no version has
    yet, it is uploaded first; offline it waits in the agent's outbox.
 2. **Write atomically.** New files are written next to the old ones, checked against their hashes and
-   only then renamed into place. Files the version does not have go to the agent's trash, not away.
-   If anything fails, the previous state is put back.
+   only then renamed into place, and only if the disk still holds what was just backed up; if it
+   changed meanwhile, the agent looks again and decides anew. Files the version does not have go to
+   the agent's trash, not away, and so does a file in a target's place that is in no version. If
+   anything fails, the previous state is put back.
 3. **Decide by ancestry, never by clocks.** Each PC remembers which version it last had (its *base*)
    and what its saves looked like then. That gives four cases:
 
@@ -42,6 +44,9 @@ different.
     | unchanged | a newer version | the PC loads it (*fast-forward*) |
     | changed | unchanged | the PC uploads its state, it becomes the current one |
     | changed | a newer version | **conflict**: both are kept, you choose |
+
+    A state that still waits for its upload counts as newer than what the server has: nothing is
+    loaded over it until it has arrived, also when the server answers everything but the upload.
 
 4. **The server moves the current state only by compare-and-swap.** An upload says which version it
    is based on; the server makes it the current state only if that is still the current state. Two
@@ -53,7 +58,11 @@ different.
    The same holds for the web UI: a choice or a load says which state the page showed, and the
    server refuses it if a PC uploaded meanwhile; the page then shows the new state.
 5. **A running game is never touched.** The agent sees running games (also under Proton) and loads
-   nothing while one runs; the web UI shows which PC is playing what.
+   nothing while one runs; the web UI shows which PC is playing what. It looks right before it
+   writes, not only when it starts to load.
+6. **One at a time.** The service, the launch option and the command line are programs of their own.
+   Only one of them works on a game at a time, and a game started through the launch option waits
+   for a write that has begun, but never long: after 20 seconds it starts with the state on the PC.
 
 ## Modes: sync or back up only
 
@@ -128,7 +137,9 @@ Under Linux most Windows games keep their saves inside their own Wine prefix
 (`<prefix>/drive_c/users/<name>/…`). Spielstand stores those saves relative to the prefix and the
 Windows profile, so the same version can be loaded into a different prefix on another PC: the
 Steam Deck's prefix on the SD card and the desktop's in `~/Games` hold the same save. In a prefix,
-the profile `steamuser` is used, otherwise the only profile there is.
+the profile `steamuser` is used, otherwise the only profile there is. If the same save lies in
+two profiles (one from plain Wine, one from Proton), the one in that profile is backed up and
+loaded; the other one stays where it is.
 
 Which prefix belongs to a game on a PC is found in this order:
 

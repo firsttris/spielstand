@@ -54,9 +54,18 @@ docker/       the image: server, agent binaries, rclone
   is the pure part, `icon.rs` draws the pixmaps, `watcher.rs` registers with the panel whenever it
   appears).
   The watcher, the server's pushes and the catch-up run as separate tasks; each flow holds its
-  game's lock (`lock_game`), so none decides on what another one has only half done. A flow over
+  game's lock (`lock_game`), so none decides on what another one has only half done. The launch
+  wrapper and the command line are processes of their own, so that lock is also a `flock` on a file
+  (`locks.rs`), which the kernel lets go of however a process ends. A flow over
   many games runs in a `Pass` (`pass.rs`): one `heads` request and one listing of the Wine
-  prefixes for all of them, fetched again once the agent changed a base or its outbox.
+  prefixes for all of them, fetched again once the agent changed a base or its outbox, and always
+  before a head is loaded or a conflict is asked about: another process may have uploaded.
+- **The gate** (`agent/src/gate.rs`): every write passes it, whoever asks. `restore.rs` holds the
+  game's lock, backs up the disk and stages the version; then it takes the write turn, looks once
+  more whether the game runs (`running.rs`: the wrapper's marker, the processes, an emulator) and
+  whether the disk still holds what was backed up, and swaps the files in. A wrapper marks its game
+  as running first and then waits for the write turn once, so no write is under way when the game
+  starts and none begins after. What does not go through is a `Refusal`, not a problem of the game.
 - **Switch emulators** (`agent/src/emulators/`): `yuzu.rs` and `ryujinx.rs` read each family's
   layout (profiles, save folders, names), `mod.rs` finds the installs and picks a title's save
   folder, `scanner.rs` adds them to Ludusavi's scanner. Saves are stored as `<switch>/…`.
@@ -90,7 +99,8 @@ docker/       the image: server, agent binaries, rclone
   including files read earlier in the same archive. A detected change rejects the capture and
   removes its temporary output. Failed captures do not advance the agent's base or enter its
   upload queue. See the [limits of backups while a game runs](agent.md#what-it-does-on-its-own).
-- **Writing saves** (`agent/src/disk.rs`) snapshots first, stages, verifies, renames and rolls back.
+- **Writing saves** (`agent/src/write.rs`) stages, verifies, renames and rolls back; `disk.rs` reads
+  them.
 - **Cover art** (`server/src/covers/`): `steam_ids.rs` reads the Steam ids out of the Ludusavi
   manifest, `fetch.rs` asks Steam where a cover is, `store.rs` keeps it on disk, `catalog.rs` decides
   what is due and which cover a game shows (by hand, then Steam, then SteamGridDB), `worker.rs`
@@ -103,7 +113,7 @@ docker/       the image: server, agent binaries, rclone
 - **Custom games** (`core/src/custom.rs` checks the paths, `server/src/custom_games.rs` stores them):
   a device's proposal goes only into that device's `AgentSettings` and is backed up only there until
   the web UI takes it over; a device proposes only names nobody knows yet (`custom_games::is_new`),
-  so its versions reach no other device. `disk.rs` never reads or writes a file in the folders for
+  so its versions reach no other device. `disk.rs` and `write.rs` never read or write a file in the folders for
   keys and passwords (`custom::is_protected_file`), whatever path or version names it. The agent adds them to Ludusavi's manifest (`Scanner::set_custom_games`).
 - **The command line** for people and assistants: `agent/src/inspect.rs` (what `games` and
   `explain` show), `custom.rs` (try out, propose), `choices.rs` (prefix, back up only), `text.rs` (the
@@ -138,7 +148,10 @@ cargo test -p spielstand-protocol --features ts
 | `install/test.sh target/debug` | the one-line install against a fresh server (as a normal user) |
 
 The simulation checks the central promise: whatever happens, every state a game's saves were ever
-in on any PC is still a version. It also clicks the web UI's conflict chooser, sometimes on a
+in on any PC is still a version. Each PC has two agents there, the service and the launch wrapper,
+with only the files and the database in common; uploads can fail while the server answers
+everything else; a step that changes a disk must leave it with the server's current state, and none
+may change it while the game runs. It also clicks the web UI's conflict chooser, sometimes on a
 view that is out of date: a choice or "keep both" must go through exactly when nothing changed
 since, and "keep both" must hold each file as the side that changed it. In between, retention
 removes versions and older saves come back: only retention may take a state away, never one in use,

@@ -110,7 +110,7 @@ what is unclear; the game's page shows it.
 | `spielstand-agent backup-only GAME` | back a game up only, on every PC |
 | `spielstand-agent conflict GAME mine\|theirs` | answer this PC's open [conflict](how-it-works.md#conflicts): keep its state, or load the current one (not while the game runs) |
 | `spielstand-agent skill install` | the skill for [Claude Code](custom-games.md#with-claude-code); the service keeps it up to date |
-| `spielstand-agent sync [game]` | sync one game, or all, now |
+| `spielstand-agent sync [game]` | sync one game, or all, now; running games are left alone, and one that fails does not hold up the others |
 | `spielstand-agent launch [--game NAME] %command%` | Steam launch option: load before, back up after |
 | `spielstand-agent pair --server URL --code CODE [--name NAME]` | pair (the install script does this); pairing again keeps this PC the same device |
 | `spielstand-agent run` | the background service itself, with the [tray icon](#the-tray-icon) |
@@ -129,6 +129,8 @@ spielstand-agent launch %command%
 ```
 
 Before the game starts, the agent loads the newest state (after saving the one on the disk). If the
+service is working on the game's saves at that moment, the start waits for it, at most 20 seconds;
+then the game starts with the state on the PC, and a notification says so. If the
 game is running on another PC right now, a desktop notification says so. After the game ends, it backs up. Steam
 games are recognised by their `SteamAppId`; for other launchers pass the name as in the Ludusavi
 manifest: `spielstand-agent launch --game "Hades II" %command%`.
@@ -139,7 +141,7 @@ manifest: `spielstand-agent launch --game "Hades II" %command%`.
 |---|---|
 | `~/.local/bin/spielstand-agent` | the program |
 | `~/.config/spielstand/agent.toml` | server, device token, name, settings |
-| `~/.local/share/spielstand/` | the local state, the outbox, the trash, the manifest cache, the settings from the server (`settings.json`) |
+| `~/.local/share/spielstand/` | the local state, the outbox, the trash, the locks between the agent's processes, the manifest cache, the settings from the server (`settings.json`) |
 | `~/.local/share/stellwerk-agent/ignore.d/spielstand.list` | the save folders Stellwerk leaves out, if Stellwerk is installed |
 | `~/.config/systemd/user/spielstand-agent.service` | the service |
 
