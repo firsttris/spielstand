@@ -12,6 +12,7 @@ use crate::{
     store::Base,
     swap::{self, Standing},
     sync::Mode,
+    unclear::{self, Unclear},
 };
 
 impl Agent {
@@ -31,8 +32,10 @@ impl Agent {
         if let Err(e) = &settled
             && gate::refusal(e).is_none()
         {
-            let message = format!("{e:#}");
-            self.set_problem(game, Some(GameProblem::Failed { message }));
+            let failed = || GameProblem::Failed {
+                message: format!("{e:#}"),
+            };
+            self.set_problem(game, Some(unclear::problem_of(e).unwrap_or_else(failed)));
         }
         settled
     }
@@ -99,7 +102,13 @@ impl Agent {
         }
         match standing {
             Standing::Part => swap::roll_back(load, &|version| self.package_of(&version.id))?,
-            Standing::Away => {}
+            Standing::Away => {
+                let files = disk::every_save_file(self.scanner.as_ref(), game)?;
+                if let Some(folder) = swap::half_away(load, &files)? {
+                    let place = folder.display().to_string();
+                    return Err(Unclear(GameProblem::PlaceMissing { place }).into());
+                }
+            }
             Standing::Untouched | Standing::Whole | Standing::PlayedOn => swap::remove_staged(load),
         }
         Ok(standing)

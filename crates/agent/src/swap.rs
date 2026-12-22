@@ -177,7 +177,7 @@ pub(crate) enum Standing {
 pub(crate) fn judge(load: &Load, files: &[PathBuf]) -> anyhow::Result<Standing> {
     let mut all = (true, true, true);
     for c in &load.changes {
-        if !c.place.0.parent().is_some_and(Path::is_dir) {
+        if !is_there(c) {
             return Ok(Standing::Away);
         }
         let now = content(&c.place.0)?;
@@ -207,6 +207,23 @@ pub(crate) fn judge(load: &Load, files: &[PathBuf]) -> anyhow::Result<Standing> 
         (_, _, true) if nothing_new() => Standing::Part,
         _ => Standing::PlayedOn,
     })
+}
+
+fn is_there(change: &Change) -> bool {
+    change.place.0.parent().is_some_and(Path::is_dir)
+}
+
+/// For a load that is [`Standing::Away`]: the folder that is not there, if what is there is changed
+/// already. That is half of the load and no state of its own.
+pub(crate) fn half_away(load: &Load, files: &[PathBuf]) -> anyhow::Result<Option<PathBuf>> {
+    let (there, away): (Vec<Change>, Vec<Change>) = load.changes.iter().cloned().partition(is_there);
+    let folder = away.first().and_then(|c| c.place.0.parent());
+    let rest = Load {
+        changes: there,
+        ..load.clone()
+    };
+    let is_changed = matches!(judge(&rest, files)?, Standing::Whole | Standing::Part);
+    Ok(folder.filter(|_| is_changed).map(Path::to_path_buf))
 }
 
 pub(crate) fn remove_staged(load: &Load) {
