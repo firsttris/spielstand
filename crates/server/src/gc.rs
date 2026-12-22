@@ -23,8 +23,20 @@ async fn protected_ids(state: &AppState) -> anyhow::Result<std::collections::BTr
     Ok(rows.into_iter().map(|(id,)| id).collect())
 }
 
+/// Takes protected versions out of the trash: servers before protected fewer of them, and a person
+/// can mark one *keep* just after it went there. It would be hidden there and yet never removed.
+async fn untrash_protected(state: &AppState) -> anyhow::Result<()> {
+    sqlx::query(AssertSqlSafe(format!(
+        "UPDATE versions SET deleted_at = NULL WHERE deleted_at IS NOT NULL AND id IN ({PROTECTED})"
+    )))
+    .execute(&state.db)
+    .await?;
+    Ok(())
+}
+
 /// Moves expired versions to the trash; returns how many.
 pub async fn trash_expired(state: &AppState, policy: Policy) -> anyhow::Result<usize> {
+    untrash_protected(state).await?;
     let protected = protected_ids(state).await?;
     let rows: Vec<(String, String, String, String)> =
         sqlx::query_as("SELECT id, game, device, created_at FROM versions WHERE deleted_at IS NULL")
