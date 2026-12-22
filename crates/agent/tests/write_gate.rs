@@ -426,3 +426,23 @@ async fn two_processes_that_sync_one_game_at_once_take_turns() {
     assert_eq!(outcomes, [Outcome::Loaded(v2), Outcome::UpToDate]);
     assert_eq!(desktop.read_save().as_deref(), Some("v2"));
 }
+
+/// The wrapper is killed right after an upload: its package is in the cache already, but still
+/// in the outbox's list. That must not hold up every upload, and with them every load, for good.
+#[tokio::test]
+async fn an_upload_cut_short_after_it_arrived_does_not_block_the_outbox() {
+    let s = server().await;
+    let desktop = pc(&s, "desktop", false).await;
+    desktop.write_save("v1");
+    desktop.offline().after_session(GAME, 60).await.unwrap();
+    let sent = desktop.agent.store.pending().await.unwrap().remove(0);
+    desktop.agent.client.upload(&sent.meta, &sent.blob).await.unwrap();
+    let cache = desktop.agent.dirs.cache();
+    std::fs::create_dir_all(&cache).unwrap();
+    std::fs::rename(&sent.blob, cache.join(sent.blob.file_name().unwrap())).unwrap();
+
+    desktop.write_save("v2");
+    desktop.agent.after_session(GAME, 60).await.unwrap();
+    assert_eq!(desktop.agent.store.pending_count().await.unwrap(), 0);
+    assert_eq!(server_contents(&s, GAME).await.len(), 2);
+}
