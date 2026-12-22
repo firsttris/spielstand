@@ -1,16 +1,22 @@
 import { Link } from "@tanstack/react-router";
-import { CheckIcon, CloudOffIcon, MonitorUpIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon, CloudOffIcon, MonitorUpIcon } from "lucide-react";
+import { useState } from "react";
 import type { GameSummary } from "@/bindings/GameSummary";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { GameCover } from "@/components/ui/game-cover";
 import { gameName } from "@/lib/game-name";
 import type { Need } from "@/lib/needs";
+import { remember, remembered } from "@/lib/remembered";
+import { cn } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
 
 /** The warning colour sits on the button only; the row itself stays calm. */
 const actionClass =
   "border-warning-border bg-warning-muted text-warning hover:bg-warning-muted/70 hover:text-warning";
+
+const openKey = "spielstand.needs-open";
 
 type GameNeed = Extract<Need, { game: GameSummary }>["kind"];
 
@@ -73,7 +79,7 @@ function NeedRow({ need, serverVersion }: { need: Need; serverVersion: string })
   );
 }
 
-/** One card with everything only the person can settle, one row per case; or a calm line. */
+/** Everything only the person can settle, one row per case; or a calm line. */
 export function NeedsCard({
   needs,
   outOfStep,
@@ -99,28 +105,50 @@ export function NeedsCard({
       </Card>
     );
   }
+  return <OpenNeeds needs={needs} serverVersion={serverVersion} />;
+}
+
+const needKey = (n: Need): string => {
+  if (n.kind === "mirror") return "mirror";
+  return n.kind === "update" ? `update-${n.device.id}` : `${n.kind}-${n.game.id}`;
+};
+
+/** The heading with the count folds the rows in and out; the browser remembers which. Folded at
+ * first: the count says enough, and the games start further up. */
+function OpenNeeds({ needs, serverVersion }: { needs: Need[]; serverVersion: string }) {
+  const [open, setOpen] = useState(() => remembered(openKey) === "true");
+  const toggle = () => {
+    setOpen(!open);
+    remember(openKey, String(!open));
+  };
   return (
     <Card aria-labelledby="needs-title">
-      <CardHeader>
-        <CardTitle id="needs-title">{m.needs_title()}</CardTitle>
-      </CardHeader>
-      <CardContent className="pt-2 pb-2">
-        <ul>
-          {needs.map((n) => (
-            <NeedRow
-              key={
-                n.kind === "update"
-                  ? `update-${n.device.id}`
-                  : n.kind === "mirror"
-                    ? "mirror"
-                    : `${n.kind}-${n.game.id}`
-              }
-              need={n}
-              serverVersion={serverVersion}
-            />
-          ))}
-        </ul>
-      </CardContent>
+      <h2 className="text-base font-semibold leading-tight">
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls="needs-list"
+          onClick={toggle}
+          className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-6 py-4 text-left hover:bg-raised focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        >
+          <span id="needs-title">{m.needs_title()}</span>{" "}
+          <Badge variant="warning" className="tabular-nums">
+            {needs.length}
+          </Badge>
+          <ChevronRightIcon
+            aria-hidden="true"
+            className={cn(
+              "ml-auto size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none",
+              open && "rotate-90",
+            )}
+          />
+        </button>
+      </h2>
+      <ul id="needs-list" hidden={!open} className="px-6 pb-2">
+        {needs.map((n) => (
+          <NeedRow key={needKey(n)} need={n} serverVersion={serverVersion} />
+        ))}
+      </ul>
     </Card>
   );
 }

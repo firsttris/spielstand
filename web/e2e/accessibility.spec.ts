@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
-import { login } from "./helpers";
+import { login, unfoldedNeeds } from "./helpers";
 
 // Every page of the app, checked by axe. `checks pages` (checks.json) compares this list with the
 // router's route tree, so a new page cannot be left out.
@@ -24,6 +24,13 @@ for (const path of PAGES) {
     expect(await violations(page)).toEqual([]);
   });
 }
+
+test('the unfolded "Needs you" has no accessibility violations', async ({ page }) => {
+  await login(page);
+  const needs = await unfoldedNeeds(page);
+  await expect(needs.getByRole("listitem").first()).toBeVisible();
+  expect(await violations(page)).toEqual([]);
+});
 
 test("the games grid has no accessibility violations", async ({ page }) => {
   await login(page, "/games?view=grid");
