@@ -310,9 +310,10 @@ impl World {
         // What half a load brought is in the version it came from, for as long as that is kept.
         let halfway = self.halfway[p].as_ref() == Some(&before);
         // Without the server the agent cannot know that a state it had sent is gone there.
-        let gone = [&self.only_here[p], &self.let_go[p]];
-        let unaware = !self.online[p] && gone.contains(&&Some(before.clone()));
-        for content in before.values().filter(|_| !halfway && !unaware) {
+        let unaware = !self.online[p] && self.only_here[p].as_ref() == Some(&before);
+        // Nor what retention took; and in sync mode a PC that is behind only leaves it.
+        let left = (!self.online[p] || self.run == Run::Sync) && self.let_go[p].as_ref() == Some(&before);
+        for content in before.values().filter(|_| !halfway && !unaware && !left) {
             if !self.written.contains(content) {
                 self.written.push(content.clone());
             }
