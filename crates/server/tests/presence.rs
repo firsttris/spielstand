@@ -117,3 +117,114 @@ async fn saying_again_what_a_pc_plays_changes_nothing() {
         .collect();
     assert_eq!(kinds, ["stopped", "started"], "one session");
 }
+
+/// Sets when the server last heard of the PC.
+async fn last_heard(s: &TestServer, a: &TestAgent, ago: chrono::Duration) {
+    sqlx::query("UPDATE devices SET last_seen = ? WHERE id = ?")
+        .bind(spielstand_server::db::ts(chrono::Utc::now() - ago))
+        .bind(&a.device_id)
+        .execute(&s.state.db)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_session_after_one_that_never_ended_is_a_new_one() {
+    let s = start().await;
+    let a = s.pair("deck").await;
+    plays(&s, &a, Some(GAME)).await;
+    let since = device(&s).await["playingSince"].clone();
+    // The battery was empty: nobody said that the game ended. The next day the PC is back, and a
+    // while later the game starts.
+    last_heard(&s, &a, chrono::Duration::hours(20)).await;
+    let heads = s.agent(&a, Method::GET, paths::HEADS).send().await;
+    assert!(heads.unwrap().status().is_success());
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    plays(&s, &a, Some(GAME)).await;
+    assert_ne!(device(&s).await["playingSince"], since, "since yesterday");
+}
+
+#[tokio::test]
+async fn a_silent_connection_ends_although_the_clock_was_set_back() {
+    let s = start_with(|settings| settings.silence = SILENCE).await;
+    let a = s.pair("deck").await;
+    let _ws = connect(&s, &a).await;
+    last_heard(&s, &a, chrono::Duration::hours(-2)).await;
+    tokio::time::sleep(SILENCE * 4).await;
+    assert_eq!(device(&s).await["online"], false);
+}
+
+#[tokio::test]
+async fn a_silent_connection_ends_although_a_message_to_it_is_stuck() {
+    let s = start_with(|settings| settings.silence = SILENCE).await;
+    let a = s.pair("deck").await;
+    let _ws = connect(&s, &a).await;
+    // More than the network takes from a PC that reads nothing.
+    let game = "x".repeat(1024 * 1024);
+    for _ in 0..32 {
+        s.state.hub.send(
+            &a.device_id,
+            spielstand_protocol::ServerMessage::BackUp { game: game.clone() },
+        );
+    }
+    tokio::time::sleep(SILENCE * 4).await;
+    assert_eq!(device(&s).await["online"], false);
+}
+
+#[tokio::test]
+async fn a_pc_that_uploads_for_long_stays_connected() {
+    let s = start_with(|settings| settings.silence = SILENCE).await;
+    let a = s.pair("deck").await;
+    let _ws = connect(&s, &a).await;
+    let (v1, blob) = version(s.dir.path(), GAME, "one", None);
+    let mut body = spielstand_server::framing::encode_prefix(&serde_json::to_vec(&v1).unwrap());
+    body.extend(std::fs::read(blob).unwrap());
+    let pieces: Vec<Vec<u8>> = body.chunks(body.len().div_ceil(12)).map(<[u8]>::to_vec).collect();
+    let slow = futures::stream::iter(pieces).then(|piece| async move {
+        tokio::time::sleep(SILENCE / 3).await;
+        Ok::<_, std::io::Error>(piece)
+    });
+    let upload = s
+        .agent(&a, Method::POST, paths::VERSIONS)
+        .body(reqwest::Body::wrap_stream(slow))
+        .send();
+    let (uploaded, ()) = tokio::join!(upload, async {
+        tokio::time::sleep(SILENCE * 3).await;
+        assert_eq!(device(&s).await["online"], true, "it sends all the time");
+    });
+    assert!(uploaded.unwrap().status().is_success());
+}
+
+#[tokio::test]
+async fn a_pc_that_downloads_for_long_stays_connected() {
+    let s = start_with(|settings| settings.silence = SILENCE).await;
+    let a = s.pair("deck").await;
+    // More than the network holds between the server and a slow PC, and nothing to compress.
+    let save: String = (0u64..700_000)
+        .map(|i| {
+            format!(
+                "{:016x}",
+                i.wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left(29) ^ (i << 40)
+            )
+        })
+        .collect();
+    let (v1, blob) = version(s.dir.path(), GAME, &save, None);
+    s.upload_ok(&a, &v1, &blob).await;
+    let _ws = connect(&s, &a).await;
+    let path = paths::version_blob(&v1.id);
+    let mut package = s.agent(&a, Method::GET, &path).send().await.unwrap();
+    let started = tokio::time::Instant::now();
+    let mut received = 0;
+    while received < v1.blob_size {
+        let piece = package.chunk().await.unwrap().expect("cut off");
+        received += piece.len() as u64;
+        // Six times as long as a silent PC would be waited for.
+        let due = (SILENCE * 6).mul_f64(received as f64 / v1.blob_size as f64);
+        tokio::time::sleep_until(started + due).await;
+        if started.elapsed() < SILENCE * 3 {
+            continue;
+        }
+        assert_eq!(device(&s).await["online"], true, "it receives all the time");
+        return;
+    }
+}
