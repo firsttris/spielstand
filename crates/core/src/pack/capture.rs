@@ -59,10 +59,10 @@ pub fn check_sources(sources: &[Source], before: &[Fingerprint]) -> Result<(), P
     Ok(())
 }
 
-struct HashingReader<R> {
-    reader: R,
-    hash: Sha256,
-    size: u64,
+pub(super) struct HashingReader<R> {
+    pub(super) reader: R,
+    pub(super) hash: Sha256,
+    pub(super) size: u64,
 }
 
 impl<R: Read> Read for HashingReader<R> {

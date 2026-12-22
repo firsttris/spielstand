@@ -38,7 +38,8 @@ async fn side(state: &AppState, game: &str, id: &str) -> ApiResult<VersionMeta> 
     Ok(meta)
 }
 
-/// Writes the chosen files of both packages into one new package under `work`.
+/// Writes the chosen files of both packages into one new package under `work`, by way of the disk:
+/// two packages can be larger than the memory.
 fn pack_merged(
     blobs_dir: &Path,
     work: &Path,
@@ -46,22 +47,30 @@ fn pack_merged(
     branch: &VersionMeta,
     plan: &[(FileEntry, Side)],
 ) -> anyhow::Result<(pack::Packed, PathBuf)> {
-    let unpack = |m: &VersionMeta| pack::unpack(&blobs::path(blobs_dir, &m.blob_sha256), &m.files);
-    let (from_head, from_branch) = (unpack(head)?, unpack(branch)?);
     let dir = tempfile::tempdir_in(work)?;
-    let mut sources = vec![];
-    for (i, (file, side)) in plan.iter().enumerate() {
-        let bytes = match side {
-            Side::Head => &from_head[&file.path],
-            Side::Branch => &from_branch[&file.path],
-        };
-        let path = dir.path().join(i.to_string());
-        std::fs::write(&path, bytes)?;
-        sources.push(Source {
+    let unpack = |m: &VersionMeta, side: Side| {
+        let to = dir.path().join(format!("{side:?}"));
+        std::fs::create_dir(&to)?;
+        let wanted: Vec<FileEntry> = (plan.iter().filter(|(_, s)| *s == side))
+            .map(|(file, _)| file.clone())
+            .collect();
+        anyhow::Ok(pack::unpack_to(
+            &blobs::path(blobs_dir, &m.blob_sha256),
+            &wanted,
+            &to,
+        )?)
+    };
+    let (from_head, from_branch) = (unpack(head, Side::Head)?, unpack(branch, Side::Branch)?);
+    let sources: Vec<Source> = plan
+        .iter()
+        .map(|(file, side)| Source {
             portable: file.path.clone(),
-            path,
-        });
-    }
+            path: match side {
+                Side::Head => from_head[&file.path].clone(),
+                Side::Branch => from_branch[&file.path].clone(),
+            },
+        })
+        .collect();
     let out = work.join(format!("{}.tar.zst", uuid::Uuid::new_v4()));
     let packed = pack::pack(&sources, &out)?;
     let planned: Vec<FileEntry> = plan.iter().map(|(f, _)| f.clone()).collect();

@@ -1,7 +1,6 @@
 //! A version on the wire and on disk: one `.tar.zst`, entries named by portable path.
 
 use std::{
-    collections::BTreeMap,
     fs::File,
     io::{self, Read},
     path::{Path, PathBuf},
@@ -11,8 +10,10 @@ use sha2::{Digest, Sha256};
 use spielstand_protocol::FileEntry;
 
 mod capture;
+mod extract;
 mod validate;
 pub use capture::{Fingerprint, check_sources, fingerprints};
+pub use extract::{unpack, unpack_to};
 pub use validate::validate;
 
 #[derive(Debug, thiserror::Error)]
@@ -121,42 +122,6 @@ fn climbs(name: &str) -> bool {
 
 pub fn pack(sources: &[Source], out: &Path) -> Result<Packed, PackError> {
     capture::pack(sources, out, |_| {})
-}
-
-/// Read every file of a package into memory, checked against the manifest's hashes.
-pub fn unpack(blob: &Path, expected: &[FileEntry]) -> Result<BTreeMap<String, Vec<u8>>, PackError> {
-    let decoder = zstd::Decoder::new(File::open(blob)?)?;
-    let mut archive = tar::Archive::new(decoder);
-    let by_entry: BTreeMap<String, &FileEntry> = expected.iter().map(|f| (entry_name(&f.path), f)).collect();
-    let mut out = BTreeMap::new();
-    for entry in archive.entries()? {
-        let mut entry = entry?;
-        let name = entry.path()?.to_string_lossy().to_string();
-        if climbs(&name) {
-            return Err(PackError::UnsafeEntry(name));
-        }
-        let Some(meta) = by_entry.get(&name).or_else(|| by_entry.get(&home_entry(&name)?)) else {
-            continue;
-        };
-        if out.contains_key(&meta.path) {
-            continue;
-        }
-        let mut bytes = Vec::with_capacity(meta.size as usize);
-        entry.read_to_end(&mut bytes)?;
-        let actual = sha256_hex(&bytes);
-        if actual != meta.sha256 {
-            return Err(PackError::HashMismatch {
-                path: meta.path.clone(),
-                expected: meta.sha256.clone(),
-                actual,
-            });
-        }
-        out.insert(meta.path.clone(), bytes);
-    }
-    if let Some(missing) = expected.iter().find(|f| !out.contains_key(&f.path)) {
-        return Err(PackError::Missing(missing.path.clone()));
-    }
-    Ok(out)
 }
 
 #[cfg(test)]
