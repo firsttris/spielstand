@@ -23,6 +23,12 @@ pub trait Remote: Send + Sync {
 
 pub struct LocalDir(pub PathBuf);
 
+/// Whether a folder has a name the server gives: a game's, `_` or `_state`.
+fn may_hold_versions(dir: &Path) -> bool {
+    let name = dir.file_name().unwrap_or_default().to_string_lossy();
+    name.starts_with('_') || spielstand_core::slug(&name) == name
+}
+
 #[async_trait]
 impl Remote for LocalDir {
     async fn put(&self, local: &Path, rel: &str) -> anyhow::Result<()> {
@@ -51,11 +57,17 @@ impl Remote for LocalDir {
             let mut out = vec![];
             let mut stack = vec![start];
             while let Some(dir) = stack.pop() {
-                // Not every folder below is ours to read (`lost+found` on a disk of its own).
-                let Ok(entries) = std::fs::read_dir(&dir) else {
-                    continue;
+                let entries = match std::fs::read_dir(&dir)
+                    .and_then(|entries| entries.collect::<Result<Vec<_>, _>>())
+                {
+                    Ok(entries) => entries,
+                    Err(e) if dir == root || may_hold_versions(&dir) => {
+                        return Err(anyhow::anyhow!("{}: {e}", dir.display()));
+                    }
+                    // Not every folder below is ours to read (`lost+found` on a disk of its own).
+                    Err(_) => continue,
                 };
-                for e in entries.flatten() {
+                for e in entries {
                     let p = e.path();
                     if p.is_dir() {
                         stack.push(p);
