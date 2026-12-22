@@ -94,6 +94,9 @@ fn summary(problems: &[String]) -> String {
 pub async fn sync_once(state: &AppState, remote: &dyn Remote) -> anyhow::Result<usize> {
     tokio::fs::create_dir_all(state.settings.tmp_dir()).await?;
     let before = state::claim(state, remote).await?;
+    // A server from an old backup learns here what was removed since, and so does not forget it
+    // for the mirror when it writes its own list.
+    state::restore_removed(state, &before.removed).await?;
     let pending: Vec<(String,)> = sqlx::query_as(
         "SELECT id FROM versions WHERE mirrored_at IS NULL AND deleted_at IS NULL ORDER BY created_at",
     )

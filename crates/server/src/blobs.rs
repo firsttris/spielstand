@@ -46,7 +46,8 @@ pub async fn remove_unused(db: &Db, blobs_dir: &Path, sha: &str) -> anyhow::Resu
         .fetch_one(&mut *lock)
         .await?;
     if !used {
-        let _ = tokio::fs::remove_file(path(blobs_dir, sha)).await;
+        // Not async: were this cancelled while the file is being removed, the lock would end first.
+        let _ = std::fs::remove_file(path(blobs_dir, sha));
     }
     lock.rollback().await?;
     Ok(())

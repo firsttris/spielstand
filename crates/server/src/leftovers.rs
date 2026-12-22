@@ -15,7 +15,7 @@ use std::{
 
 use chrono::{DateTime, Duration, Utc};
 
-use crate::{app::AppState, blobs, db, gc::TRASH_DAYS};
+use crate::{app::AppState, blobs, db, gc::TRASH_DAYS, settings::Settings};
 
 /// Temporary files nobody touched for this long are leftovers. An import or a restore on the
 /// command line may be at work next to the server, so not everything there when it starts is.
@@ -36,7 +36,7 @@ pub async fn sweep(state: &AppState, now: DateTime<Utc>) -> anyhow::Result<usize
     let settings = state.settings.clone();
     tokio::task::spawn_blocking(move || {
         let cutoff = now - Duration::days(TEMPORARY_DAYS);
-        temporary(&settings.data_dir, &settings.tmp_dir(), &settings.import_dir())
+        temporary(&settings)
             .iter()
             .filter(|path| untouched_since(path, cutoff))
             .for_each(|path| remove_any(path));
@@ -51,17 +51,20 @@ fn entries(dir: &Path) -> Vec<PathBuf> {
         .unwrap_or_default()
 }
 
-/// Everything in `tmp/`, the working folder of a restore next to it and the copies of remote
-/// backup folders in `import/`. A person may have put a backup of their own there to import it.
-fn temporary(data_dir: &Path, tmp_dir: &Path, import_dir: &Path) -> Vec<PathBuf> {
+/// Everything in `tmp/`, the working folder of a restore next to it, packages whose copy into the
+/// store was cut off, and the copies of remote backup folders in `import/`. A person may have put
+/// a backup of their own there to import it.
+fn temporary(settings: &Settings) -> Vec<PathBuf> {
     let named = |dir: &Path, ours: fn(&str) -> bool| {
         entries(dir)
             .into_iter()
             .filter(move |path| path.file_name().and_then(|n| n.to_str()).is_some_and(ours))
     };
-    named(data_dir, by_tempfile)
-        .chain(entries(tmp_dir))
-        .chain(named(import_dir, |name| {
+    let store = entries(&settings.blobs_dir());
+    named(&settings.data_dir, by_tempfile)
+        .chain(entries(&settings.tmp_dir()))
+        .chain(store.iter().flat_map(|dir| named(dir, by_tempfile)))
+        .chain(named(&settings.import_dir(), |name| {
             by_tempfile(name) || is_import_time(name)
         }))
         .collect()

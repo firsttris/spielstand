@@ -9,7 +9,7 @@ use chrono::{Duration, Utc};
 use common::{TestServer, start, version};
 use spielstand_protocol::{UploadStatus, VersionMeta};
 use spielstand_server::{
-    blobs, db,
+    blobs, db, gc, known,
     leftovers::{claim, sweep},
     mirror,
     versions::{self, NewVersion},
@@ -174,8 +174,12 @@ async fn temporary_files_nobody_touched_for_a_week_go() {
     let foreign = data.join("blobs/ab/copy.tar.zst");
     std::fs::write(&foreign, "x").unwrap();
 
+    // A copy into the store that was cut off, before it got its name.
+    std::fs::write(data.join("blobs/ab/.tmpCopy"), "x").unwrap();
+
     let left = || {
         [
+            "blobs/ab/.tmpCopy",
             "import/20260101120000/drive/Game/backup.zip",
             "tmp/half-an-upload",
             ".tmpRestore",
@@ -183,11 +187,72 @@ async fn temporary_files_nobody_touched_for_a_week_go() {
         .map(|file| data.join(file).exists())
     };
     sweep_in(&s, 0).await;
-    assert_eq!(left(), [true; 3], "a command at work next to the server");
+    assert_eq!(left(), [true; 4], "a command at work next to the server");
     sweep_in(&s, 8).await;
-    assert_eq!(left(), [false; 3]);
+    assert_eq!(left(), [false; 4]);
     sweep_in(&s, 80).await;
     assert!(data.join("spielstand.db").exists() && data.join("tmp").exists());
     assert!(own.exists(), "put there by a person to import it");
     assert!(stray.exists() && foreign.exists(), "not the server's files");
+}
+
+/// Purging a version removes its package at once; the same package may just come in again.
+#[tokio::test(flavor = "multi_thread")]
+async fn uploads_of_packages_whose_only_version_is_being_removed() {
+    let s = start().await;
+    let a = s.pair("pc").await;
+    let mut again = vec![];
+    for i in 0..40 {
+        let (meta, blob) = version(s.dir.path(), &format!("G{i}"), &format!("state {i}"), None);
+        s.upload_ok(&a, &meta, &blob).await;
+        again.push((meta, blob));
+    }
+    for query in [
+        "DELETE FROM device_bases",
+        "UPDATE games SET head = NULL",
+        "UPDATE versions SET deleted_at = '2020-01-01T00:00:00Z'",
+    ] {
+        sqlx::query(query).execute(&s.state.db).await.unwrap();
+    }
+    let state = s.state.clone();
+    let purging = tokio::spawn(async move { gc::purge(&state).await.unwrap() });
+    for (meta, blob) in &mut again {
+        meta.id = spielstand_core::new_version_id(Utc::now());
+        // A refused one waits in the agent's outbox and is sent again.
+        let mut tries = 0;
+        while !s.upload(&a, meta, blob).await.status().is_success() {
+            tries += 1;
+            assert!(tries < 5, "{} is never stored", meta.id);
+        }
+    }
+    purging.await.unwrap();
+    sweep_in(&s, 0).await;
+    for (meta, _) in &again {
+        assert!(versions::meta(&s.state.db, &meta.id).await.unwrap().is_some());
+        assert!(has(&s, meta), "a version without its package");
+    }
+}
+
+#[tokio::test]
+async fn a_version_that_comes_out_of_the_trash_has_its_package() {
+    let s = start().await;
+    let a = s.pair("pc").await;
+    let (v1, blob) = version(s.dir.path(), "G", "one", None);
+    s.upload_ok(&a, &v1, &blob).await;
+    let (v2, blob) = version(s.dir.path(), "G", "two", Some(&v1.id));
+    s.upload_ok(&a, &v2, &blob).await;
+    sqlx::query("UPDATE versions SET deleted_at = ? WHERE id = ?")
+        .bind(db::ts(Utc::now() - Duration::days(29)))
+        .bind(&v1.id)
+        .execute(&s.state.db)
+        .await
+        .unwrap();
+    for days in [0, 31] {
+        sweep_in(&s, days).await;
+    }
+    let mut conn = s.state.db.acquire().await.unwrap();
+    assert!(known::keep(&mut conn, &v1.id).await.unwrap());
+    drop(conn);
+    assert_eq!(gc::purge(&s.state).await.unwrap(), 0);
+    assert!(has(&s, &v1));
 }
