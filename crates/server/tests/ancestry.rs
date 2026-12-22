@@ -294,6 +294,22 @@ async fn what_a_pc_holds_or_a_game_continues_from_leaves_the_trash_and_is_not_re
 }
 
 #[tokio::test]
+async fn a_pc_can_still_fetch_a_version_that_just_went_to_the_trash() {
+    // It works through its games with the heads it asked for up to a minute ago.
+    let s = start().await;
+    let a = s.pair("desktop").await;
+    let v = chain(&s, &a, &["one", "two"]).await;
+    trash(&s, &v[0].id, 1).await;
+    for path in [
+        format!("{}/{}/meta", paths::VERSIONS, v[0].id),
+        paths::version_blob(&v[0].id),
+    ] {
+        let res = s.agent(&a, Method::GET, &path).send().await.unwrap();
+        assert_eq!(res.status(), 200, "{path}");
+    }
+}
+
+#[tokio::test]
 async fn a_version_is_not_stored_without_its_package() {
     let s = start().await;
     let a = s.pair("desktop").await;
@@ -315,6 +331,7 @@ async fn what_an_open_alert_offers_to_put_back_is_not_removed() {
     let s = start().await;
     let a = s.pair("desktop").await;
     let v = chain(&s, &a, &["one", "two", "three"]).await;
+    trash(&s, &v[1].id, 1).await;
     let report = json!({ "game": GAME, "lost": v[1].id, "found": v[0].id });
     let res = s
         .agent(&a, Method::POST, paths::OVERWRITES)
@@ -323,6 +340,7 @@ async fn what_an_open_alert_offers_to_put_back_is_not_removed() {
         .await
         .unwrap();
     assert!(res.status().is_success());
+    assert!(is_live(&s, &v[1].id).await, "it came out of the trash for it");
     trash(&s, &v[1].id, gc::TRASH_DAYS + 1).await;
     assert_eq!(gc::purge(&s.state).await.unwrap(), 0);
 }

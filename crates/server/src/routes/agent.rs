@@ -236,7 +236,7 @@ async fn upload(State(state): State<AppState>, agent: Agent, body: Body) -> ApiR
 }
 
 pub async fn blob_response(state: &AppState, id: &str) -> ApiResult<Response> {
-    let meta = versions::meta(&state.db, id).await?.ok_or(AppError::NotFound)?;
+    let meta = versions::stored(&state.db, id).await?.ok_or(AppError::NotFound)?;
     let path = blobs::path(&state.settings.blobs_dir(), &meta.blob_sha256);
     let file = tokio::fs::File::open(&path)
         .await
@@ -258,7 +258,7 @@ async fn meta(
     _agent: Agent,
     Path(id): Path<String>,
 ) -> ApiResult<Json<VersionMeta>> {
-    versions::meta(&state.db, &id)
+    versions::stored(&state.db, &id)
         .await?
         .map(Json)
         .ok_or(AppError::NotFound)

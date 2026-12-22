@@ -478,6 +478,16 @@ pub fn row_to_meta(row: &sqlx::sqlite::SqliteRow) -> anyhow::Result<VersionMeta>
     })
 }
 
+/// Version `id`, also from the trash: a PC may still work with the heads of a minute ago.
+pub async fn stored(db: &db::Db, id: &str) -> anyhow::Result<Option<VersionMeta>> {
+    let row = sqlx::query("SELECT * FROM versions WHERE id = ?")
+        .bind(id)
+        .fetch_optional(db)
+        .await?;
+    row.as_ref().map(row_to_meta).transpose()
+}
+
+/// Version `id` unless it is in the trash.
 pub async fn meta(db: &db::Db, id: &str) -> anyhow::Result<Option<VersionMeta>> {
     let row = sqlx::query("SELECT * FROM versions WHERE id = ? AND deleted_at IS NULL")
         .bind(id)
