@@ -57,6 +57,7 @@ fn pack_merged(
             .collect();
         anyhow::Ok(pack::unpack_to(
             &blobs::path(blobs_dir, &m.blob_sha256),
+            &m.files,
             &wanted,
             &to,
         )?)
