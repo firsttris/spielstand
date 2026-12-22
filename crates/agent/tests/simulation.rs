@@ -188,6 +188,8 @@ struct World {
     /// The saves the loads that were cut off found, per PC: an agent may put them back. Several when
     /// the power went again before the first one was settled.
     cut_off: Vec<Vec<BTreeMap<String, String>>>,
+    /// What the last of them left on the disk, if that is neither state.
+    halfway: Vec<Option<Slots>>,
     /// Every mixture such a load left, which must never be a version.
     mixtures: Vec<BTreeMap<String, String>>,
     /// What the conflict chooser shows: the game's detail when it was opened.
@@ -236,6 +238,7 @@ impl World {
         }
         // A state of its own now, whatever it was before.
         self.mixtures.retain(|m| *m != state);
+        self.halfway[p] = None;
     }
 
     /// [`World::agent_step`], after which no older save may be the current state: something else
@@ -276,7 +279,9 @@ impl World {
             .await
             .map_err(|e| format!("{label}: {e}"))?;
         self.unobserved[p] = Default::default();
-        for content in before.values() {
+        // What half a load brought is in the version it came from, for as long as that is kept.
+        let halfway = self.halfway[p].as_ref() == Some(&before);
+        for content in before.values().filter(|_| !halfway) {
             if !self.written.contains(content) {
                 self.written.push(content.clone());
             }
@@ -449,6 +454,7 @@ async fn power_cut(
         }
     }
     let left = w.pcs[p].read_slots();
+    w.halfway[p] = (left != found && left != loaded).then(|| left.clone());
     // One of the two may be a state someone made before by copying.
     if left != found && left != loaded && version_with(&w.server, &left).await.is_none() {
         w.mixtures.push(left);
@@ -534,6 +540,7 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), Stri
         states: vec![],
         set_aside: BTreeSet::new(),
         cut_off: vec![vec![]; n],
+        halfway: vec![None; n],
         mixtures: vec![],
         shown: None,
         passes: vec![],
@@ -613,6 +620,7 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), Stri
                 // Whatever that made is a state of its own now.
                 let copied = w.pcs[b].read_slots();
                 w.mixtures.retain(|m| *m != copied);
+                w.halfway[b] = None;
             }
             Op::Copy(..) => {}
             Op::PutBack(p, k) => w.put_back(p, k),
