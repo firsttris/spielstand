@@ -3,23 +3,17 @@
 use axum::{
     Json, Router,
     body::Body,
-    extract::{
-        DefaultBodyLimit, Path, State,
-        ws::{Message, WebSocket, WebSocketUpgrade},
-    },
+    extract::{DefaultBodyLimit, Path, State},
     http::header,
     response::{IntoResponse, Response},
     routing::{delete, get, post, put},
 };
-use chrono::Utc;
-use futures::{SinkExt, StreamExt};
 use spielstand_protocol::EventKind;
 use spielstand_protocol::{
-    AgentMessage, AgentSettings, BackupOnlyRequest, BaseReport, CustomGame, DeviceReport, HeadsResponse,
-    KnownRequest, KnownResponse, OverwriteReport, OwnPrefixChoice, PairRequest, PairResponse, PresenceReport,
-    PromoteOutcome, PromoteRequest, SaveMode, ServerMessage, UploadOutcome, VersionMeta, paths,
+    AgentSettings, BackupOnlyRequest, BaseReport, CustomGame, DeviceReport, HeadsResponse, KnownRequest,
+    KnownResponse, OverwriteReport, OwnPrefixChoice, PairRequest, PairResponse, PresenceReport,
+    PromoteOutcome, PromoteRequest, SaveMode, UploadOutcome, VersionMeta, paths,
 };
-use tokio::time::Instant;
 use tokio_util::io::ReaderStream;
 
 use crate::{
@@ -58,7 +52,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/agent/custom-games/{name}", delete(withdraw))
         .route(paths::BACKUP_ONLY, post(backup_only))
         .route(paths::PREFIX, put(own_prefix))
-        .route(paths::WS, get(ws))
+        .route(paths::WS, get(super::live::ws))
 }
 
 async fn known_version(
@@ -291,86 +285,4 @@ async fn report_presence(
     Json(req): Json<PresenceReport>,
 ) -> ApiResult<()> {
     Ok(presence::set_playing(&state, &agent.device_id, req.game.as_deref()).await?)
-}
-
-async fn ws(State(state): State<AppState>, agent: Agent, upgrade: WebSocketUpgrade) -> Response {
-    upgrade.on_upgrade(move |socket| live(state, agent, socket))
-}
-
-async fn is_paired(state: &AppState, device: &str) -> anyhow::Result<bool> {
-    let row: Option<(i64,)> = sqlx::query_as("SELECT 1 FROM devices WHERE id = ? AND removed_at IS NULL")
-        .bind(device)
-        .fetch_optional(&state.db)
-        .await?;
-    Ok(row.is_some())
-}
-
-async fn live(state: AppState, agent: Agent, socket: WebSocket) {
-    let (conn, mut outgoing) = state.hub.connect(&agent.device_id);
-    // Removed between its request and now, there was no connection to end yet.
-    if !is_paired(&state, &agent.device_id).await.unwrap_or(false) {
-        state.hub.disconnect(&agent.device_id, conn);
-        return;
-    }
-    let (mut tx, mut rx) = socket.split();
-    if let Ok(settings) = modes::agent_settings(&state, &agent.device_id).await
-        && let Ok(text) = serde_json::to_string(&ServerMessage::Settings { settings })
-        && tx.send(Message::Text(text.into())).await.is_err()
-    {
-        state.hub.disconnect(&agent.device_id, conn);
-        return;
-    }
-    let mut heard = Instant::now();
-    let mut deadline = Instant::now() + state.settings.silence;
-    loop {
-        tokio::select! {
-            () = tokio::time::sleep_until(deadline) => {
-                // Too busy to ping, it may still send requests.
-                let left = presence::time_left(&state, &agent.device_id, heard.into_std()).await;
-                if left.is_zero() { break; }
-                deadline = Instant::now() + left;
-            }
-            message = outgoing.recv() => {
-                // `None`: the device was removed.
-                let Some(message) = message else { break };
-                let Ok(text) = serde_json::to_string(&message) else { continue };
-                if tx.send(Message::Text(text.into())).await.is_err() { break; }
-            }
-            incoming = rx.next() => {
-                let Some(Ok(message)) = incoming else { break };
-                heard = Instant::now();
-                deadline = Instant::now() + state.settings.silence;
-                let Message::Text(text) = message else { continue };
-                let Ok(parsed) = serde_json::from_str::<AgentMessage>(&text) else { continue };
-                if let Some(reply) = handle(&state, &agent, parsed).await {
-                    let Ok(text) = serde_json::to_string(&reply) else { continue };
-                    if tx.send(Message::Text(text.into())).await.is_err() { break; }
-                }
-            }
-        }
-    }
-    state.hub.disconnect(&agent.device_id, conn);
-    let _ = presence::saw(&state, &agent.device_id, Utc::now() - heard.elapsed()).await;
-}
-
-async fn handle(state: &AppState, agent: &Agent, message: AgentMessage) -> Option<ServerMessage> {
-    let result = match message {
-        AgentMessage::Ping => return Some(ServerMessage::Pong),
-        AgentMessage::Hello { agent_version } => {
-            sqlx::query("UPDATE devices SET agent_version = ?, last_seen = ? WHERE id = ?")
-                .bind(agent_version)
-                .bind(db::now())
-                .bind(&agent.device_id)
-                .execute(&state.db)
-                .await
-                .map(|_| ())
-                .map_err(anyhow::Error::from)
-        }
-        AgentMessage::Playing { game } => presence::set_playing(state, &agent.device_id, Some(&game)).await,
-        AgentMessage::Stopped { .. } => presence::set_playing(state, &agent.device_id, None).await,
-    };
-    if let Err(e) = result {
-        tracing::warn!("live message from {}: {e:#}", agent.name);
-    }
-    None
 }
