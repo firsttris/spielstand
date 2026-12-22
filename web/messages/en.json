@@ -151,6 +151,7 @@
   "error_password_too_short": "The password needs at least 8 characters.",
   "error_refused": "The server refuses this: {message}",
   "error_status": "The server did not answer properly (status {status}). Try again.",
+  "error_too_large": "The request is too large.",
   "error_too_many_attempts": "Too many failed attempts. Wait a minute.",
   "error_unauthorized": "Your session has ended. Sign in again.",
   "error_unreachable": "The server cannot be reached.",

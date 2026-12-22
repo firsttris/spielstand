@@ -4,7 +4,7 @@ use axum::{
     Json, Router,
     body::Body,
     extract::{
-        Path, State,
+        DefaultBodyLimit, Path, State,
         ws::{Message, WebSocket, WebSocketUpgrade},
     },
     http::header,
@@ -22,7 +22,7 @@ use tokio_util::io::ReaderStream;
 
 use crate::{
     alerts,
-    app::{AppState, MAX_PACKAGE},
+    app::{AppState, MAX_BODY_UNKNOWN, MAX_PACKAGE, MAX_REPORT},
     auth::{self, Agent},
     blobs,
     custom_games::{self, By},
@@ -34,7 +34,10 @@ use crate::{
 
 pub fn router() -> Router<AppState> {
     Router::new()
-        .route(paths::PAIR, post(pair))
+        .route(
+            paths::PAIR,
+            post(pair).layer(DefaultBodyLimit::max(MAX_BODY_UNKNOWN)),
+        )
         .route(paths::HEADS, get(heads))
         .route(paths::VERSIONS, post(upload))
         .route("/api/agent/versions/{id}/blob", get(blob))
@@ -45,7 +48,10 @@ pub fn router() -> Router<AppState> {
         .route(paths::KNOWN, post(known_version))
         .route(paths::OVERWRITES, post(overwritten))
         .route(paths::SETTINGS, get(settings))
-        .route(paths::REPORT, post(report))
+        .route(
+            paths::REPORT,
+            post(report).layer(DefaultBodyLimit::max(MAX_REPORT)),
+        )
         .route(paths::CUSTOM_GAMES, post(propose))
         .route("/api/agent/custom-games/{name}", delete(withdraw))
         .route(paths::BACKUP_ONLY, post(backup_only))

@@ -24,6 +24,8 @@ shared! {
         /// As `BadRequest`, because of the state the server is in.
         Conflict,
         TooManyAttempts,
+        /// The body is over the limit of its route.
+        TooLarge,
         Internal,
         PasswordTooShort,
         AlreadySetUp,

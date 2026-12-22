@@ -8,6 +8,8 @@ use spielstand_protocol::{ErrorBody, ErrorCode};
 #[derive(Debug)]
 pub enum AppError {
     NotFound,
+    /// The body is over the route's limit.
+    TooLarge,
     Unauthorized,
     BadRequest(String),
     Conflict(String),
@@ -45,6 +47,7 @@ impl AppError {
         let (code, error) = match self {
             Self::Refused(body) => return body,
             Self::NotFound => (ErrorCode::NotFound, "not found".to_string()),
+            Self::TooLarge => (ErrorCode::TooLarge, "the request is too large".to_string()),
             Self::Unauthorized => (ErrorCode::Unauthorized, "unauthorized".to_string()),
             Self::BadRequest(m) => (ErrorCode::BadRequest, m),
             Self::Conflict(m) => (ErrorCode::Conflict, m),
@@ -68,6 +71,7 @@ impl AppError {
 fn status(code: ErrorCode) -> StatusCode {
     match code {
         ErrorCode::NotFound => StatusCode::NOT_FOUND,
+        ErrorCode::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
         ErrorCode::Unauthorized => StatusCode::UNAUTHORIZED,
         ErrorCode::TooManyAttempts => StatusCode::TOO_MANY_REQUESTS,
         ErrorCode::Internal => StatusCode::INTERNAL_SERVER_ERROR,

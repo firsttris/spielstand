@@ -137,6 +137,10 @@ Everything else is set in the web UI and sent to the agent: the default mode and
 The server accepts 10 login attempts and 20 pairing attempts a minute; further ones get
 `429 Too Many Requests` until the minute is over.
 
+A request body is limited to 2 MiB, a PC's report about its games to 16 MiB, and a login, the first
+setup and a pairing, which come before the server knows who asks, to 16 KiB; a larger one gets
+`413 Payload Too Large`.
+
 Uploads are limited to 4 GiB compressed; their decompressed size to what their manifest's files take,
 and at most `SPIELSTAND_MAX_UNPACKED`.
 The server checks each package against its manifest and rejects invalid uploads with HTTP 400

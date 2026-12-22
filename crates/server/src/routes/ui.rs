@@ -2,7 +2,7 @@
 
 use axum::{
     Json, Router,
-    extract::{Path, Query, State},
+    extract::{DefaultBodyLimit, Path, Query, State},
     http::HeaderMap,
     response::Response,
     routing::{delete, get, patch, post},
@@ -21,18 +21,26 @@ use spielstand_protocol::{
 use spielstand_protocol::{ErrorCode, EventKind};
 
 use crate::{
-    app::AppState,
+    app::{AppState, MAX_BODY_UNKNOWN},
     auth::{self, Admin, SESSION_COOKIE, SESSION_DAYS},
     db,
     error::{ApiResult, AppError},
-    importer, keep_both, queries, versions,
+    importer, keep_both, queries,
+    throttle::Attempt,
+    versions,
 };
 
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/session", get(session))
-        .route("/api/setup", post(setup))
-        .route("/api/login", post(login))
+        .route(
+            "/api/setup",
+            post(setup).layer(DefaultBodyLimit::max(MAX_BODY_UNKNOWN)),
+        )
+        .route(
+            "/api/login",
+            post(login).layer(DefaultBodyLimit::max(MAX_BODY_UNKNOWN)),
+        )
         .route("/api/logout", post(logout))
         .route("/api/overview", get(overview))
         .route("/api/games", get(games))
@@ -110,18 +118,35 @@ fn check_password(password: &str) -> ApiResult<()> {
     Ok(())
 }
 
+/// Every password checked or hashed counts from its start: each takes tens of megabytes and a
+/// while of a processor.
+fn counted_attempt(state: &AppState) -> ApiResult<Attempt> {
+    state
+        .logins
+        .attempt(std::time::Instant::now())
+        .ok_or(AppError::TooManyAttempts)
+}
+
 async fn setup(
     State(state): State<AppState>,
     jar: CookieJar,
     Json(req): Json<PasswordRequest>,
 ) -> ApiResult<(CookieJar, Json<SessionInfo>)> {
+    let taken = || AppError::refused(ErrorCode::AlreadySetUp, "already set up");
+    if has_admin(&state).await? {
+        return Err(taken());
+    }
     check_password(&req.password)?;
+    let attempt = counted_attempt(&state)?;
+    let hash = tokio::task::spawn_blocking(move || auth::hash_password(&req.password)).await??;
+    // Counted only while it was hashed: whoever comes second is refused above from now on.
+    attempt.succeeded();
     let inserted = sqlx::query("INSERT OR IGNORE INTO admin (id, password_hash) VALUES (1, ?)")
-        .bind(auth::hash_password(&req.password)?)
+        .bind(hash)
         .execute(&state.db)
         .await?;
     if inserted.rows_affected() != 1 {
-        return Err(AppError::refused(ErrorCode::AlreadySetUp, "already set up"));
+        return Err(taken());
     }
     let jar = start_session(&state, jar).await?;
     Ok((
@@ -142,11 +167,9 @@ async fn login(
         .fetch_optional(&state.db)
         .await?;
     let (hash,) = row.ok_or(AppError::Unauthorized)?;
-    let attempt = state
-        .logins
-        .attempt(std::time::Instant::now())
-        .ok_or(AppError::TooManyAttempts)?;
-    if !auth::verify_password(&req.password, &hash) {
+    let attempt = counted_attempt(&state)?;
+    let right = tokio::task::spawn_blocking(move || auth::verify_password(&req.password, &hash)).await?;
+    if !right {
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
         return Err(AppError::Unauthorized);
     }

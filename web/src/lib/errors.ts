@@ -8,6 +8,7 @@ const texts: Record<ErrorCode, (error: { message: string; detail: string }) => s
   badRequest: ({ message }) => m.error_refused({ message }),
   conflict: ({ message }) => m.error_refused({ message }),
   tooManyAttempts: () => m.error_too_many_attempts(),
+  tooLarge: () => m.error_too_large(),
   internal: () => m.error_internal(),
   passwordTooShort: () => m.error_password_too_short(),
   alreadySetUp: () => m.error_already_set_up(),

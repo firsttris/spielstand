@@ -151,6 +151,7 @@
   "error_password_too_short": "Das Passwort braucht mindestens 8 Zeichen.",
   "error_refused": "Der Server lehnt das ab: {message}",
   "error_status": "Der Server hat nicht richtig geantwortet (Status {status}). Versuche es noch einmal.",
+  "error_too_large": "Die Anfrage ist zu groß.",
   "error_too_many_attempts": "Zu viele Fehlversuche. Warte eine Minute.",
   "error_unauthorized": "Deine Anmeldung ist abgelaufen. Melde dich neu an.",
   "error_unreachable": "Der Server ist nicht erreichbar.",
