@@ -203,3 +203,27 @@ async fn a_wrapper_told_to_stop_during_the_game_ends_at_once() {
     let ended = tokio::time::timeout(Duration::from_secs(2), wrapper.wait()).await;
     assert_eq!(ended.unwrap().unwrap().signal(), Some(libc::SIGTERM));
 }
+
+/// Looking through the whole disk waits while a game runs, for hours; the service does not wait
+/// with it when it is told to stop.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_service_whose_scan_waits_for_a_game_stops_at_once() {
+    use std::os::unix::process::ExitStatusExt;
+
+    let server = common::server().await;
+    let cli = Cli::paired(&server).await;
+    let games: String = (0..500)
+        .map(|n| format!("G{n}:\n  files:\n    <home>/g{n}:\n      tags: [save]\n"))
+        .collect();
+    std::fs::write(cli.root.join("manifest.yaml"), games).unwrap();
+    let dirs = cli.dirs();
+    let game = running::lock(&dirs, "Hades").unwrap();
+    let mut service = cli.command(&["run"]).spawn().unwrap();
+    until("the service has begun", || dirs.last_tidied().exists()).await;
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    assert!(!dirs.last_full_scan().exists(), "the scan waits");
+    terminate(&service);
+    let ended = tokio::time::timeout(Duration::from_secs(2), service.wait()).await;
+    assert_eq!(ended.unwrap().unwrap().signal(), Some(libc::SIGTERM));
+    drop(game);
+}

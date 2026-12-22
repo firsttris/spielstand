@@ -269,8 +269,8 @@ pub fn write(
 }
 
 /// Writes `new` once `turn` allows it, if the disk still holds `before`; if the write fails, puts
-/// that back. Says where the saves are then. The record of the load stays until the caller noted the game's new base, or until
-/// what could not be put back is settled later.
+/// that back. Says where the saves are then. The record of the load stays until the caller noted the
+/// game's new base, or until what could not be put back is settled later.
 pub fn write_or_roll_back(
     disk: Disk<'_>,
     new: Package<'_>,

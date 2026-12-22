@@ -218,6 +218,40 @@ async fn nothing_is_loaded_while_a_process_of_the_game_runs() {
     );
 }
 
+/// The mixture an interrupted load left is put right before a start, but not under a game that
+/// was started without the wrapper.
+#[tokio::test]
+async fn an_interrupted_load_is_not_settled_while_a_process_of_the_game_runs() {
+    let s = server().await;
+    let (desktop, sleep) = installed(&s).await;
+    let deck = pc(&s, "deck", false).await;
+    for state in ["old", "new"] {
+        for slot in [0, 1] {
+            deck.write_slot(slot, state);
+        }
+        deck.agent.after_session(GAME, 60).await.unwrap();
+        if state == "new" {
+            desktop.cut_power_at(common::WRITTEN);
+        }
+        let synced = desktop.agent.sync_game(GAME, Mode::Background).await;
+        assert_eq!(synced.is_err(), state == "new");
+    }
+    desktop.power_is_back();
+    desktop.write_slot(1, "old");
+    let mixture = desktop.read_slots();
+    let mut game = spawn(std::process::Command::new(&sleep).arg("30"));
+    let while_it_runs = desktop.agent.prepare_launch(GAME).await;
+    let left = desktop.read_slots();
+    game.kill().unwrap();
+    game.wait().unwrap();
+    assert_eq!(while_it_runs, Outcome::GameRuns);
+    assert_eq!(left, mixture);
+    assert!(matches!(
+        desktop.agent.prepare_launch(GAME).await,
+        Outcome::Loaded(_)
+    ));
+}
+
 /// What starts the wrapper names the game's folder too, and is not always its ancestor
 /// (`flatpak-spawn --host`).
 #[tokio::test]
