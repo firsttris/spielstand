@@ -326,3 +326,24 @@ async fn a_version_the_server_removed_meanwhile_holds_up_no_later_one() {
     assert_eq!(game["head"], head.as_str());
     assert_eq!(game["conflict"], false, "nobody is asked");
 }
+
+/// The saves are on a card, through a link, and it is out when the PC is on again: trying to load
+/// the head there does not forget that the load before it is not settled.
+#[tokio::test]
+async fn a_load_that_cannot_be_settled_yet_is_not_forgotten() {
+    let s = server().await;
+    let desktop = pc(&s, "desktop", false).await;
+    let folder = desktop.save_file().parent().unwrap().to_path_buf();
+    let (card, away) = (desktop.home.join("card"), desktop.home.join("not inserted"));
+    std::fs::create_dir_all(&card).unwrap();
+    std::fs::create_dir_all(folder.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(&card, &folder).unwrap();
+    let head = died_halfway(&s, &desktop).await;
+    std::fs::rename(&card, &away).unwrap();
+    let _ = desktop.agent.sync_game(GAME, Mode::Background).await;
+    std::fs::rename(&away, &card).unwrap();
+    let outcome = desktop.agent.sync_game(GAME, Mode::Background).await.unwrap();
+    assert_eq!(outcome, Outcome::Loaded(head));
+    assert_eq!(s.version_count(GAME).await, 2, "the mixture is no version");
+    nothing_left(&desktop);
+}
