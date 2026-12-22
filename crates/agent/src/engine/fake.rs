@@ -31,6 +31,10 @@ pub struct FakeScanner {
     pub full_scans: Arc<std::sync::atomic::AtomicUsize>,
     /// How often one game's saves were looked for on the disk, not among the places known.
     pub looked: Arc<std::sync::atomic::AtomicUsize>,
+    /// The passes open now.
+    pub passes: Arc<std::sync::atomic::AtomicUsize>,
+    /// Whether looking through the disk waits.
+    pub paused: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl FakeScanner {
@@ -92,9 +96,28 @@ impl Scanner for FakeScanner {
         out.sort();
         out
     }
+    fn save_files_for_deciding(&self, game: &str) -> Vec<PathBuf> {
+        self.save_files(game)
+    }
+    fn begin_pass(&self) {
+        self.passes.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+    fn end_pass(&self) {
+        self.passes.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
+    fn pause(&self, paused: bool) {
+        self.paused.store(paused, std::sync::atomic::Ordering::SeqCst);
+    }
     fn games_with_saves(&self) -> Vec<String> {
         self.full_scans.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         std::thread::sleep(self.scan_time);
+        let waits = || self.paused.load(std::sync::atomic::Ordering::SeqCst);
+        // Not for good: a test that ends meanwhile would never.
+        for _ in 0..500 {
+            if waits() {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        }
         let names: std::collections::BTreeSet<&String> =
             self.games.keys().chain(self.profile_saves.keys()).collect();
         names

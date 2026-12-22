@@ -14,8 +14,6 @@ use std::{
 use ludusavi::{
     path::StrictPath,
     resource::{
-        ResourceFile,
-        cache::Cache,
         config::{self, Config, Integration, Root},
         manifest::{Game, Manifest, Store},
     },
@@ -25,8 +23,10 @@ use spielstand_core::portable::Anchors;
 use spielstand_protocol::CustomGame;
 
 mod fake;
+mod manifest;
 mod scanner;
 pub use fake::FakeScanner;
+pub use manifest::Download;
 pub use scanner::{ScanPass, Scanner, normalize_title};
 
 use crate::{
@@ -84,7 +84,9 @@ fn to_ludusavi(game: &CustomGame) -> config::CustomGame {
 pub struct Ludusavi {
     config: Config,
     /// The manifest as downloaded (with Ludusavi's own extensions), before custom games.
-    base: Manifest,
+    base: RwLock<Manifest>,
+    /// The manifest is Ludusavi's own, renewed while the service runs (see `manifest`).
+    downloads: bool,
     known: RwLock<Arc<Known>>,
     app_dir: StrictPath,
     steam_shortcuts: SteamShortcuts,
@@ -137,28 +139,18 @@ fn only_when_idle() {
 
 impl Ludusavi {
     /// Loads Ludusavi's data below `dir` (kept apart from a Ludusavi the user may also run),
-    /// updates the manifest when it is older than a day, and finds the launcher roots.
+    /// updates the manifest if `download` says so, and finds the launcher roots.
     /// `SPIELSTAND_MANIFEST` names a manifest file to use instead (offline, tests).
-    pub fn open(dir: &Path) -> anyhow::Result<Self> {
+    pub fn open(dir: &Path, download: Download) -> anyhow::Result<Self> {
         std::fs::create_dir_all(dir)?;
         *ludusavi::prelude::CONFIG_DIR.lock().unwrap() = Some(dir.to_path_buf());
         let mut config = Config::load().unwrap_or_default();
         config.add_common_roots();
-        let manifest = match std::env::var_os("SPIELSTAND_MANIFEST") {
-            Some(file) => {
-                let text = std::fs::read_to_string(&file)?;
-                Manifest::load_from_string(&text).map_err(|e| anyhow::anyhow!("manifest: {e:?}"))?
-            }
-            None => {
-                let mut cache = Cache::load().unwrap_or_default();
-                if let Err(e) = Manifest::update_mut(&config, &mut cache, false) {
-                    tracing::warn!("manifest update: {e:?}");
-                }
-                Manifest::load().map_err(|e| anyhow::anyhow!("manifest: {e:?}"))?
-            }
-        }
-        .with_extensions(&config);
-        Ok(Self::with(config, manifest, StrictPath::from(dir.to_path_buf())))
+        let manifest = manifest::load(&config, download)?;
+        Ok(Self {
+            downloads: true,
+            ..Self::with(config, manifest, StrictPath::from(dir.to_path_buf()))
+        })
     }
 
     pub fn with(config: Config, manifest: Manifest, app_dir: StrictPath) -> Self {
@@ -172,7 +164,8 @@ impl Ludusavi {
         };
         Self {
             config,
-            base: manifest,
+            base: RwLock::new(manifest),
+            downloads: false,
             known: RwLock::new(Arc::new(known)),
             app_dir,
             steam_shortcuts,
@@ -332,6 +325,30 @@ impl Ludusavi {
 }
 
 impl Ludusavi {
+    /// Knows the games of `base` and the custom `games` from now on. The caller holds `base` for
+    /// writing, so what was learned last is what counts.
+    fn learn(&self, base: &Manifest, games: &[CustomGame]) {
+        let mut manifest = base.clone();
+        for game in games {
+            manifest.add_custom_game(to_ludusavi(game));
+        }
+        let title_finder = TitleFinder::new(&self.config, &manifest, Default::default());
+        *self.known.write().unwrap() = Arc::new(Known {
+            manifest,
+            title_finder,
+            custom: games.to_vec(),
+        });
+        self.refresh();
+    }
+
+    /// Goes on with another manifest; the custom games stay.
+    pub fn use_manifest(&self, manifest: Manifest) {
+        let mut base = self.base.write().unwrap();
+        *base = manifest;
+        let custom = self.known().custom.clone();
+        self.learn(&base, &custom);
+    }
+
     /// Waits while a game runs; whether it waited.
     fn wait_while_paused(&self) -> bool {
         let mut waited = false;
@@ -401,6 +418,10 @@ impl Scanner for Ludusavi {
     }
 
     fn games_with_saves(&self) -> Vec<String> {
+        // The service; a command opened it just now.
+        if self.pool.is_some() {
+            self.renew_manifest();
+        }
         self.notice_installs();
         let all = || {
             let mut pace = self.pool.as_ref().map(|_| Pace::percent(BACKGROUND_PERCENT));
@@ -502,21 +523,11 @@ impl Scanner for Ludusavi {
         if self.known().custom == games {
             return;
         }
-        let mut manifest = self.base.clone();
-        for game in games {
-            manifest.add_custom_game(to_ludusavi(game));
-        }
-        let title_finder = TitleFinder::new(&self.config, &manifest, Default::default());
-        *self.known.write().unwrap() = Arc::new(Known {
-            manifest,
-            title_finder,
-            custom: games.to_vec(),
-        });
-        self.refresh();
+        self.learn(&self.base.write().unwrap(), games);
     }
 
     fn in_manifest(&self, game: &str) -> bool {
-        self.base.0.contains_key(game)
+        self.base.read().unwrap().0.contains_key(game)
     }
 }
 

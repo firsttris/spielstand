@@ -4,6 +4,7 @@
 //! Its files are stored relative to the title's save folder (`<switch>/…`); which folder that
 //! is, with this device's emulator and profile, is decided here.
 
+pub mod open;
 pub mod ryujinx;
 pub mod scanner;
 pub mod yuzu;

@@ -307,6 +307,7 @@ async fn nothing_is_written_while_an_emulator_runs() {
         rewatch: Duration::from_millis(500),
         reconnect_min: Duration::from_millis(100),
         reconnect_max: Duration::from_millis(200),
+        ..Timings::default()
     };
     let agent = desktop.agent.clone();
     let daemon = tokio::spawn(async move {
@@ -337,4 +338,20 @@ async fn nothing_is_written_while_an_emulator_runs() {
         "loaded after it closed"
     );
     daemon.abort();
+}
+
+/// Waiting while a game runs and looking once per pass are the inner scanner's: they reach it.
+#[test]
+fn the_scanner_around_ludusavi_hands_on_the_pause_and_the_passes() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let inner = Arc::new(FakeScanner::default());
+    let scanner = WithEmulators::new(inner.clone(), Xdg::of(Path::new("/home/deck")));
+    scanner.pause(true);
+    scanner.begin_pass();
+    assert!(inner.paused.load(SeqCst));
+    assert_eq!(inner.passes.load(SeqCst), 1);
+    scanner.end_pass();
+    scanner.pause(false);
+    assert_eq!(inner.passes.load(SeqCst), 0);
+    assert!(!inner.paused.load(SeqCst));
 }

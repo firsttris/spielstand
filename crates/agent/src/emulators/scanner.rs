@@ -64,6 +64,25 @@ impl Scanner for WithEmulators {
         }
     }
 
+    fn save_files_for_deciding(&self, game: &str) -> Vec<PathBuf> {
+        match title_id(game) {
+            Some(_) => self.save_files(game),
+            None => self.inner.save_files_for_deciding(game),
+        }
+    }
+
+    fn begin_pass(&self) {
+        self.inner.begin_pass();
+    }
+
+    fn end_pass(&self) {
+        self.inner.end_pass();
+    }
+
+    fn pause(&self, paused: bool) {
+        self.inner.pause(paused);
+    }
+
     fn games_with_saves(&self) -> Vec<String> {
         let mut all = self.inner.games_with_saves();
         all.extend(games(&self.installs()));

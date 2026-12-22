@@ -68,6 +68,12 @@ impl Scanner for Paused {
         self.maybe_pause();
         self.inner.save_files(game)
     }
+    fn save_files_for_deciding(&self, game: &str) -> Vec<PathBuf> {
+        self.save_files(game)
+    }
+    fn begin_pass(&self) {}
+    fn end_pass(&self) {}
+    fn pause(&self, _: bool) {}
     fn games_with_saves(&self) -> Vec<String> {
         self.inner.games_with_saves()
     }

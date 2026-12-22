@@ -3,7 +3,7 @@ mod commands;
 use std::{sync::Arc, time::Instant};
 
 use clap::{Parser, Subcommand};
-use commands::{CustomCommand, SkillCommand, background_scanner, scanner};
+use commands::{CustomCommand, SkillCommand, background_scanner, launch_scanner};
 use spielstand_agent::{
     client::Client,
     config::{AgentConfig, Dirs},
@@ -142,7 +142,7 @@ async fn pair(dirs: &Dirs, server: String, code: String, name: Option<String>) -
 
 async fn launch(dirs: Dirs, game: Option<String>, command: Vec<String>) -> anyhow::Result<i32> {
     let opened = async {
-        let scanner = scanner(&dirs)?;
+        let scanner = launch_scanner(&dirs)?;
         let game = game.or_else(|| {
             let app: u32 = std::env::var("SteamAppId").ok()?.parse().ok()?;
             scanner.game_for_steam_app(app)

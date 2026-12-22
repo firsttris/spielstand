@@ -6,6 +6,8 @@ pub use spielstand_core::normalize_title;
 use spielstand_core::portable::Anchors;
 use spielstand_protocol::CustomGame;
 
+/// What only saves work has no default either: a scanner around another one that forgets to hand
+/// it on would do without, and nothing would show it.
 pub trait Scanner: Send + Sync {
     fn anchors(&self) -> Anchors;
     /// The save files of `game` that exist on disk right now.
@@ -18,17 +20,15 @@ pub trait Scanner: Send + Sync {
     /// The save files of `game` for deciding what to do, not for what gets packed or written:
     /// during a pass (see `ScanPass`) the folders of the Wine prefixes are listed once for all
     /// games, so a save in a folder made since may be missed until the next pass.
-    fn save_files_for_deciding(&self, game: &str) -> Vec<PathBuf> {
-        self.save_files(game)
-    }
+    fn save_files_for_deciding(&self, game: &str) -> Vec<PathBuf>;
     /// A pass over many games begins (see `ScanPass`).
-    fn begin_pass(&self) {}
+    fn begin_pass(&self);
     /// A pass ends; with the last one, what it shared is forgotten.
-    fn end_pass(&self) {}
+    fn end_pass(&self);
     /// Every game that has saves on this disk.
     fn games_with_saves(&self) -> Vec<String>;
     /// While a game runs, `games_with_saves` waits between games (the service sets it).
-    fn pause(&self, _paused: bool) {}
+    fn pause(&self, paused: bool);
     /// Steam Cloud syncs this game's saves on its own.
     fn steam_cloud(&self, game: &str) -> bool;
     fn game_for_steam_app(&self, app_id: u32) -> Option<String>;

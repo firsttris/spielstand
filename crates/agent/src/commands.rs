@@ -11,18 +11,23 @@ use spielstand_agent::{
     custom,
     desktop::Desktop,
     emulators::{Xdg, scanner::WithEmulators},
-    engine::{Ludusavi, Scanner},
+    engine::{Download, Ludusavi, Scanner},
     gate, inspect, settings, skill, text,
 };
 use spielstand_protocol::CustomGame;
 
 pub fn scanner(dirs: &Dirs) -> anyhow::Result<Arc<dyn Scanner>> {
-    with_emulators(Ludusavi::open(&dirs.ludusavi())?)
+    with_emulators(Ludusavi::open(&dirs.ludusavi(), Download::WhenOld)?)
+}
+
+/// The scanner of a game that is about to start.
+pub fn launch_scanner(dirs: &Dirs) -> anyhow::Result<Arc<dyn Scanner>> {
+    with_emulators(Ludusavi::open(&dirs.ludusavi(), Download::WhenMissing)?)
 }
 
 /// The scanner of the service, which runs while the PC is in use.
 pub fn background_scanner(dirs: &Dirs) -> anyhow::Result<Arc<dyn Scanner>> {
-    with_emulators(Ludusavi::open(&dirs.ludusavi())?.in_background()?)
+    with_emulators(Ludusavi::open(&dirs.ludusavi(), Download::WhenOld)?.in_background()?)
 }
 
 fn with_emulators(ludusavi: Ludusavi) -> anyhow::Result<Arc<dyn Scanner>> {

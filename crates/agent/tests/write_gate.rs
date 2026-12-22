@@ -239,6 +239,9 @@ impl Scanner for Hooked {
         files.retain(|f| Some(f) != hidden.as_ref());
         files
     }
+    fn begin_pass(&self) {}
+    fn end_pass(&self) {}
+    fn pause(&self, _: bool) {}
     fn games_with_saves(&self) -> Vec<String> {
         self.inner.games_with_saves()
     }
