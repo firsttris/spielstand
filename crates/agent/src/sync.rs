@@ -242,6 +242,11 @@ impl Agent {
             head: head.map(|h| h.id.as_str()),
             head_hash: head.map(|h| h.content_hash.as_str()),
         };
+        // What kept an earlier load from working is settled, however the head got onto the disk
+        // (played here and kept, for one): only a load would clear it, and none is due.
+        if local.disk_hash.is_some() && local.disk_hash == remote.head_hash {
+            self.set_problem(game, None);
+        }
         let planned = plan::plan(
             local,
             known.as_ref().and_then(|k| {
