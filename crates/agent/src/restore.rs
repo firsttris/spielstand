@@ -65,7 +65,10 @@ impl Agent {
             }
         };
         if let Err(e) = written {
-            self.store.take_up_again(&set_aside).await?;
+            // Otherwise the load is not over: `settle` ends it, and the choice stands.
+            if matches!(journal::read(&self.dirs, game), Ok(None)) {
+                self.store.take_up_again(&set_aside).await?;
+            }
             // Nothing is wrong with a game that runs.
             if gate::refusal(&e).is_none() {
                 let failed = || GameProblem::Failed {

@@ -250,3 +250,43 @@ async fn the_service_settles_it_when_it_starts() {
     assert_eq!(saves(&desktop), slots(&[]));
     nothing_left(&desktop);
 }
+
+/// The person chose the head while this PC had an unsent state, and the load of it stopped before
+/// the end: it stays what they chose, whichever way it is settled, when that state arrives.
+#[tokio::test]
+async fn a_version_loaded_by_hand_stays_chosen_after_a_crash() {
+    for halfway in [false, true] {
+        let s = server().await;
+        let desktop = pc(&s, "desktop", false).await;
+        for (n, text) in [(0, "one"), (1, "two")] {
+            desktop.write_slot(n, text);
+        }
+        desktop.agent.after_session(GAME, 60).await.unwrap();
+        let chosen = s.game(GAME).await["head"].as_str().unwrap().to_string();
+        s.accept_uploads(&desktop, false);
+        for (n, text) in [(0, "unsent"), (1, "unsent too")] {
+            desktop.write_slot(n, text);
+        }
+        desktop.cut_power_at(WRITTEN);
+        assert!(desktop.agent.restore_version(GAME, &chosen).await.is_err());
+        desktop.power_is_back();
+        if halfway {
+            desktop.write_slot(1, "unsent too");
+        }
+        let service = desktop.other_process().await;
+        common::offline(&service)
+            .sync_game(GAME, Mode::Background)
+            .await
+            .unwrap();
+        nothing_left(&desktop);
+
+        s.accept_uploads(&desktop, true);
+        assert_eq!(service.flush().await.unwrap().len(), 1);
+        let game = s.game(GAME).await;
+        assert_eq!(game["head"], chosen.as_str(), "halfway: {halfway}");
+        assert_eq!(game["conflict"], false);
+        service.sync_game(GAME, Mode::Background).await.unwrap();
+        assert_eq!(saves(&desktop), slots(&[(0, "one"), (1, "two")]));
+        assert_eq!(s.version_count(GAME).await, 2);
+    }
+}
