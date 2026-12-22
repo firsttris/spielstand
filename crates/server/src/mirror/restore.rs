@@ -33,7 +33,12 @@ pub async fn restore(state: &AppState, remote: &dyn Remote) -> anyhow::Result<us
     let mirrored = state::read(state, remote).await?;
 
     let tmp = tempfile::tempdir_in(&state.settings.data_dir)?;
-    let (mut restored, mut problems) = (0, vec![]);
+    let mut restored = 0;
+    let mut problems: Vec<String> = mirrored
+        .damaged
+        .iter()
+        .map(|file| format!("{file} is damaged, so what it says is missing here"))
+        .collect();
     for (_, record) in &records {
         match restore_one(state, remote, record, &mirrored, tmp.path()).await {
             Ok(added) => restored += usize::from(added),

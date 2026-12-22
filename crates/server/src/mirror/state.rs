@@ -54,6 +54,8 @@ pub struct MirrorState {
     server: String,
     pub marks: Marks,
     pub heads: Heads,
+    /// The files that are there but not readable as what they should be.
+    pub damaged: Vec<&'static str>,
 }
 
 pub async fn put_json(
@@ -68,12 +70,13 @@ pub async fn put_json(
 }
 
 /// The JSON file `rel`, or its default if it is not among `files` or damaged. That it could not
-/// be fetched is an error: it may well hold something.
+/// be fetched is an error: it may well hold something. A damaged one is added to `damaged`.
 async fn get_json<T: DeserializeOwned + Default>(
     state: &AppState,
     remote: &dyn Remote,
     files: &[String],
-    rel: &str,
+    rel: &'static str,
+    damaged: &mut Vec<&'static str>,
 ) -> anyhow::Result<T> {
     if !files.iter().any(|f| f == rel) {
         return Ok(T::default());
@@ -84,6 +87,7 @@ async fn get_json<T: DeserializeOwned + Default>(
     Ok(
         serde_json::from_slice(&std::fs::read(&local)?).unwrap_or_else(|e| {
             tracing::warn!("mirror: {rel} is damaged: {e}");
+            damaged.push(rel);
             T::default()
         }),
     )
@@ -91,11 +95,14 @@ async fn get_json<T: DeserializeOwned + Default>(
 
 pub async fn read(state: &AppState, remote: &dyn Remote) -> anyhow::Result<MirrorState> {
     let files = remote.list_dir(DIR).await?;
-    let server: ServerState = get_json(state, remote, &files, SERVER).await?;
+    let mut damaged = vec![];
+    let server: ServerState = get_json(state, remote, &files, SERVER, &mut damaged).await?;
+    let heads = get_json(state, remote, &files, HEADS, &mut damaged).await?;
     Ok(MirrorState {
         server: server.id,
         marks: server.versions,
-        heads: get_json(state, remote, &files, HEADS).await?,
+        heads,
+        damaged,
     })
 }
 

@@ -52,6 +52,8 @@ missing and why:
   again if the connection failed. A second run adds only what is missing.
 - **The record of a version is missing**: its `.json` is lost, or the server was lost before it wrote
   it. The saves are in the `.tar.zst` next to it and can be unpacked by hand.
+- **`_state/server.json` is damaged**: labels, *keep* marks and conflicts are only what they were when
+  each version was copied. Put an earlier copy back and restore into an empty data folder again.
 - **No current state for a game**: its version is damaged, or `_state/heads.json` does not name the
   game. Servers up to 0.3.16 emptied that file when they started without their data before the
   restore. Google Drive keeps earlier copies for 30 days: right-click `heads.json`, *Manage
