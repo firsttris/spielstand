@@ -22,6 +22,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use spielstand_agent::{Choice, Mode, pass::Pass};
+use spielstand_protocol::FileEntry;
 use spielstand_server::gc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -620,9 +621,15 @@ async fn choose(s: &common::Server, shown: &serde_json::Value, k: usize) -> Resu
     }
 }
 
-/// The SHA-256 of each file of version `id`, as the web UI lists it.
+/// The SHA-256 of each file of version `id`. Read from the database: the web UI does not list the
+/// files of a version in the trash, and a merge still goes by those of such an ancestor.
 async fn files_of(s: &common::Server, id: &str) -> BTreeMap<String, String> {
-    let files = s.files(id).await;
+    let (files,): (String,) = sqlx::query_as("SELECT files_json FROM versions WHERE id = ?")
+        .bind(id)
+        .fetch_one(&s.state.db)
+        .await
+        .unwrap();
+    let files: Vec<FileEntry> = serde_json::from_str(&files).unwrap();
     files.into_iter().map(|f| (f.path, f.sha256)).collect()
 }
 
