@@ -56,6 +56,10 @@ missing and why:
   versions*, put back the last one that is not empty and run the restore again. Without one, pair a
   PC, open the game in the web UI and load the version to continue from.
 
+- **Another current state than in the mirror**: the server had data already, from an older backup of
+  its data folder. The state it had stays current; to continue from the mirror's, open the game in the
+  web UI and load that version.
+
 ## Backing up the server itself
 
 Everything is in the data volume (`/data`): `spielstand.db` and the `blobs/` folder. Stopping the

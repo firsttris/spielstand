@@ -176,7 +176,7 @@ async fn insert(state: &AppState, record: Record, mirrored: &MirrorState) -> any
 }
 
 /// Makes the mirror's current states current, for games that have none here. Returns what a
-/// person has to look at: games left without one, and games another one was uploaded for.
+/// person has to look at: games left without one, and games with another one.
 async fn restore_heads(
     state: &AppState,
     heads: &Heads,
@@ -198,12 +198,21 @@ async fn restore_heads(
         .await?
         .into_iter()
         .collect();
-    let uploaded = heads
-        .keys()
-        .filter_map(|game| Some((game, now.get(game)?.as_deref()?)))
-        .filter(|(_, head)| !mirrored.contains(head))
-        .map(|(game, _)| {
-            format!("{game}: a PC uploaded a new current state during the restore; check its versions")
+    let other = heads
+        .iter()
+        .filter_map(|(game, id)| Some((game, id, now.get(game)?.as_deref()?)))
+        .filter(|(_, id, head)| id != head)
+        .map(|(game, id, head)| {
+            if mirrored.contains(head) {
+                // This server's data is older than the mirror (a backup), or newer; only a
+                // person knows which.
+                format!(
+                    "{game}: the current state here stays {head}, in the mirror it is {id}; to continue \
+                     from that one, open the game in the web UI and load it"
+                )
+            } else {
+                format!("{game}: a PC uploaded a new current state during the restore; check its versions")
+            }
         });
     // A version from a PC always made a current state; imported ones alone have none.
     let played: Vec<(String,)> = sqlx::query_as("SELECT DISTINCT game FROM versions WHERE device != ?")
@@ -216,7 +225,7 @@ async fn restore_heads(
         .filter(|game| !matches!(now.get(*game), Some(Some(_))))
         .map(String::as_str)
         .collect();
-    Ok(uploaded.chain(without_head(&without)).collect())
+    Ok(other.chain(without_head(&without)).collect())
 }
 
 fn without_head(games: &BTreeSet<&str>) -> Option<String> {
