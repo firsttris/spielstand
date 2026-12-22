@@ -240,8 +240,8 @@ stay in the server's trash for 30 days. If a PC turns out to hold the saves of o
 comes back out.
 
 After that the files are gone, but the server still knows where the version stood in the history and
-which saves it held (a checksum) and how long was played for it. So the versions before and after it stay connected, and its saves
-are still recognised as old if they turn up again.
+which saves it held (a checksum) and how long was played for it. So the versions before and after it
+stay connected, and its saves are still recognised as old if they turn up again.
 
 Once an hour the server also clears away what no version needs: save packages that no version has named
 for 30 days (an upload that broke off, for example), and temporary files nobody touched for a week.
