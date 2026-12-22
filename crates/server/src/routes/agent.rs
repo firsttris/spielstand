@@ -12,7 +12,7 @@ use spielstand_protocol::EventKind;
 use spielstand_protocol::{
     AgentSettings, BackupOnlyRequest, BaseReport, CustomGame, DeviceReport, HeadsResponse, KnownRequest,
     KnownResponse, OverwriteReport, OwnPrefixChoice, PairRequest, PairResponse, PresenceReport,
-    PromoteOutcome, PromoteRequest, SaveMode, UploadOutcome, VersionMeta, paths,
+    PromoteOutcome, PromoteRequest, SaveMode, UploadManifest, UploadOutcome, VersionMeta, paths,
 };
 use tokio_util::io::ReaderStream;
 
@@ -216,10 +216,8 @@ async fn heads(State(state): State<AppState>, agent: Agent) -> ApiResult<Json<He
 
 async fn upload(State(state): State<AppState>, agent: Agent, body: Body) -> ApiResult<Json<UploadOutcome>> {
     let body = Body::from_stream(presence::signs_of_life(&state, &agent.device_id, body));
-    let (meta_json, received) = framing::receive(&state.settings.tmp_dir(), body, MAX_PACKAGE)
-        .await
-        .map_err(|e| AppError::BadRequest(format!("{e}")))?;
-    let meta: VersionMeta =
+    let (meta_json, received) = framing::receive(&state.settings.tmp_dir(), body, MAX_PACKAGE).await?;
+    let UploadManifest { meta, set_aside } =
         serde_json::from_slice(&meta_json).map_err(|e| AppError::BadRequest(format!("manifest: {e}")))?;
     let outcome = versions::upload(
         &state,
@@ -229,6 +227,7 @@ async fn upload(State(state): State<AppState>, agent: Agent, body: Body) -> ApiR
             pinned: false,
             label: None,
         },
+        set_aside,
         received,
     )
     .await?;

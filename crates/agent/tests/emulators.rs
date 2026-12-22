@@ -11,7 +11,7 @@ use std::{
 
 use common::{Pc, Server, pc_with_scanner, server};
 use spielstand_agent::{
-    Outcome,
+    Mode, Outcome,
     emulators::{Xdg, key, scanner::WithEmulators, yuzu::profile_folder},
     engine::{FakeScanner, Scanner},
     settings::Sources,
@@ -68,6 +68,10 @@ fn ryujinx(home: &Path, save: bool) -> PathBuf {
     folder.join("0")
 }
 
+/// Every load looks at the processes of the whole machine: the test that runs an "emulator" holds
+/// this alone, the others share it.
+static EMULATOR: tokio::sync::RwLock<()> = tokio::sync::RwLock::const_new(());
+
 async fn switch_pc(s: &Server, name: &str, setup: impl FnOnce(&Path)) -> Pc {
     pc_with_scanner(s, name, |home| {
         setup(home);
@@ -96,6 +100,7 @@ fn read(dir: &Path, rel: &str) -> Option<String> {
 
 #[tokio::test]
 async fn a_save_moves_from_eden_to_ryujinx_and_back() {
+    let _turn = EMULATOR.read().await;
     let s = server().await;
     let mut eden_dir = PathBuf::new();
     let desktop = switch_pc(&s, "desktop", |home| eden_dir = eden(home, [7; 16])).await;
@@ -162,6 +167,7 @@ async fn a_save_moves_from_eden_to_ryujinx_and_back() {
 
 #[tokio::test]
 async fn a_new_pc_with_eden_gets_the_save_in_its_own_profile() {
+    let _turn = EMULATOR.read().await;
     let s = server().await;
     let mut there = PathBuf::new();
     let desktop = switch_pc(&s, "desktop", |home| there = eden(home, [7; 16])).await;
@@ -180,6 +186,7 @@ async fn a_new_pc_with_eden_gets_the_save_in_its_own_profile() {
 
 #[tokio::test]
 async fn ryujinx_needs_the_game_started_once() {
+    let _turn = EMULATOR.read().await;
     let s = server().await;
     let mut there = PathBuf::new();
     let desktop = switch_pc(&s, "desktop", |home| there = eden(home, [7; 16])).await;
@@ -209,6 +216,7 @@ async fn ryujinx_needs_the_game_started_once() {
 
 #[tokio::test]
 async fn two_emulators_with_a_save_are_a_question_until_one_is_chosen() {
+    let _turn = EMULATOR.read().await;
     let s = server().await;
     let (mut eden_dir, mut ryu_dir) = (PathBuf::new(), PathBuf::new());
     let pc = switch_pc(&s, "desktop", |home| {
@@ -267,10 +275,91 @@ async fn two_emulators_with_a_save_are_a_question_until_one_is_chosen() {
     assert_eq!(zelda.source.as_deref(), Some("Ryujinx"));
 }
 
+/// Chooses `dir` for `game` on this PC, as in the web UI.
+async fn choose(pc: &Pc, game: &str, dir: &Path) {
+    let dir = dir.display().to_string();
+    let settings = pc.agent.client.choose_prefix(game, &dir).await.unwrap();
+    pc.agent.apply_settings(settings);
+}
+
+/// Two people share the PC, each with a profile in Eden. The save known is the first one's.
+#[tokio::test]
+async fn a_switched_profile_does_not_swap_the_saves_of_two_people() {
+    let _turn = EMULATOR.read().await;
+    let s = server().await;
+    let mut mine = PathBuf::new();
+    let pc = switch_pc(&s, "desktop", |home| mine = eden(home, [7; 16])).await;
+    let game = key(ZELDA);
+    write(&mine, "progress.sav", "mine");
+    pc.agent.after_session(&game, 60).await.unwrap();
+    let head = s.game(&game).await["head"].clone();
+
+    let theirs = eden(&pc.home, [9; 16]);
+    for save in [None, Some("theirs")] {
+        if let Some(content) = save {
+            write(&theirs, "progress.sav", content);
+        }
+        assert!(pc.agent.sync_game(&game, Mode::Background).await.is_err());
+        assert!(pc.agent.after_session(&game, 60).await.is_err());
+        assert_eq!(
+            read(&theirs, "progress.sav").as_deref(),
+            save,
+            "nothing is written"
+        );
+        let report = pc.agent.report().await.unwrap();
+        let zelda = report.games.iter().find(|g| g.game == game).unwrap();
+        let both = [&mine, &theirs].map(|d| d.display().to_string()).to_vec();
+        assert_eq!(
+            zelda.problem,
+            Some(GameProblem::SeveralEmulators { candidates: both })
+        );
+    }
+    assert_eq!(s.version_count(&game).await, 1);
+
+    // The game stays the first one's, whoever plays.
+    choose(&pc, &game, &mine).await;
+    write(&mine, "progress.sav", "mine, played on");
+    pc.agent.sync_game(&game, Mode::Background).await.unwrap();
+    let contents = common::server_contents(&s, &game).await;
+    assert!(contents.contains(&"mine, played on".to_string()), "{contents:?}");
+    assert_ne!(s.game(&game).await["head"], head);
+
+    // Or it is the other one's: a state of its own, and which one counts is a question.
+    let head = s.game(&game).await["head"].clone();
+    choose(&pc, &game, &theirs).await;
+    let outcome = pc.agent.sync_game(&game, Mode::Background).await.unwrap();
+    assert!(matches!(outcome, Outcome::Conflict { .. }), "{outcome:?}");
+    assert_eq!(s.game(&game).await["head"], head);
+    assert_eq!(read(&theirs, "progress.sav").as_deref(), Some("theirs"));
+    assert_eq!(read(&mine, "progress.sav").as_deref(), Some("mine, played on"));
+}
+
+/// The emulator's folder moved with the save in it: nothing to ask.
+#[tokio::test]
+async fn a_save_that_moved_with_its_emulator_is_the_same() {
+    let _turn = EMULATOR.read().await;
+    let s = server().await;
+    let mut dir = PathBuf::new();
+    let pc = switch_pc(&s, "desktop", |home| dir = eden(home, [7; 16])).await;
+    let game = key(ZELDA);
+    write(&dir, "progress.sav", "mine");
+    pc.agent.after_session(&game, 60).await.unwrap();
+    let data = pc.home.join(".local/share");
+    std::fs::rename(data.join("eden"), data.join("yuzu")).unwrap();
+    pc.agent.configure_scanner();
+    let outcome = pc.agent.sync_game(&game, Mode::Background).await.unwrap();
+    assert_eq!(outcome, Outcome::UpToDate);
+    let moved = dir.to_string_lossy().replace("/eden/", "/yuzu/");
+    write(Path::new(&moved), "progress.sav", "played on");
+    pc.agent.after_session(&game, 60).await.unwrap();
+    assert_eq!(s.game(&game).await["conflict"], false);
+}
+
 /// While an emulator runs, no Switch save is written, whichever title it plays; once it is
 /// closed, the new state is loaded.
 #[tokio::test]
 async fn nothing_is_written_while_an_emulator_runs() {
+    let _turn = EMULATOR.write().await;
     use spielstand_agent::daemon::{Timings, run_with};
     use std::time::Duration;
 
@@ -298,6 +387,7 @@ async fn nothing_is_written_while_an_emulator_runs() {
         rewatch: Duration::from_millis(500),
         reconnect_min: Duration::from_millis(100),
         reconnect_max: Duration::from_millis(200),
+        ..Timings::default()
     };
     let agent = desktop.agent.clone();
     let daemon = tokio::spawn(async move {
@@ -328,4 +418,43 @@ async fn nothing_is_written_while_an_emulator_runs() {
         "loaded after it closed"
     );
     daemon.abort();
+}
+
+/// Waiting while a game runs and looking once per pass are the inner scanner's: they reach it.
+#[test]
+fn the_scanner_around_ludusavi_hands_on_the_pause_and_the_passes() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let inner = Arc::new(FakeScanner::default());
+    let scanner = WithEmulators::new(inner.clone(), Xdg::of(Path::new("/home/deck")));
+    scanner.pause(true);
+    scanner.begin_pass();
+    assert!(inner.paused.load(SeqCst));
+    assert_eq!(inner.passes.load(SeqCst), 1);
+    scanner.end_pass();
+    scanner.pause(false);
+    assert_eq!(inner.passes.load(SeqCst), 0);
+    assert!(!inner.paused.load(SeqCst));
+}
+
+/// The save was copied here from the other PC, so it was never loaded or backed up here, only
+/// recognised. Whose it is is known all the same when the emulator changes to another profile.
+#[tokio::test]
+async fn a_recognised_save_is_not_swapped_for_another_profiles() {
+    let _turn = EMULATOR.read().await;
+    let s = server().await;
+    let game = key(ZELDA);
+    let (mut there, mut mine) = (PathBuf::new(), PathBuf::new());
+    let laptop = switch_pc(&s, "laptop", |home| there = eden(home, [5; 16])).await;
+    write(&there, "progress.sav", "mine");
+    laptop.agent.after_session(&game, 60).await.unwrap();
+    let head = s.game(&game).await["head"].clone();
+
+    let pc = switch_pc(&s, "desktop", |home| mine = eden(home, [7; 16])).await;
+    write(&mine, "progress.sav", "mine");
+    let outcome = pc.agent.sync_game(&game, Mode::Background).await.unwrap();
+    assert_eq!(outcome, Outcome::UpToDate);
+    let theirs = eden(&pc.home, [9; 16]);
+    write(&theirs, "progress.sav", "theirs");
+    let _ = pc.agent.sync_game(&game, Mode::Background).await;
+    assert_eq!(s.game(&game).await["head"], head, "the other person's save");
 }

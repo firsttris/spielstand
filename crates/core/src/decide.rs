@@ -14,6 +14,9 @@ pub struct Local<'a> {
     pub disk_hash: Option<&'a str>,
     /// `base` was uploaded but the server kept it as a branch (a conflict is open).
     pub base_is_open_branch: bool,
+    /// `base` still waits for its upload: the server's head can only be older than it or from
+    /// another PC, and which of the two the server says once it has it.
+    pub base_unsent: bool,
 }
 
 /// What the server says about the game.
@@ -33,6 +36,8 @@ pub enum Decision {
     FastForward { version: String },
     /// Only the disk changed: back it up and upload.
     Upload,
+    /// The disk holds a state the server does not have yet: nothing is loaded over it.
+    WaitForUpload,
     /// Both changed since the last sync: ask, keep both.
     Conflict { head: String },
 }
@@ -51,6 +56,13 @@ pub fn decide(local: Local<'_>, remote: Remote<'_>) -> Decision {
     }
 
     let disk_changed = local.disk_hash.is_some() && local.disk_hash != local.base_hash;
+    if local.base_unsent {
+        return if disk_changed {
+            Decision::Upload
+        } else {
+            Decision::WaitForUpload
+        };
+    }
     // A head under another name with the base's saves is no change: the server places an upload
     // on it by content.
     let remote_changed = remote.head.is_some()
@@ -82,7 +94,7 @@ mod tests {
             base,
             base_hash,
             disk_hash: disk,
-            base_is_open_branch: false,
+            ..Default::default()
         }
     }
 
@@ -179,6 +191,35 @@ mod tests {
         l.base_is_open_branch = true;
         let d = decide(l, remote(Some("v6"), Some("h7")));
         assert_eq!(d, Decision::Conflict { head: "v6".into() });
+    }
+
+    #[test]
+    fn nothing_is_loaded_over_a_state_the_server_does_not_have() {
+        for disk in [Some("h6"), None] {
+            let l = Local {
+                base_unsent: true,
+                ..local(Some("v6"), Some("h6"), disk)
+            };
+            for head in [remote(Some("v5"), Some("h5")), remote(None, None)] {
+                assert_eq!(decide(l, head), Decision::WaitForUpload);
+            }
+        }
+        let played_on = Local {
+            base_unsent: true,
+            ..local(Some("v6"), Some("h6"), Some("h7"))
+        };
+        assert_eq!(
+            decide(played_on, remote(Some("v5"), Some("h5"))),
+            Decision::Upload
+        );
+        let got_the_head = Local {
+            base_unsent: true,
+            ..local(Some("v6"), Some("h6"), Some("h5"))
+        };
+        assert_eq!(
+            decide(got_the_head, remote(Some("v5"), Some("h5"))),
+            Decision::Adopt { version: "v5".into() }
+        );
     }
 
     #[test]

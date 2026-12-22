@@ -18,13 +18,25 @@ versions, loads new ones from the server and asks when two PCs disagree.
   is loaded once the game is closed. The game itself is never touched.
 - **After a game ends** (seen within 5 seconds, native and Proton) it syncs the game.
 - **When another PC uploads**, the server tells it over a live connection; if the game is not
-  running and the saves on this PC are unchanged since the last sync, it loads the new state.
+  running and the saves on this PC are unchanged since the last sync, it loads the new state. A
+  connection on which nothing was heard for 75 seconds (after sleep, a change of Wi-Fi) is
+  replaced, and every new one starts a catch-up.
 - **Every 30 minutes** it catches up on anything missed (a PC that was asleep), **every 6 hours** it
   scans for newly installed games.
-- **Offline** it keeps working: versions wait in the outbox and go up when the server is back.
+- **Offline** it keeps working: versions wait in the outbox and go up when the server is back. A
+  game's versions go up in order; one that does not get through holds up only its own game. A
+  transfer may take as long as it needs and ends once nothing moves for a minute (two for an
+  upload); before a game starts it may take 10 minutes in all. If the server answers but cannot
+  say whether it knows the state on the disk, that state is kept like offline and nothing is loaded.
   A version the server refuses as invalid (an older agent packed a save that changed meanwhile)
   leaves the outbox for `outbox/rejected/`, with its manifest next to it, and the game's files
-  are packed again right away, or at its next backup; the versions after it still go up.
+  are packed again right away, or at its next backup; the versions after it still go up. The same
+  happens when a waiting version's package is gone from the disk.
+- **Once a day** it removes what is older than 30 days from its cache of packages and its
+  trash. The package of the version a game is at on this PC stays, and so does every one that waits
+  for its upload, everything a load that was cut off still needs, and all of `outbox/rejected/`: the
+  server never had those. After more than a month off, or when the clock jumped, it waits a day
+  before it removes anything.
 
 It stays in the background: the service runs at low CPU and disk priority, and the service file the
 install script writes holds it to one core. An update from the web UI keeps the service file; running
@@ -43,6 +55,7 @@ connects first, so the web UI shows it online with its version right away, also 
 A backup checks whether save files changed, appeared or disappeared while it ran and retries
 up to three times. If all attempts fail, background backups wait for another quiet period and
 retry, even without another file event.
+An open conflict is announced once, not at every catch-up.
 Manual and session backups report an error if all attempts fail; loading a version stops if its
 required safety backup fails. The launch command lets the game start with local saves if
 synchronization fails.
@@ -60,7 +73,7 @@ area), a rounded square with a gamepad in it, in the colour of its state:
 | grey | offline: the server is not reachable, new versions wait in the outbox |
 | blue | uploading or loading a game's saves |
 | orange | a conflict: this PC's state of a game is a branch the web UI asks about |
-| red | a problem: a game cannot be loaded here (no or several Wine prefixes, a failed load, …) |
+| red | a problem: a game cannot be loaded or backed up here (no or several Wine prefixes, a drive that is not mounted, a failed load or backup, …) |
 
 The state shows only in the colour; the tooltip says it in words. A conflict or a problem stays at the icon until it is resolved, and the panel is asked to draw
 attention to it; the tooltip says which game and why. The menu opens the web UI, starts a sync of
@@ -110,7 +123,7 @@ what is unclear; the game's page shows it.
 | `spielstand-agent backup-only GAME` | back a game up only, on every PC |
 | `spielstand-agent conflict GAME mine\|theirs` | answer this PC's open [conflict](how-it-works.md#conflicts): keep its state, or load the current one (not while the game runs) |
 | `spielstand-agent skill install` | the skill for [Claude Code](custom-games.md#with-claude-code); the service keeps it up to date |
-| `spielstand-agent sync [game]` | sync one game, or all, now |
+| `spielstand-agent sync [game]` | sync one game, or all, now; running games are left alone, and one that fails does not hold up the others |
 | `spielstand-agent launch [--game NAME] %command%` | Steam launch option: load before, back up after |
 | `spielstand-agent pair --server URL --code CODE [--name NAME]` | pair (the install script does this); pairing again keeps this PC the same device |
 | `spielstand-agent run` | the background service itself, with the [tray icon](#the-tray-icon) |
@@ -129,6 +142,11 @@ spielstand-agent launch %command%
 ```
 
 Before the game starts, the agent loads the newest state (after saving the one on the disk). If the
+service is working on the game's saves at that moment, the start waits for it, at most 20 seconds;
+then the game starts with the state on the PC, and a notification says so. It never downloads
+Ludusavi's manifest first, if there is one; the service renews it once a day. If the game runs on this PC
+already, also when it was started without the launch option, nothing is loaded, and a notification
+says so. If the
 game is running on another PC right now, a desktop notification says so. After the game ends, it backs up. Steam
 games are recognised by their `SteamAppId`; for other launchers pass the name as in the Ludusavi
 manifest: `spielstand-agent launch --game "Hades II" %command%`.
@@ -138,8 +156,8 @@ manifest: `spielstand-agent launch --game "Hades II" %command%`.
 | | |
 |---|---|
 | `~/.local/bin/spielstand-agent` | the program |
-| `~/.config/spielstand/agent.toml` | server, device token, name, settings |
-| `~/.local/share/spielstand/` | the local state, the outbox, the trash, the manifest cache, the settings from the server (`settings.json`) |
+| `~/.config/spielstand/agent.toml` | server, device token, name, settings; readable only for you |
+| `~/.local/share/spielstand/` | the local state, the outbox, the cache and the trash (30 days; files a load replaced or removed, in the same folders as on the disk), the locks between the agent's processes, the loads under way, the manifest cache, the settings from the server (`settings.json`) |
 | `~/.local/share/stellwerk-agent/ignore.d/spielstand.list` | the save folders Stellwerk leaves out, if Stellwerk is installed |
 | `~/.config/systemd/user/spielstand-agent.service` | the service |
 

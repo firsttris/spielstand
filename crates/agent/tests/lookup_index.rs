@@ -294,14 +294,14 @@ fn check(disk: &Disk) -> Result<usize, TestCaseError> {
     };
     let mut found = 0;
     for (name, game) in &manifest.0 {
-        let ours: BTreeSet<PathBuf> = plain.files(name, game).into_iter().collect();
+        let ours: BTreeSet<PathBuf> = plain.files(name, game).unwrap().into_iter().collect();
         let own = Listings::default();
         for listings in [&shared, &own] {
             let indexed = Lookup {
                 listings: Some(listings),
                 ..plain
             };
-            let indexed: BTreeSet<PathBuf> = indexed.files(name, game).into_iter().collect();
+            let indexed: BTreeSet<PathBuf> = indexed.files(name, game).unwrap().into_iter().collect();
             prop_assert_eq!(&indexed, &ours, "{}", name);
         }
         let theirs = ludusavi_finds(name, game, &roots, &app_dir, &launchers, &shortcuts);

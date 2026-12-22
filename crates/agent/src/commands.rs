@@ -5,23 +5,29 @@ use std::{path::PathBuf, sync::Arc};
 
 use clap::Subcommand;
 use spielstand_agent::{
-    Agent, Choice, Silent, choices,
+    Agent, Choice, Mode, Silent, choices,
     client::Refused,
     config::{AgentConfig, Dirs},
     custom,
-    emulators::{self, Xdg, scanner::WithEmulators},
-    engine::{Ludusavi, Scanner},
-    inspect, running, settings, skill, text,
+    desktop::Desktop,
+    emulators::{Xdg, scanner::WithEmulators},
+    engine::{Download, Ludusavi, Scanner},
+    gate, inspect, settings, skill, stop, text,
 };
 use spielstand_protocol::CustomGame;
 
 pub fn scanner(dirs: &Dirs) -> anyhow::Result<Arc<dyn Scanner>> {
-    with_emulators(Ludusavi::open(&dirs.ludusavi())?)
+    with_emulators(Ludusavi::open(&dirs.ludusavi(), Download::WhenOld)?)
+}
+
+/// The scanner of a game that is about to start.
+pub fn launch_scanner(dirs: &Dirs) -> anyhow::Result<Arc<dyn Scanner>> {
+    with_emulators(Ludusavi::open(&dirs.ludusavi(), Download::WhenMissing)?)
 }
 
 /// The scanner of the service, which runs while the PC is in use.
 pub fn background_scanner(dirs: &Dirs) -> anyhow::Result<Arc<dyn Scanner>> {
-    with_emulators(Ludusavi::open(&dirs.ludusavi())?.in_background()?)
+    with_emulators(Ludusavi::open(&dirs.ludusavi(), Download::WhenOld)?.in_background()?)
 }
 
 fn with_emulators(ludusavi: Ludusavi) -> anyhow::Result<Arc<dyn Scanner>> {
@@ -127,6 +133,9 @@ fn server_said(result: anyhow::Result<()>) -> anyhow::Result<()> {
     };
     if let Some(r) = e.downcast_ref::<Refused>() {
         refuse(&text::refused(r));
+    }
+    if let Some(r) = gate::refusal(&e) {
+        refuse(text::not_loaded(r));
     }
     if e.downcast_ref::<reqwest::Error>().is_some() {
         refuse("Der Server ist nicht erreichbar; es wurde nichts geändert.");
@@ -273,22 +282,43 @@ pub enum Keep {
     Theirs,
 }
 
-/// Whether `game` runs here now, as the service sees it: started through the launch option,
-/// found among the processes, or a Switch game while an emulator runs.
-fn running_now(agent: &Agent, game: &str) -> bool {
-    if running::wrapped(&agent.dirs).iter().any(|g| g == game) {
-        return true;
+/// Syncs `game`, or every game this PC knows. A game that runs is left alone, and one that fails
+/// does not hold up the others; it makes the command fail at the end.
+pub async fn sync(dirs: &Dirs, game: Option<String>) -> anyhow::Result<()> {
+    let agent = spielstand_agent::open(dirs.clone(), scanner(dirs)?, Arc::new(Desktop)).await?;
+    stop::only_between_writes(&agent)?;
+    let games = match game {
+        Some(g) => vec![g],
+        None => agent.store.tracked_games().await?,
+    };
+    let mut failed = 0;
+    for g in games {
+        if agent.is_running(&g) {
+            println!("{g}: läuft gerade, übersprungen");
+            continue;
+        }
+        match agent.sync_game(&g, Mode::Manual).await {
+            Ok(outcome) => println!("{g}: {outcome:?}"),
+            Err(e) => {
+                failed += 1;
+                let why =
+                    gate::refusal(&e).map_or_else(|| format!("{e:#}"), |r| text::not_loaded(r).to_string());
+                eprintln!("{g}: {why}");
+            }
+        }
     }
-    let mut watcher = running::Watcher::default();
-    let found = watcher.running(&agent.install_dirs());
-    found.contains_key(game)
-        || (emulators::title_id(game).is_some() && watcher.program(emulators::PROCESSES).is_some())
+    match failed {
+        0 => Ok(()),
+        1 => refuse("Ein Spiel ließ sich nicht abgleichen."),
+        n => refuse(&format!("{n} Spiele ließen sich nicht abgleichen.")),
+    }
 }
 
 pub async fn conflict(dirs: &Dirs, game: &str, keep: Keep) -> anyhow::Result<()> {
     let agent = inspector(dirs).await?;
+    stop::only_between_writes(&agent)?;
     // Loading writes the saves; a running game is never touched.
-    if keep == Keep::Theirs && running_now(&agent, game) {
+    if keep == Keep::Theirs && agent.is_running(game) {
         refuse(&format!(
             "{game} läuft gerade; beende es zuerst. Solange es läuft, wird nichts geladen."
         ));

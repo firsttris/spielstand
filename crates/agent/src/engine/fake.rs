@@ -20,6 +20,8 @@ pub struct FakeScanner {
     pub games: BTreeMap<String, Vec<PathBuf>>,
     pub profile_saves: BTreeMap<String, String>,
     pub steam_cloud: Vec<String>,
+    /// Where games are installed, to recognise a running one.
+    pub install_dirs: Vec<(String, PathBuf)>,
     pub wine_prefixes: RwLock<Vec<PathBuf>>,
     pub game_folders: RwLock<Vec<PathBuf>>,
     pub own_prefixes: RwLock<BTreeMap<String, PathBuf>>,
@@ -29,7 +31,16 @@ pub struct FakeScanner {
     pub full_scans: Arc<std::sync::atomic::AtomicUsize>,
     /// How often one game's saves were looked for on the disk, not among the places known.
     pub looked: Arc<std::sync::atomic::AtomicUsize>,
+    /// The passes open now.
+    pub passes: Arc<std::sync::atomic::AtomicUsize>,
+    /// Whether looking through the disk waits.
+    pub paused: Arc<std::sync::atomic::AtomicBool>,
+    /// Asked at every look for one game's saves whether the process dies there.
+    pub dies: Dies,
 }
+
+/// Says when the process of an agent dies: unlike an error, that leaves everything as it is.
+pub type Dies = Arc<std::sync::Mutex<Option<Box<dyn FnMut() -> bool + Send>>>>;
 
 impl FakeScanner {
     fn profile_dirs(&self, game: &str) -> Vec<PathBuf> {
@@ -75,9 +86,14 @@ impl Scanner for FakeScanner {
         );
         anchors
     }
-    fn save_files(&self, game: &str) -> Vec<PathBuf> {
+    fn save_files(&self, game: &str) -> std::io::Result<Vec<PathBuf>> {
+        let dies = self.dies.lock().unwrap().as_mut().is_some_and(|dies| dies());
+        if dies {
+            // Without a message: nothing is wrong with the test.
+            std::panic::resume_unwind(Box::new("the process died"));
+        }
         self.looked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        self.save_places(game)
+        Ok(self.save_places(game))
     }
     fn save_places(&self, game: &str) -> Vec<PathBuf> {
         let mut out = vec![];
@@ -90,14 +106,33 @@ impl Scanner for FakeScanner {
         out.sort();
         out
     }
+    fn save_files_for_deciding(&self, game: &str) -> std::io::Result<Vec<PathBuf>> {
+        self.save_files(game)
+    }
+    fn begin_pass(&self) {
+        self.passes.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+    fn end_pass(&self) {
+        self.passes.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
+    fn pause(&self, paused: bool) {
+        self.paused.store(paused, std::sync::atomic::Ordering::SeqCst);
+    }
     fn games_with_saves(&self) -> Vec<String> {
         self.full_scans.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         std::thread::sleep(self.scan_time);
+        let waits = || self.paused.load(std::sync::atomic::Ordering::SeqCst);
+        // Not for good: a test that ends meanwhile would never.
+        for _ in 0..500 {
+            if waits() {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        }
         let names: std::collections::BTreeSet<&String> =
             self.games.keys().chain(self.profile_saves.keys()).collect();
         names
             .into_iter()
-            .filter(|g| !self.save_files(g).is_empty())
+            .filter(|g| self.save_files(g).is_ok_and(|files| !files.is_empty()))
             .cloned()
             .collect()
     }
@@ -108,7 +143,7 @@ impl Scanner for FakeScanner {
         None
     }
     fn install_dirs(&self) -> Vec<(String, PathBuf)> {
-        vec![]
+        self.install_dirs.clone()
     }
     /// A fake disk lists the games installed on it.
     fn installed_games(&self) -> std::collections::BTreeSet<String> {

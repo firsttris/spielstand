@@ -277,3 +277,50 @@ async fn playing_on_during_a_conflict_keeps_two_sides() {
     // Whoever still sees b1 is told that the state changed.
     assert_eq!(resolve(&s, &b1, &seen(&shown)).await.status(), 409);
 }
+
+/// The PC left a state for the one a person loaded there, and sends it only now.
+#[tokio::test]
+async fn a_state_set_aside_is_kept_and_changes_nothing() {
+    let s = start().await;
+    let a = s.pair("desktop").await;
+    let work = s.dir.path();
+    let (v1, blob1) = version(work, GAME, "one", None);
+    s.upload_ok(&a, &v1, &blob1).await;
+    let (v2, blob2) = version(work, GAME, "two", Some(&v1.id));
+    s.upload_ok(&a, &v2, &blob2).await;
+    // Grown from the current state, from an older one, and an older save put back.
+    let mut put_back = version(work, GAME, "one", Some(&v2.id));
+    put_back.0.trigger = spielstand_protocol::Trigger::BeforeRestore;
+    let late = [
+        version(work, GAME, "three", Some(&v2.id)),
+        version(work, GAME, "other", Some(&v1.id)),
+        put_back,
+    ];
+    for (meta, blob) in &late {
+        let manifest = spielstand_protocol::UploadManifest {
+            meta: meta.clone(),
+            set_aside: true,
+        };
+        let mut body = spielstand_server::framing::encode_prefix(&serde_json::to_vec(&manifest).unwrap());
+        body.extend(std::fs::read(blob).unwrap());
+        let answer = s
+            .agent(&a, Method::POST, paths::VERSIONS)
+            .body(body)
+            .send()
+            .await
+            .unwrap();
+        let outcome: spielstand_protocol::UploadOutcome = answer.json().await.unwrap();
+        assert_eq!(outcome.status, UploadStatus::Known);
+        assert_eq!(outcome.head.as_deref(), Some(v2.id.as_str()));
+    }
+    let now = detail(&s).await;
+    assert_eq!(now["head"], v2.id.as_str());
+    assert_eq!(now["conflict"], false);
+    assert_eq!(now["alerts"], json!([]));
+    assert_eq!(now["versions"].as_array().unwrap().len(), 5);
+    let (held,): (String,) = sqlx::query_as("SELECT version FROM device_bases")
+        .fetch_one(&s.state.db)
+        .await
+        .unwrap();
+    assert_eq!(held, v2.id, "what the PC holds it says itself");
+}

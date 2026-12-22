@@ -1,6 +1,9 @@
 //! Where the agent keeps its settings (`~/.config/spielstand`) and data (`~/.local/share/spielstand`).
 
-use std::path::{Path, PathBuf};
+use std::{
+    io::Write,
+    path::{Path, PathBuf},
+};
 
 use serde::{Deserialize, Serialize};
 
@@ -45,6 +48,10 @@ impl Dirs {
     pub fn outbox(&self) -> PathBuf {
         self.data.join("outbox")
     }
+    /// Packages the server refused as invalid.
+    pub fn rejected(&self) -> PathBuf {
+        self.outbox().join("rejected")
+    }
     pub fn cache(&self) -> PathBuf {
         self.data.join("cache")
     }
@@ -54,9 +61,21 @@ impl Dirs {
     pub fn running(&self) -> PathBuf {
         self.data.join("running")
     }
+    /// The files the agent's processes lock against each other (see `locks`).
+    pub fn locks(&self) -> PathBuf {
+        self.data.join("locks")
+    }
+    /// What each load is about to change, until it is over (see `journal`).
+    pub fn loads(&self) -> PathBuf {
+        self.data.join("loads")
+    }
     /// Its time is when the agent last looked through the whole manifest.
     pub fn last_full_scan(&self) -> PathBuf {
         self.data.join("last-full-scan")
+    }
+    /// Its time is when the agent last removed old files (see `expiry`).
+    pub fn last_tidied(&self) -> PathBuf {
+        self.data.join("last-tidied")
     }
     pub fn ludusavi(&self) -> PathBuf {
         self.data.join("ludusavi")
@@ -92,13 +111,57 @@ impl AgentConfig {
 
     pub fn save(&self, dirs: &Dirs) -> anyhow::Result<()> {
         std::fs::create_dir_all(&dirs.config)?;
-        let path = dirs.config_file();
-        std::fs::write(&path, toml::to_string_pretty(self)?)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
-        }
+        // The token is never readable for others, not even for a moment, and a crash leaves the old
+        // file or the new one: without it the PC is no longer paired.
+        let mut new = tempfile::Builder::new()
+            .prefix(".agent.toml.")
+            .permissions(std::os::unix::fs::PermissionsExt::from_mode(0o600))
+            .tempfile_in(&dirs.config)?;
+        new.write_all(toml::to_string_pretty(self)?.as_bytes())?;
+        new.as_file().sync_all()?;
+        new.persist(dirs.config_file())?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
+
+    fn config(token: &str) -> AgentConfig {
+        AgentConfig {
+            server: "http://homeserver:8467".into(),
+            device_id: "d".into(),
+            token: token.into(),
+            name: "deck".into(),
+            restore_steam_cloud_games: false,
+            question_seconds: 60,
+        }
+    }
+
+    #[test]
+    fn the_token_is_replaced_as_a_whole_and_never_in_a_file_others_can_read() {
+        let root = tempfile::tempdir().unwrap();
+        let dirs = Dirs::under(root.path());
+        let file = dirs.config_file();
+        std::fs::create_dir_all(&dirs.config).unwrap();
+        std::fs::write(&file, "from an older agent").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+        // Whoever has the old file open does not get to see the new token.
+        let mut opened = std::fs::File::open(&file).unwrap();
+        config("secret").save(&dirs).unwrap();
+        let mut seen = String::new();
+        std::io::Read::read_to_string(&mut opened, &mut seen).unwrap();
+        assert_eq!(seen, "from an older agent");
+        assert_eq!(AgentConfig::load(&dirs).unwrap().token, "secret");
+        let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        assert_eq!(
+            std::fs::read_dir(&dirs.config).unwrap().count(),
+            1,
+            "nothing left over"
+        );
     }
 }

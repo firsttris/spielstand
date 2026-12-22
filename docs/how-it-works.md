@@ -31,8 +31,17 @@ different.
    disk as a version of its own (*saved before loading*). If the disk holds something no version has
    yet, it is uploaded first; offline it waits in the agent's outbox.
 2. **Write atomically.** New files are written next to the old ones, checked against their hashes and
-   only then renamed into place. Files the version does not have go to the agent's trash, not away.
-   If anything fails, the previous state is put back.
+   only then renamed into place, and only if the disk still holds what was just backed up; if it
+   changed meanwhile, the agent looks again and decides anew. Files the version does not have go to
+   the agent's trash (kept for 30 days), not away, and so does a file in a target's place that is in no version. If
+   anything fails, the previous state is put back.
+
+    A crash or a power cut in the middle is no exception. The agent notes what a load is about to
+    change; whichever part of it comes first afterwards, the service or a game started through the
+    launch option, puts the previous state back, also without the server. It goes only by what is
+    in the files: if you played on since, that state stays, a notification says so, and it is
+    backed up like any other. If the load had changed a part of the files and the others are on a
+    drive that is not there now, the game waits for the drive: the half is no state of its own.
 3. **Decide by ancestry, never by clocks.** Each PC remembers which version it last had (its *base*)
    and what its saves looked like then. That gives four cases:
 
@@ -42,6 +51,9 @@ different.
     | unchanged | a newer version | the PC loads it (*fast-forward*) |
     | changed | unchanged | the PC uploads its state, it becomes the current one |
     | changed | a newer version | **conflict**: both are kept, you choose |
+
+    A state that still waits for its upload counts as newer than what the server has: nothing is
+    loaded over it until it has arrived, also when the server answers everything but the upload.
 
 4. **The server moves the current state only by compare-and-swap.** An upload says which version it
    is based on; the server makes it the current state only if that is still the current state. Two
@@ -53,7 +65,11 @@ different.
    The same holds for the web UI: a choice or a load says which state the page showed, and the
    server refuses it if a PC uploaded meanwhile; the page then shows the new state.
 5. **A running game is never touched.** The agent sees running games (also under Proton) and loads
-   nothing while one runs; the web UI shows which PC is playing what.
+   nothing while one runs; the web UI shows which PC is playing what. It looks right before it
+   writes, not only when it starts to load.
+6. **One at a time.** The service, the launch option and the command line are programs of their own.
+   Only one of them works on a game at a time, and a game started through the launch option waits
+   for a write that has begun, but never long: after 20 seconds it starts with the state on the PC.
 
 ## Modes: sync or back up only
 
@@ -83,6 +99,9 @@ Loading means *continue from here*: the loaded version becomes the current state
 play next builds on it. If a PC uploaded a new state after the page was shown, nothing is loaded
 and the page says so: look at the new state first.
 
+- What the PC had and could not upload yet arrives later as a version, and nothing more: the loaded
+  one stays the current state, and there is no conflict about it. (A server older than the agent
+  still treats it like any upload.)
 - In *Synchronize* mode every other PC follows it, each backing up its own state first.
 - In *Back up only* mode only the chosen PC changes.
 
@@ -128,7 +147,9 @@ Under Linux most Windows games keep their saves inside their own Wine prefix
 (`<prefix>/drive_c/users/<name>/…`). Spielstand stores those saves relative to the prefix and the
 Windows profile, so the same version can be loaded into a different prefix on another PC: the
 Steam Deck's prefix on the SD card and the desktop's in `~/Games` hold the same save. In a prefix,
-the profile `steamuser` is used, otherwise the only profile there is.
+the profile `steamuser` is used, otherwise the only profile there is. If the same save lies in
+two profiles (one from plain Wine, one from Proton), the one in that profile is backed up and
+loaded; the other one stays where it is.
 
 Which prefix belongs to a game on a PC is found in this order:
 
@@ -153,6 +174,30 @@ A PC that merely holds another state than the current one is not listed: it catc
 or is meant to differ (*Back up only*). The overview then says how many games are not at the
 current state on every PC instead of *Everything in sync*.
 
+## When a place is missing or unclear
+
+What the agent cannot see is not gone, and it does not guess. In these cases it backs up and loads
+nothing for the game on that PC, and the game's page, the tray icon and `spielstand-agent explain` say
+why:
+
+- The prefix the game is assigned to (1 or 2 above) is not there, for example because its drive is
+  not mounted. A save in another prefix does not stand in for it. If the prefix is gone for good,
+  the game's page takes a new one.
+- A save belongs into the game's folder in a Steam library, but the game is in none of the libraries
+  here. With several libraries the save goes where the game is, also when a folder of the
+  game was left behind in another one, whose save stays where it is.
+- The same save lies in two libraries with different contents, and Steam's records do not say
+  which one the game is in.
+- A folder of the game's saves cannot be read: the files in it do not count as deleted. The same
+  goes for a folder on the way to them, such as one with a folder per account. This one, like any
+  other backup that fails, is shown when it happens twice in a row.
+
+The agent also remembers where a game's saves were. If that place is gone and it finds other saves
+somewhere else (an old prefix after the new one was deleted, or only a part of the files while a
+drive is missing), it backs them up, but as a state of their own: it is a
+[conflict](#conflicts) for you to decide, never on its own the current state of every PC. If the
+saves simply moved, nothing is asked.
+
 ## A new PC
 
 A new PC follows every game it has installed (found by a launcher, Laufzeit or a prefix chosen in
@@ -165,9 +210,12 @@ Two programs that both sync the same save files fight each other. The agent chec
 folder:
 
 - **Syncthing**: if the save lies in a Syncthing folder and is not excluded in its `.stignore`, the
-  game is backed up only on that PC, and the web UI shows the folder and why.
+  game is backed up only on that PC, and the web UI shows the folder and why. Where a link leads
+  is what counts, and with saves in several Syncthing folders each must leave them out. A new
+  PC is checked before the first load: the state waits until the folder it goes to leaves it out.
 - **[Stellwerk](https://github.com/firsttris/stellwerk)**: Spielstand writes the save folders of every
-  game it synchronizes to `~/.local/share/stellwerk-agent/ignore.d/spielstand.list`; Stellwerk then
+  game it synchronizes, also of one that is not loaded here yet for the reason above, to
+  `~/.local/share/stellwerk-agent/ignore.d/spielstand.list`; Stellwerk then
   leaves them out, so it syncs the game and the prefix and Spielstand the saves.
 
 ## Conflicts

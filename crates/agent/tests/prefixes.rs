@@ -224,7 +224,7 @@ async fn game_folders_from_the_web_ui_are_searched_for_prefixes() {
     .await;
     write(&desktop.home.join("Games/Hades/pfx"), "steamuser", "x");
     assert!(
-        desktop.agent.scanner.save_files(HADES).is_empty(),
+        desktop.agent.scanner.save_files(HADES).unwrap().is_empty(),
         "not looked at yet"
     );
 
@@ -245,7 +245,7 @@ async fn game_folders_from_the_web_ui_are_searched_for_prefixes() {
         .unwrap();
     assert!(res.status().is_success());
     desktop.agent.refresh_settings().await;
-    assert_eq!(desktop.agent.scanner.save_files(HADES).len(), 1);
+    assert_eq!(desktop.agent.scanner.save_files(HADES).unwrap().len(), 1);
     desktop.agent.observe(HADES).await.unwrap();
     let report = desktop.agent.report().await.unwrap();
     assert_eq!(report.games[0].source.as_deref(), Some("gameFolder"));
@@ -463,4 +463,74 @@ async fn an_old_prefix_with_an_old_save_does_not_win_over_the_games_own() {
         Some("old run, months ago"),
         "the old prefix is left alone"
     );
+}
+
+/// Every file below `dir`.
+fn contents_below(dir: &Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return vec![];
+    };
+    entries
+        .map(|e| e.unwrap().path())
+        .flat_map(|p| match p.is_dir() {
+            true => contents_below(&p),
+            false => vec![std::fs::read_to_string(p).unwrap()],
+        })
+        .collect()
+}
+
+/// The game was once played with plain Wine (profile `deck`) and is now with Proton (`steamuser`):
+/// two real folders with the same save. The one Proton uses is what gets backed up, because it
+/// is the one a load writes to; the other one is left alone.
+#[tokio::test]
+async fn of_two_real_profiles_the_one_written_to_is_the_one_backed_up() {
+    let s = server().await;
+    let (desktop, desktop_prefix) =
+        laufzeit_pc(&s, "desktop", "Games/Hades/prefix", &["steamuser"], false).await;
+    let (deck, deck_prefix) =
+        laufzeit_pc(&s, "deck", "Games/Hades/prefix", &["deck", "steamuser"], false).await;
+    write(&deck_prefix, "deck", "plain Wine, long ago");
+    write(&deck_prefix, "steamuser", "played on the deck");
+    deck.agent.after_session(HADES, 60).await.unwrap();
+    assert_eq!(common::server_contents(&s, HADES).await, ["played on the deck"]);
+
+    desktop.agent.sync_game(HADES, Mode::Background).await.unwrap();
+    write(&desktop_prefix, "steamuser", "played on the desktop");
+    desktop.agent.after_session(HADES, 60).await.unwrap();
+    let outcome = deck.agent.sync_game(HADES, Mode::Background).await.unwrap();
+    assert!(matches!(outcome, Outcome::Loaded(_)), "{outcome:?}");
+    assert_eq!(
+        read(&deck_prefix, "steamuser").as_deref(),
+        Some("played on the desktop")
+    );
+    assert_eq!(
+        read(&deck_prefix, "deck").as_deref(),
+        Some("plain Wine, long ago")
+    );
+    assert!(contents_below(&deck.agent.dirs.trash()).is_empty());
+    assert_eq!(
+        deck.agent.sync_game(HADES, Mode::Background).await.unwrap(),
+        Outcome::UpToDate
+    );
+}
+
+/// A version without that save: neither profile may show it afterwards, so both go to the trash.
+#[tokio::test]
+async fn a_save_the_version_lacks_leaves_both_profiles_but_not_the_pc() {
+    let s = server().await;
+    let (desktop, desktop_prefix) =
+        laufzeit_pc(&s, "desktop", "Games/Hades/prefix", &["steamuser"], false).await;
+    let (deck, deck_prefix) =
+        laufzeit_pc(&s, "deck", "Games/Hades/prefix", &["deck", "steamuser"], false).await;
+    let other = write(&desktop_prefix, "steamuser", "x");
+    std::fs::rename(&other, other.with_file_name("Profile2.sav")).unwrap();
+    desktop.agent.after_session(HADES, 60).await.unwrap();
+    let head = s.game(HADES).await["head"].as_str().unwrap().to_string();
+    write(&deck_prefix, "deck", "plain Wine, long ago");
+    write(&deck_prefix, "steamuser", "played on the deck");
+    deck.agent.restore_version(HADES, &head).await.unwrap();
+    assert_eq!(read(&deck_prefix, "steamuser"), None);
+    let mut trashed = contents_below(&deck.agent.dirs.trash());
+    trashed.sort();
+    assert_eq!(trashed, ["plain Wine, long ago", "played on the deck"]);
 }

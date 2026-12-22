@@ -1,6 +1,6 @@
 //! Stable snapshot attempts and bounded retries. The caller owns the per-game lock.
 
-use std::{fmt, path::PathBuf, time::Duration};
+use std::{fmt, time::Duration};
 
 use chrono::Utc;
 use spielstand_core::pack::{self, Fingerprint, PackError, Packed};
@@ -11,6 +11,7 @@ use crate::{
     config::Dirs,
     disk::{self, Found},
     engine::Scanner,
+    origin::{self, Here, Origins},
     store::{Base, Store},
 };
 
@@ -48,14 +49,16 @@ struct Request<'a> {
 }
 
 struct Captured {
+    /// The state it follows on, if any.
+    base: Option<Base>,
     packed: Packed,
     blob: tempfile::TempPath,
-    prefix: Option<PathBuf>,
+    found: Found,
 }
 
 fn verify(scanner: &dyn Scanner, game: &str, before: &Found, stamps: &[Fingerprint]) -> anyhow::Result<()> {
     pack::check_sources(&before.sources, stamps)?;
-    let after = disk::fresh(scanner, game);
+    let after = disk::fresh(scanner, game)?;
     let mapping = |found: &Found| {
         found
             .sources
@@ -71,18 +74,23 @@ fn verify(scanner: &dyn Scanner, game: &str, before: &Found, stamps: &[Fingerpri
     Ok(())
 }
 
-async fn attempt(
-    request: &Request<'_>,
-    base: Option<&Base>,
-    mut hook: impl FnMut(Phase),
-) -> anyhow::Result<Option<Captured>> {
-    let before = disk::fresh(request.scanner, request.game);
+async fn attempt(request: &Request<'_>, mut hook: impl FnMut(Phase)) -> anyhow::Result<Option<Captured>> {
+    let before = disk::fresh(request.scanner, request.game)?;
     let stamps = pack::fingerprints(&before.sources)?;
     let files = pack::describe(&before.sources);
     hook(Phase::Read);
     verify(request.scanner, request.game, &before, &stamps)?;
     let files = files?;
-    if files.is_empty() || base.is_some_and(|b| b.content_hash == pack::content_hash(&files)) {
+    let content_hash = (!files.is_empty()).then(|| pack::content_hash(&files));
+    let here = Here {
+        scanner: request.scanner,
+        game: request.game,
+        sources: &before.sources,
+        place: before.prefix.as_deref(),
+        content_hash: content_hash.as_deref(),
+    };
+    let base = origin::base_of(request.store, here, request.store.base(request.game).await?).await?;
+    if files.is_empty() || base.as_ref().map(|b| &b.content_hash) == content_hash.as_ref() {
         return Ok(None);
     }
     tokio::fs::create_dir_all(request.dirs.outbox()).await?;
@@ -96,13 +104,17 @@ async fn attempt(
     .await??;
     hook(Phase::Packed);
     verify(request.scanner, request.game, &before, &stamps)?;
-    if base.is_some_and(|b| b.content_hash == packed.content_hash) {
+    if base
+        .as_ref()
+        .is_some_and(|b| b.content_hash == packed.content_hash)
+    {
         return Ok(None);
     }
     Ok(Some(Captured {
+        base,
         packed,
         blob,
-        prefix: before.prefix,
+        found: before,
     }))
 }
 
@@ -136,13 +148,12 @@ async fn take(
     request: Request<'_>,
     mut hook: impl FnMut(usize, Phase),
 ) -> anyhow::Result<Option<VersionMeta>> {
-    let base = request.store.base(request.game).await?;
     for n in 0..3 {
         if n > 0 {
             tokio::time::sleep(Duration::from_millis(250 * n as u64)).await;
         }
-        match attempt(&request, base.as_ref(), |phase| hook(n, phase)).await {
-            Ok(Some(capture)) => return record(&request, base, capture).await.map(Some),
+        match attempt(&request, |phase| hook(n, phase)).await {
+            Ok(Some(capture)) => return record(&request, capture).await.map(Some),
             Ok(None) => return Ok(None),
             Err(e) if matches!(e.downcast_ref::<PackError>(), Some(PackError::SourceChanged(_))) => {
                 tracing::debug!(game = request.game, attempt = n + 1, "snapshot source changed");
@@ -156,11 +167,17 @@ async fn take(
     .into())
 }
 
-async fn record(request: &Request<'_>, base: Option<Base>, capture: Captured) -> anyhow::Result<VersionMeta> {
-    let Captured { packed, blob, prefix } = capture;
+async fn record(request: &Request<'_>, capture: Captured) -> anyhow::Result<VersionMeta> {
+    let Captured {
+        base,
+        packed,
+        blob,
+        found,
+    } = capture;
     let now = Utc::now();
     let id = spielstand_core::new_version_id(now);
-    let prefix_hint = prefix
+    let prefix_hint = found
+        .prefix
         .as_deref()
         .filter(|_| crate::emulators::title_id(request.game).is_none())
         .map(|p| anchored::portable_path(p, &request.scanner.anchors()));
@@ -174,7 +191,7 @@ async fn record(request: &Request<'_>, base: Option<Base>, capture: Captured) ->
         created_at: now,
         trigger: request.trigger,
         session_seconds: request.seconds,
-        content_hash: packed.content_hash.clone(),
+        content_hash: packed.content_hash,
         blob_sha256: packed.blob_sha256,
         blob_size: packed.blob_size,
         files: packed.files,
@@ -184,25 +201,25 @@ async fn record(request: &Request<'_>, base: Option<Base>, capture: Captured) ->
     };
     let target = request.dirs.outbox().join(format!("{id}.tar.zst"));
     blob.persist(&target)?;
-    if let Err(e) = request.store.enqueue(&meta, &target).await {
+    // The file before the row that names it, also after a power cut.
+    std::fs::File::open(&target)?.sync_all()?;
+    std::fs::File::open(request.dirs.outbox())?.sync_all()?;
+    if let Err(e) = request.store.record(&meta, &target).await {
         let _ = tokio::fs::remove_file(&target).await;
         return Err(e);
     }
+    let origins = Origins::of(request.game, &found.sources, found.prefix.as_deref());
     request
         .store
-        .set_base(
-            request.game,
-            &Base {
-                version: id,
-                content_hash: packed.content_hash,
-            },
-        )
+        .set_origins(request.game, &meta.id, &origins)
         .await?;
     Ok(meta)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::*;
     use crate::engine::FakeScanner;
     use spielstand_core::portable::Anchors;
@@ -348,7 +365,7 @@ mod tests {
     async fn discovery_order_is_ignored_but_mapping_changes_are_rejected() {
         let f = Fixture::new().await;
         std::fs::write(f.save.with_file_name("other"), "other").unwrap();
-        let mut before = disk::fresh(&f.scanner, "G");
+        let mut before = disk::fresh(&f.scanner, "G").unwrap();
         before.sources.reverse();
         let stamps = pack::fingerprints(&before.sources).unwrap();
         verify(&f.scanner, "G", &before, &stamps).unwrap();

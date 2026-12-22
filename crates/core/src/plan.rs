@@ -46,10 +46,22 @@ pub fn plan(local: Local<'_>, known: Option<Known<'_>>, remote: Remote<'_>, mode
     // only now. The disk still holds the base; recording the new hash changes nothing else.
     let base_renamed = known.is_some_and(|k| changed && Some(k.version) == local.base);
 
+    // Whether that version comes after the base only the server can say, and only once it has the
+    // base. Until then neither is taken for the other: both are kept, and nothing is reported.
+    if local.base_unsent && recognised.is_some() {
+        return Plan {
+            adopt: None,
+            overwritten: None,
+            decision: Decision::WaitForUpload,
+        };
+    }
+
     let (local, adopt, overwritten) = match recognised {
         _ if base_renamed => (
             Local {
                 base_hash: local.disk_hash,
+                // Known to the server, so it has arrived
+                base_unsent: false,
                 ..local
             },
             local.base.map(str::to_string),
@@ -64,6 +76,7 @@ pub fn plan(local: Local<'_>, known: Option<Known<'_>>, remote: Remote<'_>, mode
                 base_hash: local.disk_hash,
                 disk_hash: local.disk_hash,
                 base_is_open_branch: k.is_open_branch,
+                ..local
             };
             (local, Some(k.version.to_string()), overwritten)
         }
@@ -118,7 +131,7 @@ mod tests {
             base,
             base_hash,
             disk_hash: disk,
-            base_is_open_branch: false,
+            ..Default::default()
         }
     }
 
@@ -162,6 +175,19 @@ mod tests {
         assert_eq!(p.adopt.as_deref(), Some("v5"));
         assert_eq!(p.overwritten.as_deref(), Some("v6"));
         assert_eq!(p.decision, Decision::Nothing, "backup mode never writes");
+    }
+
+    #[test]
+    fn a_known_state_over_an_unsent_one_waits_until_the_server_can_tell() {
+        for mode in [SyncMode::Sync, SyncMode::Backup] {
+            let unsent = Local {
+                base_unsent: true,
+                ..local(Some("v6"), Some("h6"), Some("h5"))
+            };
+            let p = plan(unsent, Some(known("v5", false)), remote("v5", "h5"), mode);
+            assert_eq!((p.adopt, p.overwritten), (None, None));
+            assert_eq!(p.decision, Decision::WaitForUpload);
+        }
     }
 
     #[test]
@@ -279,6 +305,7 @@ mod tests {
             disk in proptest::option::of(0u8..4),
             head in proptest::option::of(0u8..4),
             known_v in proptest::option::of((0u8..4, any::<bool>(), any::<bool>())),
+            unsent in any::<bool>(),
         ) {
             let id = |n: u8| format!("v{n}");
             let hash = |n: u8| format!("h{n}");
@@ -287,10 +314,36 @@ mod tests {
             let (hi, hh) = (head.map(id), head.map(hash));
             let kv = known_v.map(|(n, d, o)| (id(n), d, o));
             let p = plan(
-                Local { base: bi.as_deref(), base_hash: bh.as_deref(), disk_hash: dh.as_deref(), base_is_open_branch: false },
+                Local { base: bi.as_deref(), base_hash: bh.as_deref(), disk_hash: dh.as_deref(), base_is_open_branch: false, base_unsent: unsent },
                 kv.as_ref().map(|(v, d, o)| Known { version: v, descends_from_base: *d, is_open_branch: *o }),
                 Remote { head: hi.as_deref(), head_hash: hh.as_deref() },
                 SyncMode::Backup,
+            );
+            prop_assert!(!writes(&p.decision));
+        }
+
+        /// Whatever else the server has, a state it does not have is never written over.
+        #[test]
+        fn a_state_the_server_does_not_have_is_never_loaded_over(
+            base in 0u8..4,
+            disk in proptest::option::of(0u8..4),
+            head in proptest::option::of(0u8..4),
+        ) {
+            let id = |n: u8| format!("v{n}");
+            let hash = |n: u8| format!("h{n}");
+            let (bi, bh, dh) = (id(base), hash(base), disk.map(hash));
+            let (hi, hh) = (head.map(id), head.map(hash));
+            let p = plan(
+                Local {
+                    base: Some(&bi),
+                    base_hash: Some(&bh),
+                    disk_hash: dh.as_deref(),
+                    base_unsent: true,
+                    ..Default::default()
+                },
+                None,
+                Remote { head: hi.as_deref(), head_hash: hh.as_deref() },
+                SyncMode::Sync,
             );
             prop_assert!(!writes(&p.decision));
         }
@@ -304,7 +357,7 @@ mod tests {
         ) {
             let dh = format!("h{disk}");
             let p = plan(
-                Local { base: None, base_hash: None, disk_hash: Some(&dh), base_is_open_branch: false },
+                Local { base: None, base_hash: None, disk_hash: Some(&dh), ..Default::default() },
                 Some(Known { version: "vK", descends_from_base: descends, is_open_branch: false }),
                 Remote::default(),
                 m,

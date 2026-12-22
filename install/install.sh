@@ -41,10 +41,16 @@ BIN="$BIN_DIR/spielstand-agent"
 mkdir -p "$BIN_DIR"
 
 say "Lade Spielstand-Agent $VERSION ($ARCH) …"
-TMP="$(mktemp "${TMPDIR:-/tmp}/spielstand-agent.XXXXXX")"
+# Next to its place: /tmp may not allow running programs, and there it is replaced in one step.
+TMP="$(mktemp "$BIN_DIR/.spielstand-agent.XXXXXX")"
 trap 'rm -f "$TMP"' EXIT
 curl -fsSL "$SERVER/download/agent/$ARCH" -o "$TMP"
 chmod 0755 "$TMP"
+# A page of a proxy, or a build for another system, must not take the place of a working agent.
+case "$("$TMP" --version 2>/dev/null)" in
+  "spielstand-agent "*) ;;
+  *) fail "was $SERVER geschickt hat, ist kein Agent, der hier läuft. Nichts wurde geändert" ;;
+esac
 mv "$TMP" "$BIN"
 trap - EXIT
 

@@ -106,11 +106,11 @@ fn view(agent: &Agent, game: &str, tracked: bool, on_server: bool) -> GameView {
     }
 }
 
-/// Why a state from the server could not be loaded here, found without loading it: a prefix
-/// that is missing or not clear.
+/// Why a state from the server could not be loaded here, found without loading it: a prefix or
+/// a game's folder that is missing or not clear.
 async fn load_problem(agent: &Agent, head: &HeadSummary, game: &str) -> Option<GameProblem> {
     let meta = agent.client.meta(&head.id).await.ok()?;
-    agent.prefix_for(game, &meta).err()
+    agent.place_for(game, &meta).err()
 }
 
 async fn views(agent: &Agent, games: BTreeSet<String>, heads: Option<&HeadsResponse>) -> Vec<GameView> {
@@ -149,13 +149,7 @@ pub async fn games(agent: &Agent) -> Games {
     let mut all: BTreeSet<String> = agent.games_here().await.into_iter().collect();
     all.extend(found);
     if let Some(heads) = &heads {
-        all.extend(
-            heads
-                .heads
-                .keys()
-                .filter(|g| agent.installed_here(g, &installed))
-                .cloned(),
-        );
+        all.extend(agent.all_installed_here(heads.heads.keys(), &installed));
     }
     Games {
         device: agent.config.name.clone(),

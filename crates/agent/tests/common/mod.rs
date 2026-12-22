@@ -1,11 +1,15 @@
 #![allow(dead_code)]
 
 pub mod cli;
+pub mod front;
 
 use std::{
-    collections::{BTreeMap, VecDeque},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
@@ -14,7 +18,7 @@ use spielstand_agent::{
     Agent, Choice, Ui,
     client::Client,
     config::{AgentConfig, Dirs},
-    engine::{FakeScanner, Scanner},
+    engine::{Dies, FakeScanner, Scanner},
     settings::Sources,
     store::Store,
 };
@@ -29,6 +33,33 @@ pub struct Server {
     pub state: AppState,
     pub cookie: String,
     pub dir: tempfile::TempDir,
+    /// What fails for which PC (path and token) while everything else works, as behind a proxy that
+    /// limits the size of a request.
+    refused: Refused,
+}
+
+type Refused = Arc<Mutex<BTreeSet<(&'static str, String)>>>;
+
+async fn refuse(
+    axum::extract::State(refused): axum::extract::State<Refused>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let token = request
+        .headers()
+        .get("authorization")
+        .and_then(|h| h.to_str().ok())
+        .and_then(|h| h.strip_prefix("Bearer "));
+    let is_refused = request.method() == axum::http::Method::POST
+        && token.is_some_and(|token| {
+            let refused = refused.lock().unwrap();
+            let is_meant = |(path, t): &(&str, String)| *path == request.uri().path() && t == token;
+            refused.iter().any(is_meant)
+        });
+    if is_refused {
+        return axum::response::IntoResponse::into_response(axum::http::StatusCode::PAYLOAD_TOO_LARGE);
+    }
+    next.run(request).await
 }
 
 pub async fn server() -> Server {
@@ -39,7 +70,9 @@ pub async fn server() -> Server {
     tokio::fs::create_dir_all(state.settings.tmp_dir()).await.unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
-    tokio::spawn(axum::serve(listener, router(state.clone())).into_future());
+    let refused = Refused::default();
+    let app = router(state.clone()).layer(axum::middleware::from_fn_with_state(refused.clone(), refuse));
+    tokio::spawn(axum::serve(listener, app).into_future());
     let res = reqwest::Client::new()
         .post(format!("{url}/api/setup"))
         .header("x-spielstand-csrf", "1")
@@ -59,6 +92,7 @@ pub async fn server() -> Server {
         state,
         cookie,
         dir,
+        refused,
     }
 }
 
@@ -96,7 +130,14 @@ pub struct Pc {
     pub ui: Arc<Scripted>,
     pub home: PathBuf,
     pub server_url: String,
+    /// When this PC's agents die, if its disk is a [`FakeScanner`] made by [`pc_with`].
+    pub dies: Dies,
 }
+
+/// The looks for a game's saves during one load: when it is about to change the disk, and when
+/// it changed every file but did not note that yet.
+pub const STAGED: usize = 1;
+pub const WRITTEN: usize = 4;
 
 impl Pc {
     pub fn save_file(&self) -> PathBuf {
@@ -137,12 +178,48 @@ impl Pc {
             .collect()
     }
 
+    /// The next load on this PC does not end: its process dies at `look` ([`STAGED`],
+    /// [`WRITTEN`]). Says afterwards whether it did.
+    pub fn cut_power_at(&self, look: usize) -> Arc<AtomicBool> {
+        let (dirs, died) = (self.agent.dirs.clone(), Arc::new(AtomicBool::new(false)));
+        let (mut looks, says) = (0, died.clone());
+        *self.dies.lock().unwrap() = Some(Box::new(move || {
+            looks += usize::from(!spielstand_agent::journal::games(&dirs).is_empty());
+            looks == look && !says.swap(true, Ordering::SeqCst)
+        }));
+        died
+    }
+
+    pub fn power_is_back(&self) {
+        *self.dies.lock().unwrap() = None;
+    }
+
     /// The same PC, but the server can't be reached.
     pub fn offline(&self) -> Agent {
-        let mut agent = self.agent.clone();
-        agent.client = Client::new("http://127.0.0.1:9", &self.agent.config.token);
-        agent
+        offline(&self.agent)
     }
+
+    /// The agent of another process on this PC (the launch wrapper, the command line): the same
+    /// files and database, nothing else in common.
+    pub async fn other_process(&self) -> Agent {
+        let a = &self.agent;
+        Agent::new(
+            a.dirs.clone(),
+            a.config.clone(),
+            Store::open(&a.dirs.db()).await.unwrap(),
+            Client::new(a.client.server(), a.client.token()),
+            a.scanner.clone(),
+            self.ui.clone(),
+            a.sources.clone(),
+        )
+    }
+}
+
+/// `agent` without its server.
+pub fn offline(agent: &Agent) -> Agent {
+    let mut agent = agent.clone();
+    agent.client = Client::new("http://127.0.0.1:9", &agent.config.token);
+    agent
 }
 
 pub async fn pc(server: &Server, name: &str, steam_cloud: bool) -> Pc {
@@ -165,11 +242,14 @@ pub async fn pc(server: &Server, name: &str, steam_cloud: bool) -> Pc {
 
 /// A paired PC whose disk and outside programs `setup` describes, given its home folder.
 pub async fn pc_with(server: &Server, name: &str, setup: impl FnOnce(&Path) -> (FakeScanner, Sources)) -> Pc {
-    pc_with_scanner(server, name, |home| {
-        let (scanner, sources) = setup(home);
+    let dies = Dies::default();
+    let pc = pc_with_scanner(server, name, |home| {
+        let (mut scanner, sources) = setup(home);
+        scanner.dies = dies.clone();
         (Arc::new(scanner) as Arc<dyn Scanner>, sources)
     })
-    .await
+    .await;
+    Pc { dies, ..pc }
 }
 
 /// Like [`pc_with`], with any scanner (e.g. the fake disk with the Switch emulators added).
@@ -226,13 +306,14 @@ pub async fn pc_with_scanner(
         ui,
         home,
         server_url: server.url.clone(),
+        dies: Dies::default(),
     }
 }
 
 /// Every save content the server holds for the game, across all versions a person can load.
 pub async fn server_contents(server: &Server, game: &str) -> Vec<String> {
     let rows: Vec<(String,)> =
-        sqlx::query_as("SELECT id FROM versions WHERE game = ? AND deleted_at IS NULL")
+        sqlx::query_as("SELECT id FROM versions WHERE game = ? AND deleted_at IS NULL ORDER BY rowid")
             .bind(game)
             .fetch_all(&server.state.db)
             .await
@@ -259,6 +340,21 @@ pub fn exists(p: &Path) -> bool {
 }
 
 impl Server {
+    /// Whether uploads from `pc` go through; everything else does.
+    pub fn accept_uploads(&self, pc: &Pc, accept: bool) {
+        self.accept(spielstand_protocol::paths::VERSIONS, pc, accept);
+    }
+
+    /// Whether what `pc` posts to `path` goes through; everything else does.
+    pub fn accept(&self, path: &'static str, pc: &Pc, accept: bool) {
+        let meant = (path, pc.agent.config.token.clone());
+        let mut refused = self.refused.lock().unwrap();
+        match accept {
+            true => refused.remove(&meant),
+            false => refused.insert(meant),
+        };
+    }
+
     pub fn admin(&self, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
         reqwest::Client::new()
             .request(method, format!("{}{path}", self.url))

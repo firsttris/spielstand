@@ -375,3 +375,21 @@ async fn keeping_both_slots_brings_each_pcs_progress_to_the_other() {
     assert_eq!(view["ancestor"]["id"], merged);
     assert_eq!(view["canKeepBoth"], true);
 }
+
+/// Another name for a save, as a link next to it.
+#[tokio::test]
+async fn a_save_with_a_link_to_it_next_to_it_can_be_loaded() {
+    let s = server().await;
+    let (deck, desktop) = (pc(&s, "deck", false).await, pc(&s, "desktop", false).await);
+    for p in [&deck, &desktop] {
+        p.write_slot(1, "one");
+        std::os::unix::fs::symlink("ER0001.sl2", p.slot_file(0)).unwrap();
+    }
+    deck.agent.after_session(GAME, 60).await.unwrap();
+    desktop.agent.sync_game(GAME, Mode::Background).await.unwrap();
+    deck.write_slot(1, "two");
+    deck.agent.after_session(GAME, 60).await.unwrap();
+    let outcome = desktop.agent.sync_game(GAME, Mode::Background).await.unwrap();
+    assert!(matches!(outcome, Outcome::Loaded(_)), "{outcome:?}");
+    assert_eq!(std::fs::read_to_string(desktop.slot_file(1)).unwrap(), "two");
+}

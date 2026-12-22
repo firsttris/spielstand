@@ -36,6 +36,13 @@ Every installation of an emulator has its own profile id, chosen at random on it
 save is stored without it and loaded into the **current profile** of the emulator on each PC: in
 the yuzu family the one selected in its settings, in Ryujinx the last one used.
 
+If several people share a PC, each with a profile, the save Spielstand keeps stays the one of the
+profile it came from. When the emulator is switched to another profile, nothing is backed up or
+loaded for the game at first; the game's page asks which save it is. Choose the folder of the profile
+whose save should be kept in step: from then on it is used, whoever plays. If that is the other
+profile's save, it is a state of its own, and which one counts is a
+[conflict](how-it-works.md#conflicts) to decide.
+
 ## Ryujinx: start the game once
 
 The yuzu family uses a save folder that is simply there, so a PC that has never started a game

@@ -8,6 +8,7 @@ pub mod pack;
 pub mod plan;
 pub mod portable;
 pub mod retention;
+pub mod steam;
 
 pub use spielstand_protocol as protocol;
 

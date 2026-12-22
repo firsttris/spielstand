@@ -3,14 +3,13 @@ mod commands;
 use std::{sync::Arc, time::Instant};
 
 use clap::{Parser, Subcommand};
-use commands::{CustomCommand, SkillCommand, background_scanner, scanner};
+use commands::{CustomCommand, SkillCommand, background_scanner, launch_scanner};
 use spielstand_agent::{
-    Mode,
     client::Client,
     config::{AgentConfig, Dirs},
     daemon,
     desktop::Desktop,
-    running,
+    running, stop,
 };
 use spielstand_protocol::{PairRequest, PreviousPairing};
 use tracing_subscriber::EnvFilter;
@@ -47,7 +46,7 @@ enum Command {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true, required = true)]
         command: Vec<String>,
     },
-    /// Sync one game now, or every known game.
+    /// Sync one game now, or every known game; games that are running are left alone.
     Sync { game: Option<String> },
     /// List the games with saves on this PC.
     Scan {
@@ -143,7 +142,7 @@ async fn pair(dirs: &Dirs, server: String, code: String, name: Option<String>) -
 
 async fn launch(dirs: Dirs, game: Option<String>, command: Vec<String>) -> anyhow::Result<i32> {
     let opened = async {
-        let scanner = scanner(&dirs)?;
+        let scanner = launch_scanner(&dirs)?;
         let game = game.or_else(|| {
             let app: u32 = std::env::var("SteamAppId").ok()?.parse().ok()?;
             scanner.game_for_steam_app(app)
@@ -162,10 +161,15 @@ async fn launch(dirs: Dirs, game: Option<String>, command: Vec<String>) -> anyho
             (None, None)
         }
     };
-    let _lock = match (&agent, &game) {
-        (Some(_), Some(g)) => Some(running::lock(&dirs, g)?),
-        _ => None,
-    };
+    if let Some(agent) = &agent {
+        stop::only_between_writes(agent)?;
+    }
+    // The game starts in any case.
+    let _lock = game.as_ref().and_then(|g| {
+        running::lock(&dirs, g)
+            .inspect_err(|e| tracing::error!("{g}: not marked as running: {e:#}"))
+            .ok()
+    });
     if let (Some(agent), Some(game)) = (&agent, &game) {
         let outcome = agent.prepare_launch(game).await;
         tracing::info!("{game}: before start: {outcome:?}");
@@ -176,8 +180,11 @@ async fn launch(dirs: Dirs, game: Option<String>, command: Vec<String>) -> anyho
         .status()
         .await?;
     if let (Some(agent), Some(game)) = (&agent, &game) {
-        let outcome = agent.after_session(game, started.elapsed().as_secs()).await?;
-        tracing::info!("{game}: after session: {outcome:?}");
+        // What could not be recorded now is still on the disk, where the service finds it.
+        match agent.after_session(game, started.elapsed().as_secs()).await {
+            Ok(outcome) => tracing::info!("{game}: after session: {outcome:?}"),
+            Err(e) => tracing::error!("{game}: after session: {e:#}"),
+        }
     }
     Ok(status.code().unwrap_or(1))
 }
@@ -196,20 +203,11 @@ async fn main() -> anyhow::Result<()> {
             commands::refresh_skill();
             let agent =
                 spielstand_agent::open(dirs.clone(), background_scanner(&dirs)?, Arc::new(Desktop)).await?;
+            stop::only_between_writes(&agent)?;
             daemon::run(agent).await
         }
         Command::Launch { game, command } => std::process::exit(launch(dirs, game, command).await?),
-        Command::Sync { game } => {
-            let agent = spielstand_agent::open(dirs.clone(), scanner(&dirs)?, Arc::new(Desktop)).await?;
-            let games = match game {
-                Some(g) => vec![g],
-                None => agent.store.tracked_games().await?,
-            };
-            for g in games {
-                println!("{g}: {:?}", agent.sync_game(&g, Mode::Launch).await?);
-            }
-            Ok(())
-        }
+        Command::Sync { game } => commands::sync(&dirs, game).await,
         Command::Scan { json } => commands::scan(&dirs, json),
         Command::Status { json } => commands::status(&dirs, json).await,
         Command::Games { json } => commands::games(&dirs, json).await,

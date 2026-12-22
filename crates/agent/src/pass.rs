@@ -4,7 +4,9 @@
 //!
 //! The heads are fetched again once this agent changed a base or its outbox since (a version
 //! uploaded or loaded can move a head), and after a minute: a decision never rests on heads older
-//! than what this agent itself did. What other PCs did in between the server's compare-and-swap
+//! than what this process itself did. What another process of this PC did (the launch wrapper)
+//! is not seen that way, so a flow that would load a head, or ask about it, asks the server
+//! again first (`sync`). What other PCs did in between the server's compare-and-swap
 //! catches, as it does for one game. A flow that fails drops them: the server may be gone, and
 //! the next game asks it again (and keeps its changes offline if it is).
 
@@ -43,10 +45,11 @@ impl Agent {
         }
     }
 
-    /// The server's heads: fetched, or the pass's if they still fit.
-    pub(crate) async fn heads_in(&self, pass: Option<&Pass>) -> anyhow::Result<Arc<HeadsResponse>> {
+    /// The server's heads, and whether they are from now: fetched, or the pass's if they still
+    /// fit.
+    pub(crate) async fn heads_in(&self, pass: Option<&Pass>) -> anyhow::Result<(Arc<HeadsResponse>, bool)> {
         let Some(pass) = pass else {
-            return Ok(Arc::new(self.client.heads().await?));
+            return Ok((Arc::new(self.client.heads().await?), true));
         };
         let mut fetched = pass.heads.lock().await;
         let changes = self.store.changes();
@@ -55,7 +58,7 @@ impl Agent {
             && f.changes == changes
             && f.at.elapsed() < HEADS_FOR
         {
-            return Ok(f.heads.clone());
+            return Ok((f.heads.clone(), false));
         }
         let heads = Arc::new(self.client.heads().await?);
         *fetched = Some(Fetched {
@@ -64,7 +67,7 @@ impl Agent {
             at: Instant::now(),
             heads: heads.clone(),
         });
-        Ok(heads)
+        Ok((heads, true))
     }
 }
 

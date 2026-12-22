@@ -141,7 +141,7 @@ fn the_lookup_finds_what_ludusavi_finds() {
                 wine: &wine,
                 listings,
             };
-            let ours: BTreeSet<_> = lookup.files(name, game).into_iter().collect();
+            let ours: BTreeSet<_> = lookup.files(name, game).unwrap().into_iter().collect();
             assert_eq!(ours, theirs, "{name}");
         }
         with_saves += usize::from(!theirs.is_empty());

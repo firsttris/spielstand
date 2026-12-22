@@ -3,6 +3,8 @@
 
 use std::{
     collections::{BTreeMap, HashMap},
+    io,
+    ops::ControlFlow,
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, RwLock,
@@ -14,8 +16,6 @@ use std::{
 use ludusavi::{
     path::StrictPath,
     resource::{
-        ResourceFile,
-        cache::Cache,
         config::{self, Config, Integration, Root},
         manifest::{Game, Manifest, Store},
     },
@@ -25,8 +25,10 @@ use spielstand_core::portable::Anchors;
 use spielstand_protocol::CustomGame;
 
 mod fake;
+mod manifest;
 mod scanner;
-pub use fake::FakeScanner;
+pub use fake::{Dies, FakeScanner};
+pub use manifest::Download;
 pub use scanner::{ScanPass, Scanner, normalize_title};
 
 use crate::{
@@ -35,6 +37,7 @@ use crate::{
     lookup::{Lookup, Wine, is_bare_prefix},
     pace::Pace,
     places::Places,
+    roots::LaterRoots,
 };
 
 /// How long a pass's listing of the Wine prefixes is used at most, however long the pass runs.
@@ -84,7 +87,9 @@ fn to_ludusavi(game: &CustomGame) -> config::CustomGame {
 pub struct Ludusavi {
     config: Config,
     /// The manifest as downloaded (with Ludusavi's own extensions), before custom games.
-    base: Manifest,
+    base: RwLock<Manifest>,
+    /// The manifest is Ludusavi's own, renewed while the service runs (see `manifest`).
+    downloads: bool,
     known: RwLock<Arc<Known>>,
     app_dir: StrictPath,
     steam_shortcuts: SteamShortcuts,
@@ -108,6 +113,7 @@ pub struct Ludusavi {
     launcher_pool: Option<rayon::ThreadPool>,
     /// A game runs: looking through the whole manifest waits.
     paused: AtomicBool,
+    later_roots: LaterRoots,
     passes: Mutex<Passes>,
 }
 
@@ -137,28 +143,24 @@ fn only_when_idle() {
 
 impl Ludusavi {
     /// Loads Ludusavi's data below `dir` (kept apart from a Ludusavi the user may also run),
-    /// updates the manifest when it is older than a day, and finds the launcher roots.
+    /// updates the manifest if `download` says so, and finds the launcher roots.
     /// `SPIELSTAND_MANIFEST` names a manifest file to use instead (offline, tests).
-    pub fn open(dir: &Path) -> anyhow::Result<Self> {
+    pub fn open(dir: &Path, download: Download) -> anyhow::Result<Self> {
         std::fs::create_dir_all(dir)?;
         *ludusavi::prelude::CONFIG_DIR.lock().unwrap() = Some(dir.to_path_buf());
         let mut config = Config::load().unwrap_or_default();
         config.add_common_roots();
-        let manifest = match std::env::var_os("SPIELSTAND_MANIFEST") {
-            Some(file) => {
-                let text = std::fs::read_to_string(&file)?;
-                Manifest::load_from_string(&text).map_err(|e| anyhow::anyhow!("manifest: {e:?}"))?
-            }
-            None => {
-                let mut cache = Cache::load().unwrap_or_default();
-                if let Err(e) = Manifest::update_mut(&config, &mut cache, false) {
-                    tracing::warn!("manifest update: {e:?}");
-                }
-                Manifest::load().map_err(|e| anyhow::anyhow!("manifest: {e:?}"))?
-            }
-        }
-        .with_extensions(&config);
-        Ok(Self::with(config, manifest, StrictPath::from(dir.to_path_buf())))
+        let manifest = manifest::load(&config, download)?;
+        Ok(Self {
+            downloads: true,
+            later_roots: LaterRoots::common(config.clone()),
+            ..Self::with(config, manifest, StrictPath::from(dir.to_path_buf()))
+        })
+    }
+
+    pub fn with_later_roots(mut self, later: LaterRoots) -> Self {
+        self.later_roots = later;
+        self
     }
 
     pub fn with(config: Config, manifest: Manifest, app_dir: StrictPath) -> Self {
@@ -172,7 +174,8 @@ impl Ludusavi {
         };
         Self {
             config,
-            base: manifest,
+            base: RwLock::new(manifest),
+            downloads: false,
             known: RwLock::new(Arc::new(known)),
             app_dir,
             steam_shortcuts,
@@ -187,6 +190,7 @@ impl Ludusavi {
             pool: None,
             launcher_pool: None,
             paused: AtomicBool::new(false),
+            later_roots: LaterRoots::default(),
             passes: Mutex::default(),
         }
     }
@@ -208,9 +212,16 @@ impl Ludusavi {
         Ok(self)
     }
 
+    /// Ludusavi's roots, with those that turned up since.
+    fn found_roots(&self) -> Vec<Root> {
+        let mut roots = self.config.expanded_roots();
+        roots.extend(self.later_roots.get());
+        roots
+    }
+
     /// Ludusavi's roots plus one Wine root per extra prefix.
     fn roots(&self) -> Vec<Root> {
-        let mut roots = self.config.expanded_roots();
+        let mut roots = self.found_roots();
         for prefix in self.wine_prefixes.read().unwrap().iter() {
             roots.push(Root::new(prefix.display().to_string(), Store::OtherWine));
         }
@@ -266,6 +277,7 @@ impl Ludusavi {
 
     /// Forgets the launcher scan when a launcher installed or removed a game since.
     fn notice_installs(&self) {
+        self.later_roots.look();
         let read = installs::fingerprint(&self.launcher_roots());
         let stale = self
             .launchers
@@ -332,6 +344,30 @@ impl Ludusavi {
 }
 
 impl Ludusavi {
+    /// Knows the games of `base` and the custom `games` from now on. The caller holds `base` for
+    /// writing, so what was learned last is what counts.
+    fn learn(&self, base: &Manifest, games: &[CustomGame]) {
+        let mut manifest = base.clone();
+        for game in games {
+            manifest.add_custom_game(to_ludusavi(game));
+        }
+        let title_finder = TitleFinder::new(&self.config, &manifest, Default::default());
+        *self.known.write().unwrap() = Arc::new(Known {
+            manifest,
+            title_finder,
+            custom: games.to_vec(),
+        });
+        self.refresh();
+    }
+
+    /// Goes on with another manifest; the custom games stay.
+    pub fn use_manifest(&self, manifest: Manifest) {
+        let mut base = self.base.write().unwrap();
+        *base = manifest;
+        let custom = self.known().custom.clone();
+        self.learn(&base, &custom);
+    }
+
     /// Waits while a game runs; whether it waited.
     fn wait_while_paused(&self) -> bool {
         let mut waited = false;
@@ -342,22 +378,21 @@ impl Ludusavi {
         waited
     }
 
-    fn files_of(&self, game: &str, shared: bool) -> Vec<PathBuf> {
+    fn files_of(&self, game: &str, shared: bool) -> io::Result<Vec<PathBuf>> {
         let known = self.known();
         let Some(entry) = known.manifest.0.get(game) else {
-            return vec![];
+            return Ok(vec![]);
         };
-        let files = self.look(&[entry], None, shared, |lookup| lookup.files(game, entry));
+        let files = self.look(&[entry], None, shared, |lookup| lookup.files(game, entry))?;
         self.places.remember(game, &files, Instant::now());
-        files
+        Ok(files)
     }
 }
 
 impl Scanner for Ludusavi {
     fn anchors(&self) -> Anchors {
         let mut roots: Vec<(String, PathBuf)> = self
-            .config
-            .expanded_roots()
+            .found_roots()
             .iter()
             .filter_map(|r| Some((store_key(r.store()), r.path().as_std_path_buf().ok()?)))
             .collect();
@@ -374,18 +409,18 @@ impl Scanner for Ludusavi {
         }
     }
 
-    fn save_files(&self, game: &str) -> Vec<PathBuf> {
+    fn save_files(&self, game: &str) -> io::Result<Vec<PathBuf>> {
         self.files_of(game, false)
     }
 
-    fn save_files_for_deciding(&self, game: &str) -> Vec<PathBuf> {
+    fn save_files_for_deciding(&self, game: &str) -> io::Result<Vec<PathBuf>> {
         self.files_of(game, true)
     }
 
     fn save_places(&self, game: &str) -> Vec<PathBuf> {
         self.places
             .recall(game, Instant::now())
-            .unwrap_or_else(|| self.save_files_for_deciding(game))
+            .unwrap_or_else(|| self.save_files_for_deciding(game).unwrap_or_default())
     }
 
     fn begin_pass(&self) {
@@ -401,6 +436,10 @@ impl Scanner for Ludusavi {
     }
 
     fn games_with_saves(&self) -> Vec<String> {
+        // The service; a command opened it just now.
+        if self.pool.is_some() {
+            self.renew_manifest();
+        }
         self.notice_installs();
         let all = || {
             let mut pace = self.pool.as_ref().map(|_| Pace::percent(BACKGROUND_PERCENT));
@@ -414,9 +453,12 @@ impl Scanner for Ludusavi {
                 self.look(&games, Some(&Listings::default()), false, |lookup| {
                     for (name, game) in rest.by_ref() {
                         let mut any = false;
-                        lookup.visit(name, game, |_| {
-                            any = true;
-                            std::ops::ControlFlow::Break(())
+                        lookup.visit(name, game, |file| {
+                            any = file.is_ok();
+                            match any {
+                                true => ControlFlow::Break(()),
+                                false => ControlFlow::Continue(()),
+                            }
                         });
                         if any {
                             found.push(name.clone());
@@ -473,7 +515,7 @@ impl Scanner for Ludusavi {
         game_folders: Vec<PathBuf>,
         own_prefixes: BTreeMap<String, PathBuf>,
     ) {
-        let changed = *self.wine_prefixes.read().unwrap() != wine_prefixes;
+        let changed = self.later_roots.look() | (*self.wine_prefixes.read().unwrap() != wine_prefixes);
         *self.wine_prefixes.write().unwrap() = wine_prefixes;
         *self.game_folders.write().unwrap() = game_folders;
         *self.own_prefixes.write().unwrap() = own_prefixes;
@@ -502,21 +544,11 @@ impl Scanner for Ludusavi {
         if self.known().custom == games {
             return;
         }
-        let mut manifest = self.base.clone();
-        for game in games {
-            manifest.add_custom_game(to_ludusavi(game));
-        }
-        let title_finder = TitleFinder::new(&self.config, &manifest, Default::default());
-        *self.known.write().unwrap() = Arc::new(Known {
-            manifest,
-            title_finder,
-            custom: games.to_vec(),
-        });
-        self.refresh();
+        self.learn(&self.base.write().unwrap(), games);
     }
 
     fn in_manifest(&self, game: &str) -> bool {
-        self.base.0.contains_key(game)
+        self.base.read().unwrap().0.contains_key(game)
     }
 }
 

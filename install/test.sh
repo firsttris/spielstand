@@ -45,6 +45,15 @@ install env SPIELSTAND_NAME="install-test"
 [ "$(devices)" = 1 ] || { echo "device not paired" >&2; exit 1; }
 
 CODE=""
+# What the server sends does not run: the agent that is there stays.
+AGENT="$WORK/agent/spielstand-agent-$(uname -m)-linux"
+INSTALLED="$WORK/home/.local/bin/spielstand-agent"
+printf '#!/bin/sh\nexit 1\n' >"$AGENT"
+if install env; then echo "a broken agent was installed" >&2; exit 1; fi
+cmp -s "$BIN/spielstand-agent" "$INSTALLED" || { echo "the working agent was replaced" >&2; exit 1; }
+[ "$(find "$WORK/home/.local/bin" -type f | wc -l)" = 1 ] || { echo "the download was left behind" >&2; exit 1; }
+cp "$BIN/spielstand-agent" "$AGENT"
+
 install env
 [ "$(devices)" = 1 ] || { echo "update without a code changed the devices" >&2; exit 1; }
 

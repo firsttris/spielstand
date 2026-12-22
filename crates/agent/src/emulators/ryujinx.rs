@@ -7,7 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::{Install, list_files};
+use super::{Install, files_in, none, real};
 
 /// `SaveDataType::Account`: a profile's save of a game.
 const ACCOUNT: u8 = 1;
@@ -41,9 +41,14 @@ pub fn user_bytes(id: &str) -> Option<[u8; 16]> {
 
 /// Title id (16 upper-case hex digits) of an account save of `user`, from its `ExtraData0`.
 pub fn account_title(extra: &[u8], user: &[u8; 16]) -> Option<String> {
+    title_of(extra).filter(|_| &extra[8..24] == user)
+}
+
+/// [`account_title`], whosever save it is.
+fn title_of(extra: &[u8]) -> Option<String> {
     let attr = extra.get(..ATTRIBUTE_LEN)?;
     let program = u64::from_le_bytes(attr[..8].try_into().ok()?);
-    (attr[0x20] == ACCOUNT && &attr[8..24] == user && program != 0).then(|| format!("{program:016X}"))
+    (attr[0x20] == ACCOUNT && program != 0).then(|| format!("{program:016X}"))
 }
 
 /// Every save folder of the current profile: (title id, its `0` folder).
@@ -70,7 +75,7 @@ fn saves(install: &Install) -> Vec<(String, PathBuf)> {
 pub fn titles(install: &Install) -> Vec<String> {
     let mut ids: Vec<String> = saves(install)
         .into_iter()
-        .filter(|(_, dir)| !list_files(dir, &[]).is_empty())
+        .filter(|(_, dir)| !none(&files_in(dir)))
         .map(|(t, _)| t)
         .collect();
     ids.dedup();
@@ -85,10 +90,14 @@ pub fn save_dir(install: &Install, title: &str) -> Option<PathBuf> {
         .map(|(_, dir)| dir)
 }
 
-pub fn save_files(install: &Install, title: &str) -> Vec<PathBuf> {
-    save_dir(install, title)
-        .map(|d| list_files(&d, &[]))
-        .unwrap_or_default()
+/// `dir` is the committed state of a save of `title`, in whichever profile.
+pub fn is_save_dir(install: &Install, title: &str, dir: &Path) -> bool {
+    let dir = real(dir);
+    let Some(save) = dir.parent().filter(|_| dir.ends_with("0") && dir.is_dir()) else {
+        return false;
+    };
+    save.parent() == Some(&real(&install.data.join("bis/user/save")))
+        && std::fs::read(save.join("ExtraData0")).is_ok_and(|e| title_of(&e).as_deref() == Some(title))
 }
 
 /// The name in Ryujinx's game library (`games/<title id>/gui/metadata.json`).
@@ -135,5 +144,29 @@ mod tests {
         extra[0x20] = 3;
         assert_eq!(account_title(&extra, &user), None, "a device save");
         assert_eq!(account_title(&extra[..0x10], &user), None);
+    }
+
+    #[test]
+    fn a_titles_save_folder_counts_in_whichever_profile() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().to_path_buf();
+        let install = Install {
+            kind: super::super::Kind::Ryujinx,
+            config: data.clone(),
+            cache: data.clone(),
+            data: data.clone(),
+        };
+        let mut extra = vec![0u8; 0x200];
+        extra[..8].copy_from_slice(&0x0100_F2C0_115B_6000u64.to_le_bytes());
+        extra[8] = 7;
+        extra[0x20] = ACCOUNT;
+        let save = data.join("bis/user/save/0000000000000003");
+        std::fs::create_dir_all(save.join("0")).unwrap();
+        std::fs::write(save.join("ExtraData0"), extra).unwrap();
+        let is_save = |title: &str, dir: &Path| is_save_dir(&install, title, dir);
+        assert!(is_save("0100F2C0115B6000", &save.join("0")));
+        assert!(!is_save("0100000000010000", &save.join("0")), "another title's");
+        assert!(!is_save("0100F2C0115B6000", &save), "not the committed state");
+        assert!(!is_save("0100F2C0115B6000", &data.join("bis/user/save/9/0")));
     }
 }

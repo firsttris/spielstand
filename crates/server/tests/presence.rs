@@ -228,3 +228,40 @@ async fn a_pc_that_downloads_for_long_stays_connected() {
         return;
     }
 }
+
+/// What `ws` was told about games' states, until nothing comes any more.
+async fn told(ws: &mut Socket) -> Vec<String> {
+    let mut types = vec![];
+    while let Ok(Some(Ok(message))) = tokio::time::timeout(Duration::from_millis(300), ws.next()).await {
+        if let Message::Text(text) = message {
+            let message: Value = serde_json::from_str(&text).unwrap();
+            types.push(message["type"].as_str().unwrap().to_string());
+        }
+    }
+    types.retain(|t| t == "newHead" || t == "restore");
+    types
+}
+
+/// Told twice, the PC loads twice, and the second load replaces what was played after the first.
+#[tokio::test]
+async fn the_pc_a_version_is_loaded_on_is_told_once() {
+    let s = start().await;
+    let deck = s.pair("deck").await;
+    let desktop = s.pair("desktop").await;
+    let (v1, b1) = version(s.dir.path(), GAME, "one", None);
+    s.upload_ok(&deck, &v1, &b1).await;
+    let (v2, b2) = version(s.dir.path(), GAME, "two", Some(&v1.id));
+    s.upload_ok(&deck, &v2, &b2).await;
+    let mut on_deck = connect(&s, &deck).await;
+    let mut on_desktop = connect(&s, &desktop).await;
+    let shown = s.detail(DETAIL).await;
+    let res = s
+        .admin(Method::POST, "/api/games/Hades/restore")
+        .json(&json!({ "device": deck.device_id, "version": v1.id, "seen": seen(&shown) }))
+        .send()
+        .await
+        .unwrap();
+    assert!(res.status().is_success());
+    assert_eq!(told(&mut on_deck).await, ["restore"]);
+    assert_eq!(told(&mut on_desktop).await, ["newHead"]);
+}

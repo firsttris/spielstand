@@ -45,9 +45,12 @@ impl Debounce {
         self.last.insert(game.to_string(), now);
     }
 
-    /// Retry a capture that exhausted its attempts even if no further event arrives.
+    /// Retry a capture that exhausted its attempts, or that another process of the agent held
+    /// up, even if no further event arrives.
     pub(crate) fn retry_if_unstable(&mut self, game: &str, error: &anyhow::Error, now: Instant) {
-        if error.downcast_ref::<crate::disk::UnstableSnapshot>().is_some() {
+        if error.downcast_ref::<crate::disk::UnstableSnapshot>().is_some()
+            || crate::gate::refusal(error).is_some()
+        {
             self.touch(game, now);
         }
     }

@@ -5,6 +5,7 @@ use crate::{
     blobs::Received,
     error::{ApiResult, AppError},
 };
+use spielstand_core::pack::PackError;
 use spielstand_protocol::VersionMeta;
 
 pub(crate) async fn validate(
@@ -20,10 +21,25 @@ pub(crate) async fn validate(
         // is cancelled. Dropping its async future does not stop a decoder already running.
         let _permit = permit;
         spielstand_core::pack::validate(&received.tmp, &files, limit)?;
-        Ok::<_, spielstand_core::pack::PackError>(received)
+        Ok::<_, PackError>(received)
     })
     .await?
-    .map_err(|e| AppError::BadRequest(format!("package: {e}")))
+    .map_err(refusal)
+}
+
+/// The package is refused, unless this server could not read it. Damaged data is an I/O error to
+/// the decoders as well, but not one the system has a number for; that one can lie below the
+/// decoders' own.
+fn refusal(e: PackError) -> AppError {
+    let e = anyhow::Error::new(e);
+    let from_the_system = e
+        .chain()
+        .filter_map(|e| e.downcast_ref::<std::io::Error>())
+        .any(|e| e.raw_os_error().is_some());
+    match from_the_system {
+        true => AppError::Internal(e.context("reading an upload")),
+        false => AppError::BadRequest(format!("package: {e}")),
+    }
 }
 
 #[cfg(test)]
@@ -33,6 +49,31 @@ mod tests {
     use spielstand_core::pack::{self, Source};
     use spielstand_protocol::Trigger;
     use std::{sync::Arc, time::Duration};
+
+    /// Damaged data and a disk that fails both come as I/O errors from the decoder.
+    #[tokio::test]
+    async fn a_damaged_package_is_refused_and_an_unreadable_one_is_the_servers_trouble() {
+        let dir = tempfile::tempdir().unwrap();
+        let blob = dir.path().join("package");
+        let input = dir.path().join("save");
+        std::fs::write(&input, vec![7; 100_000]).unwrap();
+        let source = Source {
+            path: input,
+            portable: "<home>/save".into(),
+        };
+        let packed = pack::pack(&[source], &blob).unwrap();
+        let check = || spielstand_core::pack::validate(&blob, &packed.files, u64::MAX).map_err(refusal);
+        assert!(check().is_ok());
+        let whole = std::fs::read(&blob).unwrap();
+        for damaged in [&whole[..whole.len() / 2], b"no archive at all", b""] {
+            std::fs::write(&blob, damaged).unwrap();
+            assert!(matches!(check(), Err(AppError::BadRequest(_))));
+        }
+        std::fs::remove_file(&blob).unwrap();
+        assert!(matches!(check(), Err(AppError::Internal(_))));
+        std::fs::create_dir(&blob).unwrap();
+        assert!(matches!(check(), Err(AppError::Internal(_))));
+    }
 
     #[tokio::test]
     async fn validation_waits_for_a_slot_and_releases_it_after_rejection() {

@@ -35,10 +35,9 @@ pub fn check(agent: &Agent, game: &str, path: &Path) -> Result<PathBuf, Refusal>
     }
     let real = disk::real_path(&path);
     if emulators::title_id(game).is_some() {
-        let options = candidates(agent, game);
-        return match options.iter().any(|c| disk::real_path(Path::new(c)) == real) {
+        return match agent.scanner.is_emulator_save(game, &real) {
             true => Ok(path),
-            false => Err(Refusal::NotACandidate(options)),
+            false => Err(Refusal::NotACandidate(candidates(agent, game))),
         };
     }
     match prefixes::is_wine_prefix(&path) {
