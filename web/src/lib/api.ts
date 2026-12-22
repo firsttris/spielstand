@@ -6,6 +6,8 @@ import type { CustomGame } from "@/bindings/CustomGame";
 import type { CustomGameRow } from "@/bindings/CustomGameRow";
 import type { Device } from "@/bindings/Device";
 import type { DeviceSettings } from "@/bindings/DeviceSettings";
+import type { ErrorBody } from "@/bindings/ErrorBody";
+import type { ErrorCode } from "@/bindings/ErrorCode";
 import type { GameDetail } from "@/bindings/GameDetail";
 import type { GameSummary } from "@/bindings/GameSummary";
 import type { ImportReport } from "@/bindings/ImportReport";
@@ -22,8 +24,19 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** What the refusal is; missing when the answer did not come from the Spielstand server. */
+    readonly code?: ErrorCode,
+    readonly detail?: string | null,
   ) {
     super(message);
+  }
+}
+
+function errorBody(text: string): Partial<ErrorBody> {
+  try {
+    return (JSON.parse(text) as Partial<ErrorBody> | null) ?? {};
+  } catch {
+    return {}; // a page of a proxy, or plain text
   }
 }
 
@@ -40,13 +53,8 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   });
   if (!res.ok) {
     const text = await res.text();
-    let message = text;
-    try {
-      message = (JSON.parse(text) as { error?: string }).error ?? text;
-    } catch {
-      // plain text error
-    }
-    throw new ApiError(res.status, message);
+    const { error = text, code, detail } = errorBody(text);
+    throw new ApiError(res.status, error, code, detail);
   }
   const type = res.headers.get("content-type") ?? "";
   return (type.includes("application/json") ? res.json() : undefined) as Promise<T>;

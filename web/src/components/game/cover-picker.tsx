@@ -2,6 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import type { CoverGameHit } from "@/bindings/CoverGameHit";
 import { Button } from "@/components/ui/button";
+import { ErrorNote } from "@/components/ui/error-note";
 import { Input, Label } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/misc";
 import { api } from "@/lib/api";
@@ -19,8 +20,12 @@ function CoverOptions({
   onChoose: (grid: number) => void;
   busy: boolean;
 }) {
-  const options = useQuery({ queryKey: ["coverOptions", hit.id], queryFn: () => api.coverOptions(hit.id) });
-  if (options.error) return <p className="text-[13px] text-destructive">{options.error.message}</p>;
+  const options = useQuery({
+    queryKey: ["coverOptions", hit.id],
+    queryFn: () => api.coverOptions(hit.id),
+    meta: { ownError: true },
+  });
+  if (options.error) return <ErrorNote error={options.error} />;
   if (!options.data) return <Skeleton className="h-40" />;
   if (options.data.length === 0)
     return <p className="text-sm text-muted-foreground">{m.cover_no_options()}</p>;
@@ -53,7 +58,11 @@ export function CoverPicker({ game, name, onChosen }: { game: string; name: stri
   const [input, setInput] = useState(name);
   const [query, setQuery] = useState(name);
   const [picked, setPicked] = useState<CoverGameHit>();
-  const hits = useQuery({ queryKey: ["coverSearch", query], queryFn: () => api.coverSearch(query) });
+  const hits = useQuery({
+    queryKey: ["coverSearch", query],
+    queryFn: () => api.coverSearch(query),
+    meta: { ownError: true },
+  });
   const choose = useMutation({
     mutationFn: (grid: number) => api.setCover(game, { kind: "grid", grid }),
     onSuccess: onChosen,
@@ -80,7 +89,7 @@ export function CoverPicker({ game, name, onChosen }: { game: string; name: stri
         </Button>
       </form>
 
-      {hits.error && <p className="text-[13px] text-destructive">{hits.error.message}</p>}
+      <ErrorNote error={hits.error} />
       {hits.isPending && <Skeleton className="h-10" />}
       {hits.data?.length === 0 && <p className="text-sm text-muted-foreground">{m.cover_no_games()}</p>}
       {hits.data && hits.data.length > 1 && (
@@ -104,7 +113,7 @@ export function CoverPicker({ game, name, onChosen }: { game: string; name: stri
         </div>
       )}
       {shown && <CoverOptions hit={shown} onChoose={(grid) => choose.mutate(grid)} busy={choose.isPending} />}
-      {choose.error && <p className="text-[13px] text-destructive">{choose.error.message}</p>}
+      <ErrorNote error={choose.error} />
     </div>
   );
 }

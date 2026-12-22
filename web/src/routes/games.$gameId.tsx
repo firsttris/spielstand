@@ -1,6 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
+import type { GameDetail } from "@/bindings/GameDetail";
 import { OverwriteAlerts } from "@/components/game/alerts";
 import { ConflictChooser } from "@/components/game/conflict";
 import { CoverCard } from "@/components/game/cover-card";
@@ -13,6 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { GameCover } from "@/components/ui/game-cover";
 import { Skeleton } from "@/components/ui/misc";
 import { api } from "@/lib/api";
+import { hasCode } from "@/lib/errors";
 import { bytes } from "@/lib/format";
 import { gameName } from "@/lib/game-name";
 import { useShownVersion, useTargetDevice } from "@/lib/load-choice";
@@ -27,10 +29,22 @@ function GamePage() {
   return <Game key={gameId} gameId={gameId} />;
 }
 
+/** `null` when the server says there is no such game. A page already shown stays, like after any
+ * other error, with what was typed on it. */
+async function gameOrNull(id: string, shown: GameDetail | null | undefined): Promise<GameDetail | null> {
+  try {
+    return await api.game(id);
+  } catch (e) {
+    if (hasCode(e, "notFound") && !shown) return null;
+    throw e;
+  }
+}
+
 function Game({ gameId }: { gameId: string }) {
+  const client = useQueryClient();
   const game = useQuery({
     queryKey: ["game", gameId],
-    queryFn: () => api.game(gameId),
+    queryFn: () => gameOrNull(gameId, client.getQueryData(["game", gameId])),
     refetchInterval: 5_000,
   });
   const devices = useQuery({ queryKey: ["devices"], queryFn: api.devices, refetchInterval: 5_000 });
@@ -43,7 +57,7 @@ function Game({ gameId }: { gameId: string }) {
   const [changed, setChanged] = useState(false);
   const onStateChanged = () => setChanged(true);
 
-  if (game.isError) return <p className="text-muted-foreground">{m.game_missing()}</p>;
+  if (game.data === null) return <p className="text-muted-foreground">{m.game_missing()}</p>;
   const g = game.data;
   if (!g) return <Skeleton className="h-96" />;
 

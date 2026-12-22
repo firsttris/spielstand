@@ -63,6 +63,12 @@ docker/       the image: server, agent binaries, rclone
   Before publication, `server/src/upload_validation.rs` checks every upload, including repeats,
   against its manifest. Validation streams file contents, caps decoder history at 64 MiB and
   runs at most two checks at once. Stored versions are not revalidated.
+- **Errors** (`protocol/src/errors.rs`, `server/src/error.rs`, `web/src/lib/errors.ts`): a refusal is
+  a text for logs and the command line plus a stable code; the web UI chooses its words by the code,
+  in the person's language. A new code needs a text there, or the type check fails. An answer without
+  a code came from something else, such as a proxy in front of a server that restarts. When loading
+  fails, a page keeps what it shows and `components/server-trouble.tsx` says that it may be old; an
+  ended session leads to the login (`lib/query-client.ts`).
 - **Packing** (`core/src/pack/capture.rs`) hashes and counts the exact bytes passed to tar.
   Source identity, size and kernel change markers are checked before and after capture,
   including files read earlier in the same archive. A detected change rejects the capture and

@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { SteamGridDbStatus } from "@/bindings/SteamGridDbStatus";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { ErrorNote } from "@/components/ui/error-note";
 import { Input, Label } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/misc";
 import { api } from "@/lib/api";
@@ -42,7 +43,7 @@ function KeyForm({ onSaved }: { onSaved: (status: SteamGridDbStatus) => void }) 
       <Button type="submit" disabled={save.isPending}>
         {m.steamgriddb_save()}
       </Button>
-      {save.error && <p className="w-full text-[13px] text-destructive">{save.error.message}</p>}
+      <ErrorNote error={save.error} className="w-full" />
     </form>
   );
 }
@@ -92,7 +93,7 @@ export function SteamGridDbKey() {
           </div>
         )}
         {s && (s.key === "none" || replacing) && <KeyForm onSaved={saved} />}
-        {remove.error && <p className="text-[13px] text-destructive">{remove.error.message}</p>}
+        <ErrorNote error={remove.error} />
       </CardContent>
     </Card>
   );

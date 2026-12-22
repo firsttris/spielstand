@@ -5,6 +5,7 @@ import type { Device } from "@/bindings/Device";
 import { GameFolders } from "@/components/game-folders";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { ErrorNote } from "@/components/ui/error-note";
 import { Separator } from "@/components/ui/misc";
 import { api } from "@/lib/api";
 import { m } from "@/paraglide/messages";
@@ -47,7 +48,7 @@ export function DeviceManage({ device }: { device: Device }) {
           >
             <Trash2Icon /> {m.device_remove()}
           </Button>
-          {remove.error && <p className="text-[13px] text-destructive">{remove.error.message}</p>}
+          <ErrorNote error={remove.error} />
         </div>
       </DialogContent>
     </Dialog>

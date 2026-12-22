@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { SaveMode } from "@/bindings/SaveMode";
 import { modeText } from "@/components/mode-label";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
+import { ErrorNote } from "@/components/ui/error-note";
 import { Skeleton } from "@/components/ui/misc";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api } from "@/lib/api";
@@ -40,6 +41,7 @@ export function DefaultModeCard() {
           </SelectContent>
         </Select>
       )}
+      <ErrorNote error={defaultMode.error} className="w-full" />
     </Card>
   );
 }

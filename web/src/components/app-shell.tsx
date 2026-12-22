@@ -10,6 +10,8 @@ import {
   ShieldCheckIcon,
 } from "lucide-react";
 import { Switches } from "@/components/app-switches";
+import { ServerTrouble } from "@/components/server-trouble";
+import { ErrorNote } from "@/components/ui/error-note";
 import { Dot } from "@/components/ui/misc";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -109,6 +111,7 @@ function StatusBox() {
       >
         {m.logout()}
       </button>
+      <ErrorNote error={logout.error} className="text-xs" />
     </div>
   );
 }
@@ -148,7 +151,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </aside>
       <main id="main" tabIndex={-1} className="min-w-0 flex-1 px-4 py-6 outline-none sm:px-8">
-        <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-6">{children}</div>
+        <div className="mx-auto flex w-full max-w-[1600px] flex-col gap-6">
+          <ServerTrouble />
+          {children}
+        </div>
       </main>
     </div>
   );

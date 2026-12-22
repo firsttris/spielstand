@@ -5,7 +5,8 @@ import { Brand } from "@/components/app-shell";
 import { Switches } from "@/components/app-switches";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
-import { ApiError, api } from "@/lib/api";
+import { api } from "@/lib/api";
+import { errorText, isUnauthorized } from "@/lib/errors";
 import { m } from "@/paraglide/messages";
 
 export const Route = createFileRoute("/login")({ component: Login });
@@ -19,8 +20,7 @@ function Login() {
     mutationFn: () => (setup ? api.setup(password) : api.login(password)),
     onSuccess: (info) => client.setQueryData(["session"], info),
   });
-  const error =
-    submit.error instanceof ApiError && submit.error.status === 401 ? m.login_wrong() : submit.error?.message;
+  const error = submit.error && (isUnauthorized(submit.error) ? m.login_wrong() : errorText(submit.error));
 
   // As in haul and namarr: the name, then language and theme, then the form
   return (
