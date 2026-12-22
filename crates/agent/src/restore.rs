@@ -7,6 +7,7 @@ use spielstand_protocol::{GameProblem, Trigger, VersionMeta};
 
 use crate::{
     agent::Agent,
+    client::Refused,
     gate::{self, Refusal},
     journal,
     status::Work,
@@ -27,6 +28,11 @@ pub(crate) enum Cause {
 
 /// How often a load that was chosen begins again when the saves change meanwhile.
 const ATTEMPTS: usize = 3;
+
+/// The server has no such version.
+fn is_gone(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<Refused>().is_some_and(|r| r.status == 404)
+}
 
 impl Agent {
     /// Loads version `id` onto the disk, keeping what was there as a version first. Refused
@@ -100,7 +106,10 @@ impl Agent {
         }
         let previous = match made {
             Some(meta) => Some(meta),
-            None => self.base_version(game).await?,
+            None => match self.base_version(game).await {
+                Err(e) if is_gone(&e) => Some(self.record_anew(game).await?.ok_or(e)?),
+                version => version?,
+            },
         };
         let content_hash = self.store.base(game).await?.map(|b| b.content_hash);
         // Until the base says what the disk holds, this process does not stop on its own.
@@ -137,6 +146,24 @@ impl Agent {
             tracing::warn!("{game}: keeping the record of a finished load: {e:#}");
         }
         Ok(())
+    }
+
+    /// The disk holds a version the server removed, not knowing that it is in use here (the load of
+    /// it was never reported). It is a version again before it is replaced, and no more than kept:
+    /// this PC only followed the others with it. `None`: there are no saves; the game has no base
+    /// then, and the next flow treats it like one that is new here.
+    async fn record_anew(&self, game: &str) -> anyhow::Result<Option<VersionMeta>> {
+        let Some(gone) = self.store.base(game).await? else {
+            return Ok(None);
+        };
+        tracing::warn!("{game}: the server does not have {} any more", gone.version);
+        self.store.forget_base(game, &gone.version).await?;
+        let made = self.snapshot(game, Trigger::BeforeRestore, None).await?;
+        if let Some(meta) = &made {
+            anyhow::ensure!(meta.content_hash == gone.content_hash, Refusal::Changed);
+            self.store.set_aside_version(&meta.id).await?;
+        }
+        Ok(made)
     }
 
     async fn loaded(&self, meta: &VersionMeta) -> anyhow::Result<()> {

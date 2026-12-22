@@ -15,3 +15,5 @@ cc 5ad856c1b447a80d836dfa8a7b6276e2e959d0461a7b01536f94a706ead80035 # shrinks to
 cc c6789e35c2ece8738a69fab115b94c473708e79a524ab9a75979ee6761e06eee # shrinks to (mode, n, in_step, ops) = (Sync, 3, true, [PlayAway(2, 0), Observe(1), PlayAway(2, 0), Retention(false), Background(1)])
 cc a614afb3545ced9ecc70177c8f1bdf40ab52a546647443a6052ab94b40b0c0e5 # shrinks to an older state copied over one whose upload failed
 cc 232515142b5303585d756745010a6cc589215c2afe37aa5d080f0902298f24d1 # shrinks to a second power cut before the first was settled
+cc 0a9c452771bb721cca2eed54ef0109f1be25da8f327b9c8a2247a79a41a914e9 # shrinks to a version removed from the server after a load of it was cut off
+cc e33a29815af031e795ed32b22065cf492c145c18d0b1e696ea69114b4b70fb8b # shrinks to "keep both" of two states whose ancestor is in the trash

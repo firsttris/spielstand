@@ -46,6 +46,18 @@ impl Store {
         Ok(rows.into_iter().map(|(id,)| id).collect())
     }
 
+    /// [`Store::set_aside`] for one version.
+    pub async fn set_aside_version(&self, id: &str) -> anyhow::Result<()> {
+        sqlx::query(
+            "UPDATE outbox SET meta_json = json_set(meta_json, '$.setAside', json('true')) WHERE id = ?",
+        )
+        .bind(id)
+        .execute(&self.pool)
+        .await?;
+        self.changed();
+        Ok(())
+    }
+
     /// Takes [`Store::set_aside`] back for `versions`: nothing was loaded.
     pub async fn take_up_again(&self, versions: &[String]) -> anyhow::Result<()> {
         sqlx::query(

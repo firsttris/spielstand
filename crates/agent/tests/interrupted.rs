@@ -290,3 +290,39 @@ async fn a_version_loaded_by_hand_stays_chosen_after_a_crash() {
         assert_eq!(s.version_count(GAME).await, 2);
     }
 }
+
+/// The load got through, but the server never heard of it, took that version for unused and removed
+/// it. This PC, which holds its saves, goes on all the same, and they are kept.
+#[tokio::test]
+async fn a_version_the_server_removed_meanwhile_holds_up_no_later_one() {
+    let s = server().await;
+    let desktop = pc(&s, "desktop", false).await;
+    let removed = died(&s, &desktop, &[], WRITTEN).await;
+    let deck = pc(&s, "tablet", false).await;
+    deck.agent.sync_game(GAME, Mode::Background).await.unwrap();
+    deck.write_slot(0, "newer 0");
+    deck.agent.after_session(GAME, 60).await.unwrap();
+    let head = s.game(GAME).await["head"].as_str().unwrap().to_string();
+    for sql in [
+        "DELETE FROM device_bases WHERE version = ?",
+        "UPDATE versions SET deleted_at = '2020-01-01T00:00:00Z' WHERE id = ?",
+    ] {
+        sqlx::query(sql)
+            .bind(&removed)
+            .execute(&s.state.db)
+            .await
+            .unwrap();
+    }
+    spielstand_server::gc::purge(&s.state).await.unwrap();
+    assert!(!server_contents(&s, GAME).await.contains(&"new 0".to_string()));
+
+    let service = desktop.other_process().await;
+    let loaded = service.sync_game(GAME, Mode::Background).await.unwrap();
+    assert_eq!(loaded, Outcome::Loaded(head.clone()));
+    assert_eq!(saves(&desktop), slots(&[(0, "newer 0"), (1, "new 1")]));
+    service.flush().await.unwrap();
+    assert!(server_contents(&s, GAME).await.contains(&"new 0".to_string()));
+    let game = s.game(GAME).await;
+    assert_eq!(game["head"], head.as_str());
+    assert_eq!(game["conflict"], false, "nobody is asked");
+}
