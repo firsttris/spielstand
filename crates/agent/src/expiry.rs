@@ -1,6 +1,6 @@
-//! Files the agent keeps only for a while: packages of versions the server has (`cache`), files a
-//! load moved out of the way (`trash`) and packages the server refused (`outbox/rejected`). After
-//! 30 days they go, or they would fill a Steam Deck's disk one save at a time.
+//! Files the agent keeps only for a while: packages of versions the server has (`cache`) and files
+//! a load moved out of the way (`trash`). After 30 days they go, or they would fill a Steam Deck's
+//! disk one save at a time. Packages the server refused (`outbox/rejected`) stay: it never had them.
 //!
 //! Deleting is the one thing here that cannot be put right again, so it is done only when
 //! nothing speaks against it:
@@ -58,10 +58,10 @@ fn is_old(path: &Path, now: SystemTime) -> bool {
     last_changed(path).is_ok_and(|at| now.duration_since(at).is_ok_and(|age| age > KEPT_FOR))
 }
 
-/// The version a file of the cache or the rejected packages belongs to.
+/// The version a file of the cache belongs to.
 fn version_of(name: &OsStr) -> Option<String> {
     let name = name.to_str()?;
-    [".tar.zst", ".tar.partial", ".json"]
+    [".tar.zst", ".tar.partial"]
         .iter()
         .find_map(|end| name.strip_suffix(end))
         .filter(|id| !id.is_empty())
@@ -78,9 +78,8 @@ fn entries(dir: &Path) -> Vec<PathBuf> {
 }
 
 fn old_files(dirs: &Dirs, now: SystemTime) -> Vec<Old> {
-    let packages = [dirs.cache(), dirs.rejected()]
+    let packages = entries(&dirs.cache())
         .into_iter()
-        .flat_map(|dir| entries(&dir))
         .filter(|p| p.symlink_metadata().is_ok_and(|m| m.is_file()))
         .filter_map(|path| {
             let version = Some(version_of(path.file_name()?)?);

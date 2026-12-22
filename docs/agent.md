@@ -32,10 +32,11 @@ versions, loads new ones from the server and asks when two PCs disagree.
   leaves the outbox for `outbox/rejected/`, with its manifest next to it, and the game's files
   are packed again right away, or at its next backup; the versions after it still go up. The same
   happens when a waiting version's package is gone from the disk.
-- **Once a day** it removes what is older than 30 days from its cache of packages, its trash and
-  `outbox/rejected/`. The package of the version a game is at on this PC stays, and so does every
-  one that waits for its upload and everything a load that was cut off still needs. After more than a month off, or when the clock jumped, it waits
-  a day before it removes anything.
+- **Once a day** it removes what is older than 30 days from its cache of packages and its
+  trash. The package of the version a game is at on this PC stays, and so does every one that waits
+  for its upload, everything a load that was cut off still needs, and all of `outbox/rejected/`: the
+  server never had those. After more than a month off, or when the clock jumped, it waits a day
+  before it removes anything.
 
 It stays in the background: the service runs at low CPU and disk priority, and the service file the
 install script writes holds it to one core. An update from the web UI keeps the service file; running

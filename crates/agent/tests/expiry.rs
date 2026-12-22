@@ -64,7 +64,7 @@ async fn old_packages_and_trash_go_but_never_a_base_or_what_waits() {
 
     let now = SystemTime::now();
     assert_eq!(tidy_twice(&desktop, now + days(29)).await, 0, "nothing is old");
-    assert_eq!(desktop.agent.tidy_at(now + days(31)).await.unwrap(), 4);
+    assert_eq!(desktop.agent.tidy_at(now + days(31)).await.unwrap(), 2);
     let mut kept = vec![
         format!("{base}.tar.zst"),
         format!("{}.tar.zst", unsent.meta.id),
@@ -73,7 +73,8 @@ async fn old_packages_and_trash_go_but_never_a_base_or_what_waits() {
     kept.sort();
     assert_eq!(packages(&dirs.cache()), kept);
     assert!(foreign.exists(), "not the agent's");
-    assert!(packages(&dirs.outbox().join("rejected")).is_empty());
+    let rejected = packages(&dirs.outbox().join("rejected"));
+    assert_eq!(rejected, ["r1.json", "r1.tar.zst"], "the server never had it");
     assert!(!trash.exists() && dirs.trash().exists());
 }
 
@@ -172,7 +173,7 @@ async fn what_an_interrupted_load_needs_stays_until_it_is_settled() {
     tidy_twice(&desktop, later).await;
     assert!(!other.exists());
     assert!(trashed.exists());
-    assert_eq!(packages(&dirs.rejected()), [previous]);
+    assert_eq!(packages(&dirs.rejected()), std::slice::from_ref(&previous));
 
     desktop.offline().sync_game(GAME, Mode::Background).await.unwrap();
     for (slot, content) in old {
@@ -180,5 +181,6 @@ async fn what_an_interrupted_load_needs_stays_until_it_is_settled() {
         assert_eq!(now, content);
     }
     tidy_twice(&desktop, later + days(2)).await;
-    assert!(packages(&dirs.rejected()).is_empty(), "settled: nobody needs it");
+    assert!(!trashed.exists(), "settled: nobody needs it");
+    assert_eq!(packages(&dirs.rejected()), [previous], "the server never had it");
 }
