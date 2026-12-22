@@ -47,6 +47,19 @@ fn now() -> String {
     Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true)
 }
 
+/// Brings the database up to date. For SQLite `sqlx` takes no lock, so two processes that begin at
+/// the same moment (the service and a game's start after an update) may both try; the one that came
+/// second fails, and finds it done when it looks again.
+async fn migrate(pool: &SqlitePool) -> Result<(), sqlx::migrate::MigrateError> {
+    let migrator = sqlx::migrate!("./migrations");
+    for _ in migrator.iter() {
+        if migrator.run(pool).await.is_ok() {
+            return Ok(());
+        }
+    }
+    migrator.run(pool).await
+}
+
 /// Where the new base lies is not known then.
 async fn write_base(db: impl SqliteExecutor<'_>, game: &str, base: &Base) -> sqlx::Result<()> {
     sqlx::query(
@@ -85,7 +98,7 @@ impl Store {
             .max_connections(4)
             .connect_with(options)
             .await?;
-        sqlx::migrate!("./migrations").run(&pool).await?;
+        migrate(&pool).await?;
         Ok(Self {
             pool,
             changes: Arc::default(),
