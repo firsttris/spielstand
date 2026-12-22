@@ -2,6 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { ErrorNote } from "@/components/ui/error-note";
 import { Dot } from "@/components/ui/misc";
 import { api } from "@/lib/api";
 import { copyLabel, useCopy } from "@/lib/use-copy";
@@ -51,6 +52,7 @@ export function PairDialog({ children }: { children: React.ReactNode }) {
             {copyLabel(copyState)}
           </Button>
         </div>
+        <ErrorNote error={code.error} />
         <ol className="flex list-decimal flex-col gap-1 pl-5 text-[13px] text-muted-foreground">
           <li>{m.pair_step1()}</li>
           <li>{m.pair_step2()}</li>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "./api";
-import { STATE_CHANGED, seenOf, stateChanged } from "./seen";
+import { otherError, seenOf, stateChanged } from "./seen";
 
 describe("seen", () => {
   it("sends back the head and the open branches the page showed", () => {
@@ -8,8 +8,11 @@ describe("seen", () => {
   });
 
   it("tells a changed state from other refusals", () => {
-    expect(stateChanged(new ApiError(409, STATE_CHANGED))).toBe(true);
-    expect(stateChanged(new ApiError(409, "Das Gerät ist nicht verbunden"))).toBe(false);
-    expect(stateChanged(new Error(STATE_CHANGED))).toBe(false);
+    const changed = new ApiError(409, "the game's state changed since it was shown", "stateChanged");
+    const offline = new ApiError(409, "Das Gerät ist nicht verbunden", "deviceOffline");
+    expect(stateChanged(changed)).toBe(true);
+    expect(stateChanged(offline)).toBe(false);
+    expect(stateChanged(new Error(changed.message))).toBe(false);
+    expect([otherError(changed), otherError(offline), otherError(null)]).toEqual([null, offline, null]);
   });
 });

@@ -2,7 +2,7 @@
 //! and lock, differential backups resolved to full states. Imported versions never become a
 //! head on their own; they wait in the timeline until someone loads them.
 
-use spielstand_protocol::EventKind;
+use spielstand_protocol::{ErrorCode, EventKind};
 use std::{
     io::Read,
     path::{Path, PathBuf},
@@ -23,7 +23,7 @@ use spielstand_protocol::{ImportReport, Trigger, VersionMeta};
 use crate::{
     app::AppState,
     blobs, db,
-    error::ApiResult,
+    error::{ApiResult, AppError},
     versions::{self, NewVersion},
 };
 
@@ -266,10 +266,13 @@ pub async fn import_source(state: &AppState, source: &str) -> ApiResult<ImportRe
         .output()
         .await?;
     if !out.status.success() {
-        return Err(crate::error::AppError::BadRequest(format!(
-            "rclone: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        )));
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let said = stderr.trim();
+        return Err(AppError::refused_for(
+            ErrorCode::ImportFailed,
+            format!("rclone: {said}"),
+            said,
+        ));
     }
     let report = import_dir(state, &target).await?;
     let _ = tokio::fs::remove_dir_all(&target).await;

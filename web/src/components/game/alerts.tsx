@@ -4,9 +4,10 @@ import type { Alert } from "@/bindings/Alert";
 import type { Device } from "@/bindings/Device";
 import type { SeenState } from "@/bindings/SeenState";
 import { Button } from "@/components/ui/button";
+import { ErrorNote } from "@/components/ui/error-note";
 import { api } from "@/lib/api";
 import { dateTime } from "@/lib/format";
-import { stateChanged } from "@/lib/seen";
+import { otherError, stateChanged } from "@/lib/seen";
 import { m } from "@/paraglide/messages";
 
 /** A newer save another program replaced with an older one, and the way back. */
@@ -62,9 +63,8 @@ function AlertRow({ alert, devices, seen, onStateChanged }: Props & { alert: Ale
         {restore.isSuccess && (
           <span className="text-[13px] text-success">{m.alert_sent({ device: alert.deviceName })}</span>
         )}
-        {restore.error && !stateChanged(restore.error) && (
-          <span className="text-[13px] text-destructive">{restore.error.message}</span>
-        )}
+        <ErrorNote error={otherError(restore.error)} />
+        <ErrorNote error={dismiss.error} />
       </div>
     </section>
   );

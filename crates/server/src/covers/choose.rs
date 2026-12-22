@@ -4,7 +4,7 @@
 
 use std::sync::atomic::Ordering;
 
-use spielstand_protocol::{CoverChoice, CoverGameHit, CoverOption};
+use spielstand_protocol::{CoverChoice, CoverGameHit, CoverOption, ErrorCode};
 
 use super::{
     Catalog, fetch, keep_game_cover, key, persist_games, remove_unused_cover,
@@ -13,16 +13,21 @@ use super::{
 };
 use crate::{app::AppState, error::AppError};
 
+fn unreachable() -> AppError {
+    AppError::refused(ErrorCode::CoverSourceUnreachable, "SteamGridDB cannot be reached")
+}
+
 /// The key, if covers are fetched at all and one is set.
 async fn usable_key(state: &AppState) -> Result<key::ApiKey, AppError> {
     if !state.settings.covers {
-        return Err(AppError::Conflict(
-            "covers are switched off (SPIELSTAND_COVERS)".into(),
+        return Err(AppError::refused(
+            ErrorCode::CoversOff,
+            "covers are switched off (SPIELSTAND_COVERS)",
         ));
     }
     key::current(state)
         .await?
-        .ok_or_else(|| AppError::Conflict("no SteamGridDB API key".into()))
+        .ok_or_else(|| AppError::refused(ErrorCode::CoverKeyMissing, "no SteamGridDB API key"))
 }
 
 /// An answer for the picker: found, or why not in words the web UI shows.
@@ -35,11 +40,14 @@ fn found<T>(state: &AppState, outcome: anyhow::Result<Outcome<T>>) -> Result<Opt
         Ok(Outcome::Missing) => Ok(None),
         Ok(Outcome::KeyRejected) => {
             state.cover_runtime.rejected.store(true, Ordering::SeqCst);
-            Err(AppError::Upstream("SteamGridDB refused the API key".into()))
+            Err(AppError::refused(
+                ErrorCode::CoverKeyRefused,
+                "SteamGridDB refused the API key",
+            ))
         }
         Err(e) => {
             tracing::warn!("covers: SteamGridDB: {e:#}");
-            Err(AppError::Upstream("SteamGridDB cannot be reached".into()))
+            Err(unreachable())
         }
     }
 }
@@ -108,7 +116,7 @@ async fn picture(state: &AppState, grid: u64, thumb: bool) -> Result<(Vec<u8>, &
         .await
         .map_err(|e| {
             tracing::warn!("covers: SteamGridDB picture: {e:#}");
-            AppError::Upstream("SteamGridDB cannot be reached".into())
+            unreachable()
         })?
         .ok_or(AppError::NotFound)?;
     let ext = store::sniff(&bytes).ok_or(AppError::NotFound)?;

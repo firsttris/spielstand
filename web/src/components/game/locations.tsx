@@ -7,6 +7,7 @@ import type { GameLocation } from "@/bindings/GameLocation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { ErrorNote } from "@/components/ui/error-note";
 import { Input } from "@/components/ui/input";
 import { Dot } from "@/components/ui/misc";
 import { PathText } from "@/components/ui/path-text";
@@ -100,7 +101,7 @@ function ChoosePrefix({
           {emulator ? m.emulator_save() : m.prefix_save()}
         </Button>
       </div>
-      {save.error && <p className="text-[13px] text-destructive">{save.error.message}</p>}
+      <ErrorNote error={save.error} />
     </form>
   );
 }

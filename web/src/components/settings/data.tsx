@@ -2,7 +2,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { ErrorNote } from "@/components/ui/error-note";
 import { Input, Label } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/misc";
 import { api } from "@/lib/api";
 import { relative } from "@/lib/format";
 import { m } from "@/paraglide/messages";
@@ -60,7 +62,7 @@ export function ImportCard() {
             {e}
           </p>
         ))}
-        {imported.error && <p className="mt-3 text-sm text-destructive">{imported.error.message}</p>}
+        <ErrorNote error={imported.error} className="mt-3 text-sm" />
       </CardContent>
     </Card>
   );
@@ -79,7 +81,9 @@ export function MirrorCard() {
         </div>
       </CardHeader>
       <CardContent className="text-sm">
-        {!mirror?.enabled ? (
+        {!mirror ? (
+          <Skeleton className="h-16" />
+        ) : !mirror.enabled ? (
           <p className="text-muted-foreground">{m.mirror_how()}</p>
         ) : (
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">

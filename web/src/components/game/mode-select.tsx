@@ -3,6 +3,7 @@ import type { GameDetail } from "@/bindings/GameDetail";
 import type { SaveMode } from "@/bindings/SaveMode";
 import { modeName, modeText } from "@/components/mode-label";
 import { Card } from "@/components/ui/card";
+import { ErrorNote } from "@/components/ui/error-note";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api } from "@/lib/api";
 import { m } from "@/paraglide/messages";
@@ -38,6 +39,7 @@ export function ModeSelect({ game }: { game: GameDetail }) {
           <SelectItem value="backup">{m.mode_backup()}</SelectItem>
         </SelectContent>
       </Select>
+      <ErrorNote error={change.error} className="w-full" />
     </Card>
   );
 }

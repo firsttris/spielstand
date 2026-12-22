@@ -12,7 +12,7 @@ use axum::{
 };
 use serde::Deserialize;
 use spielstand_protocol::{
-    CoverChoice, CoverGameHit, CoverKeyState, CoverOption, SteamGridDbKey, SteamGridDbStatus,
+    CoverChoice, CoverGameHit, CoverKeyState, CoverOption, ErrorCode, SteamGridDbKey, SteamGridDbStatus,
 };
 
 use crate::{
@@ -114,8 +114,9 @@ async fn status(State(state): State<AppState>, _admin: Admin) -> ApiResult<Json<
 /// A key set in the environment is changed only there.
 async fn editable(state: &AppState) -> ApiResult<()> {
     match key::status(state).await? {
-        CoverKeyState::Environment => Err(AppError::Conflict(
-            "the key is set by SPIELSTAND_STEAMGRIDDB_KEY".into(),
+        CoverKeyState::Environment => Err(AppError::refused(
+            ErrorCode::CoverKeyFromEnvironment,
+            "the key is set by SPIELSTAND_STEAMGRIDDB_KEY",
         )),
         _ => Ok(()),
     }
@@ -133,7 +134,10 @@ async fn save_key(
     Json(req): Json<SteamGridDbKey>,
 ) -> ApiResult<Json<SteamGridDbStatus>> {
     editable(&state).await?;
-    let new: key::ApiKey = req.key.parse().map_err(AppError::BadRequest)?;
+    let new: key::ApiKey = req
+        .key
+        .parse()
+        .map_err(|e: String| AppError::refused(ErrorCode::CoverKeyMalformed, e))?;
     key::save(&state, &new).await?;
     key_changed(&state);
     status(State(state), admin).await

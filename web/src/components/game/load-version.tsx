@@ -3,9 +3,10 @@ import type { Device } from "@/bindings/Device";
 import type { GameDetail } from "@/bindings/GameDetail";
 import type { VersionRow } from "@/bindings/VersionRow";
 import { Button } from "@/components/ui/button";
+import { ErrorNote } from "@/components/ui/error-note";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api } from "@/lib/api";
-import { seenOf, stateChanged } from "@/lib/seen";
+import { otherError, seenOf, stateChanged } from "@/lib/seen";
 import { m } from "@/paraglide/messages";
 
 /** The PCs, and the one a version is loaded on. */
@@ -78,11 +79,7 @@ export function LoadVersion({
       {restore.isSuccess && (
         <p className="text-sm text-success">{m.restore_sent({ device: restore.variables.name })}</p>
       )}
-      {restore.error && !stateChanged(restore.error) && (
-        <p role="alert" className="text-sm text-destructive">
-          {restore.error.message}
-        </p>
-      )}
+      <ErrorNote error={otherError(restore.error)} className="text-sm" />
     </>
   );
 }

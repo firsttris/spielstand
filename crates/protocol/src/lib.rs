@@ -22,10 +22,12 @@ macro_rules! shared {
 
 mod conflict;
 mod covers;
+mod errors;
 mod settings;
 mod ui;
 pub use conflict::*;
 pub use covers::*;
+pub use errors::*;
 pub use settings::*;
 pub use ui::*;
 

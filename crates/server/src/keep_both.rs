@@ -11,7 +11,7 @@ use spielstand_core::{
     new_version_id,
     pack::{self, Source},
 };
-use spielstand_protocol::{FileEntry, SeenState, Trigger, VersionMeta};
+use spielstand_protocol::{ErrorCode, FileEntry, SeenState, Trigger, VersionMeta};
 
 use crate::{
     app::AppState,
@@ -24,7 +24,10 @@ use crate::{
 pub const DEVICE: &str = "spielstand";
 
 fn refused(reason: &str) -> AppError {
-    AppError::BadRequest(format!("both states cannot be kept: {reason}"))
+    AppError::refused(
+        ErrorCode::KeepBothImpossible,
+        format!("both states cannot be kept: {reason}"),
+    )
 }
 
 async fn side(state: &AppState, game: &str, id: &str) -> ApiResult<VersionMeta> {

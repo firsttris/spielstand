@@ -7,10 +7,11 @@ import type { VersionRow } from "@/bindings/VersionRow";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { ErrorNote } from "@/components/ui/error-note";
 import { api } from "@/lib/api";
 import { changedFiles } from "@/lib/conflict";
 import { dateTime, duration } from "@/lib/format";
-import { seenOf, stateChanged } from "@/lib/seen";
+import { otherError, seenOf, stateChanged } from "@/lib/seen";
 import { m } from "@/paraglide/messages";
 import { ConflictFiles } from "./conflict-files";
 import { triggerText } from "./version-label";
@@ -68,7 +69,7 @@ export function ConflictChooser({ game, onStateChanged }: { game: GameDetail; on
   });
   const keepBoth = useMutation({ mutationFn: () => api.keepBoth(game.id, seenOf(game)), ...settle });
   const busy = resolve.isPending || keepBoth.isPending;
-  const failed = [resolve.error, keepBoth.error].find((e) => e && !stateChanged(e));
+  const failed = otherError(resolve.error) ?? otherError(keepBoth.error);
 
   return (
     <Card
@@ -121,11 +122,7 @@ export function ConflictChooser({ game, onStateChanged }: { game: GameDetail; on
       </div>
       {view && <ConflictFiles view={view} sides={sides.map((s) => s.row)} />}
       {view?.canKeepBoth && <KeepBoth disabled={busy} onKeep={() => keepBoth.mutate()} />}
-      {failed && (
-        <p role="alert" className="text-sm text-destructive">
-          {failed.message}
-        </p>
-      )}
+      <ErrorNote error={failed} className="text-sm" />
     </Card>
   );
 }

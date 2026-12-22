@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { Device } from "@/bindings/Device";
 import { Button } from "@/components/ui/button";
+import { ErrorNote } from "@/components/ui/error-note";
 import { Label, Textarea } from "@/components/ui/input";
 import { api } from "@/lib/api";
 import { parseLines } from "@/lib/lines";
@@ -40,7 +41,7 @@ export function GameFolders({ device }: { device: Device }) {
           {m.game_folders_save()}
         </Button>
         {save.isSuccess && <span className="text-xs text-success">{m.game_folders_saved()}</span>}
-        {save.error && <span className="text-xs text-destructive">{save.error.message}</span>}
+        <ErrorNote error={save.error} className="text-xs" />
       </div>
     </form>
   );

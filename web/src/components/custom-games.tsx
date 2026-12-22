@@ -4,6 +4,7 @@ import type { CustomGameRow } from "@/bindings/CustomGameRow";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { ErrorNote } from "@/components/ui/error-note";
 import { Input, Label, Textarea } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/misc";
 import { PathText } from "@/components/ui/path-text";
@@ -57,7 +58,7 @@ function CustomGameItem({ row, onEdit }: { row: CustomGameRow; onEdit: () => voi
           </li>
         ))}
       </ul>
-      {error && <p className="text-[13px] text-destructive">{error.message}</p>}
+      <ErrorNote error={error} />
     </li>
   );
 }
@@ -123,7 +124,7 @@ function CustomGameEditor({ form, setForm }: { form: CustomGameForm; setForm: (f
         <Button type="submit" variant="outline" disabled={save.isPending}>
           {m.custom_save()}
         </Button>
-        {save.error && <span className="text-[13px] text-destructive">{save.error.message}</span>}
+        <ErrorNote error={save.error} />
       </div>
     </form>
   );

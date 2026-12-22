@@ -1,0 +1,52 @@
+//! What the server answers when it refuses a request. The text is for logs and the command line;
+//! the web UI chooses its own words by the code, in the person's language.
+
+use serde::{Deserialize, Serialize};
+
+shared! {
+    #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub struct ErrorBody {
+        pub error: String,
+        pub code: ErrorCode,
+        /// What the refusal is about: a path, or what a program said.
+        pub detail: Option<String>,
+    }
+
+    /// The names are stable: a page loaded before an update still knows them.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub enum ErrorCode {
+        NotFound,
+        Unauthorized,
+        /// Refused for a reason without a code of its own; the text says it.
+        BadRequest,
+        /// As `BadRequest`, because of the state the server is in.
+        Conflict,
+        TooManyAttempts,
+        Internal,
+        PasswordTooShort,
+        AlreadySetUp,
+        /// The head or the open branches changed after the web UI showed them.
+        StateChanged,
+        DeviceOffline,
+        KeepBothImpossible,
+        GameFolderNotAbsolute,
+        ImportFailed,
+        CoversOff,
+        CoverKeyMissing,
+        CoverKeyMalformed,
+        CoverKeyRefused,
+        CoverKeyFromEnvironment,
+        CoverSourceUnreachable,
+        CustomNoName,
+        CustomSwitchName,
+        CustomNoPaths,
+        CustomTooManyPaths,
+        CustomNoAnchor,
+        CustomTooBroad,
+        CustomParent,
+        CustomProtected,
+        CustomInstallDir,
+    }
+}

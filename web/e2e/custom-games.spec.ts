@@ -25,7 +25,9 @@ test("a custom game is added for every PC, and a path that catches too much is r
   await page.getByLabel("Name des Spiels").fill("Tiny Farm");
   await page.getByLabel("Pfade").fill("<home>/*");
   await page.getByRole("button", { name: "Für alle PCs speichern" }).click();
-  await expect(page.getByText(/the first folder after the placeholder/)).toBeVisible();
+  await expect(
+    page.getByText(/<home>\/\*: Der erste Ordner nach dem Platzhalter muss einen Namen haben/),
+  ).toBeVisible();
 
   await page.getByLabel("Pfade").fill("<xdgData>/TinyFarm/saves\n<winAppData>/TinyFarm");
   await page.getByRole("button", { name: "Für alle PCs speichern" }).click();

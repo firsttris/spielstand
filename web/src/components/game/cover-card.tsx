@@ -7,6 +7,7 @@ import { CoverPicker } from "@/components/game/cover-picker";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { ErrorNote } from "@/components/ui/error-note";
 import { api } from "@/lib/api";
 import { coverActions } from "@/lib/cover";
 import { gameName } from "@/lib/game-name";
@@ -43,7 +44,7 @@ export function CoverCard({ game }: { game: GameDetail }) {
         <p className="text-[13px] text-muted-foreground">
           {origins[game.coverOrigin]()} {!actions.choose && status.data && m.cover_need_key()}
         </p>
-        {set.error && <p className="text-[13px] text-destructive">{set.error.message}</p>}
+        <ErrorNote error={set.error} />
       </div>
       <div className="flex flex-wrap gap-1.5">
         {actions.choose && (

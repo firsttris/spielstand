@@ -5,11 +5,12 @@ import type { GameDetail } from "@/bindings/GameDetail";
 import type { VersionRow } from "@/bindings/VersionRow";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { ErrorNote } from "@/components/ui/error-note";
 import { Input, Label } from "@/components/ui/input";
 import { Separator } from "@/components/ui/misc";
 import { api } from "@/lib/api";
 import { dateTime } from "@/lib/format";
-import { seenOf, stateChanged } from "@/lib/seen";
+import { otherError, seenOf, stateChanged } from "@/lib/seen";
 import { m } from "@/paraglide/messages";
 import { FileChanges } from "./file-changes";
 import { LoadVersion, type Target } from "./load-version";
@@ -82,11 +83,7 @@ export function VersionPanel({
           {m.resolve_this()}
         </Button>
       )}
-      {resolve.error && !stateChanged(resolve.error) && (
-        <p role="alert" className="text-sm text-destructive">
-          {resolve.error.message}
-        </p>
-      )}
+      <ErrorNote error={otherError(resolve.error)} className="text-sm" />
 
       <form
         className="flex flex-wrap items-end gap-2"
@@ -107,6 +104,7 @@ export function VersionPanel({
         <Button type="submit" variant="outline" disabled={rename.isPending}>
           {m.save()}
         </Button>
+        <ErrorNote error={rename.error} className="w-full" />
       </form>
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" onClick={() => pin.mutate()} disabled={pin.isPending}>
@@ -117,6 +115,7 @@ export function VersionPanel({
             <DownloadIcon /> {m.download()}
           </a>
         </Button>
+        <ErrorNote error={pin.error} className="w-full" />
       </div>
     </Card>
   );

@@ -3,6 +3,7 @@ import type { Device } from "@/bindings/Device";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
+import { errorText } from "@/lib/errors";
 import { copyLabel, useCopy } from "@/lib/use-copy";
 import { m } from "@/paraglide/messages";
 
@@ -16,7 +17,7 @@ export function AgentUpdate({ device }: { device: Device }) {
   const status = () => {
     if (!device.online) return m.update_offline();
     if (device.playing) return m.update_playing();
-    if (update.isError) return update.error.message;
+    if (update.isError) return errorText(update.error);
     return update.isSuccess ? m.update_sent() : m.update_hint();
   };
 
