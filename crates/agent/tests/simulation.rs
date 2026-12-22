@@ -207,6 +207,9 @@ struct World {
     /// The state on a PC that a rebuilt server does not have, until it is a version again and nobody
     /// has to choose about it any more.
     only_here: Vec<Option<Slots>>,
+    /// The state on a PC that retention took because a rebuilt server had not heard yet that the PC
+    /// holds it, until it is a version again.
+    let_go: Vec<Option<Slots>>,
 }
 
 /// The versions of the game with their place in the history, as the mirror has them.
@@ -307,7 +310,8 @@ impl World {
         // What half a load brought is in the version it came from, for as long as that is kept.
         let halfway = self.halfway[p].as_ref() == Some(&before);
         // Without the server the agent cannot know that a state it had sent is gone there.
-        let unaware = !self.online[p] && self.only_here[p].as_ref() == Some(&before);
+        let gone = [&self.only_here[p], &self.let_go[p]];
+        let unaware = !self.online[p] && gone.contains(&&Some(before.clone()));
         for content in before.values().filter(|_| !halfway && !unaware) {
             if !self.written.contains(content) {
                 self.written.push(content.clone());
@@ -321,6 +325,13 @@ impl World {
                 && is_settled(&self.server, slots).await
             {
                 *only_here = None;
+            }
+        }
+        for let_go in &mut self.let_go {
+            if let Some(slots) = let_go
+                && version_with(&self.server, slots).await.is_some()
+            {
+                *let_go = None;
             }
         }
         one_side_per_line(&self.server)
@@ -579,6 +590,7 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), Stri
         shown: None,
         mirror: None,
         only_here: vec![None; n],
+        let_go: vec![None; n],
         passes: vec![],
     };
     w.passes = passes(&w.pcs);
@@ -696,10 +708,16 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), Stri
             }
             Op::LoadByHand(..) => {}
             Op::Retention(for_good) => {
+                let held = held_bases(&w).await;
                 let let_go = retention(&w.server, for_good)
                     .await
                     .map_err(|e| format!("{label}: {e}"))?;
                 w.written.retain(|content| !let_go.contains(content));
+                for (p, base, slots) in held {
+                    if !is_live(&w.server, &base).await {
+                        w.let_go[p] = Some(slots);
+                    }
+                }
                 // 30 days in the trash went by, and a pass uses the current states for a minute.
                 if for_good {
                     w.passes = passes(&w.pcs);
@@ -799,6 +817,24 @@ async fn is_settled(s: &common::Server, slots: &Slots) -> bool {
         }
     }
     true
+}
+
+/// The PCs whose disk holds their base, one the server can load: `(pc, base, disk)`. It never goes
+/// once the server knows that the PC holds it (`in_use_is_kept`).
+async fn held_bases(w: &World) -> Vec<(usize, String, Slots)> {
+    let mut held = vec![];
+    for (p, pc) in w.pcs.iter().enumerate() {
+        let Some(base) = pc.agent.store.base(GAME).await.unwrap() else {
+            continue;
+        };
+        let slots = pc.read_slots();
+        if is_live(&w.server, &base.version).await
+            && version_with(&w.server, &slots).await == Some(base.version.clone())
+        {
+            held.push((p, base.version, slots));
+        }
+    }
+    held
 }
 
 async fn mirrored(s: &common::Server) -> Option<Mirrored> {
