@@ -6,7 +6,7 @@ mod common;
 use std::path::{Path, PathBuf};
 
 use common::{Pc, Server, make_prefix, pc_with, server, syncthing_folder};
-use spielstand_agent::{Mode, Outcome, engine::FakeScanner, settings::Sources};
+use spielstand_agent::{Choice, Mode, Outcome, engine::FakeScanner, settings::Sources};
 use spielstand_core::portable::Anchors;
 use spielstand_protocol::GameProblem;
 
@@ -314,6 +314,41 @@ async fn without_a_prefix_nothing_is_written_and_the_web_ui_can_choose_one() {
         Some("run 1")
     );
     assert_eq!(deck.agent.problem(HADES), None);
+}
+
+#[tokio::test]
+async fn a_pc_that_got_in_step_without_loading_no_longer_waits_for_the_person() {
+    let s = server().await;
+    let (desktop, desktop_prefix) =
+        laufzeit_pc(&s, "desktop", "Games/Hades/prefix", &["steamuser"], false).await;
+    // On the deck, Hades was added to Laufzeit but never started: its prefix does not exist yet.
+    let (deck, deck_prefix) = laufzeit_pc(&s, "deck", "Games/Hades/prefix", &["steamuser"], false).await;
+    std::fs::remove_dir_all(&deck_prefix).unwrap();
+    write(&desktop_prefix, "steamuser", "run 1");
+    desktop.agent.after_session(HADES, 60).await.unwrap();
+    assert!(deck.agent.sync_game(HADES, Mode::Background).await.is_err());
+    deck.agent.report().await.unwrap();
+    let stuck = async || {
+        let games = s.admin(reqwest::Method::GET, "/api/games").send().await.unwrap();
+        games.json::<serde_json::Value>().await.unwrap()[0]["stuck"].clone()
+    };
+    assert_eq!(stuck().await, serde_json::json!(["deck"]));
+
+    // The person plays there, and keeps the deck's state when asked.
+    make_prefix(&deck_prefix, &["steamuser"]);
+    write(&deck_prefix, "steamuser", "deck's run");
+    deck.agent.after_session(HADES, 60).await.unwrap();
+    deck.agent.answer_conflict(HADES, Choice::Mine).await.unwrap();
+    assert_eq!(
+        deck.agent.sync_game(HADES, Mode::Background).await.unwrap(),
+        Outcome::UpToDate
+    );
+    deck.agent.report().await.unwrap();
+    assert_eq!(
+        stuck().await,
+        serde_json::json!([]),
+        "the deck holds the current state"
+    );
 }
 
 #[tokio::test]
