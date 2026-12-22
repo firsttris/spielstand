@@ -40,7 +40,17 @@ function FileList({ changes }: { changes: FileChange[] }) {
 }
 
 /** What loading `next` does to a disk that holds `current`; files that stay the same are folded. */
-export function FileChanges({ current, next }: { current: FileEntry[]; next: FileEntry[] }) {
+export function FileChanges({
+  current,
+  next,
+  sameOpen,
+  onSameOpen,
+}: {
+  current: FileEntry[];
+  next: FileEntry[];
+  sameOpen: boolean;
+  onSameOpen: (open: boolean) => void;
+}) {
   const changes = diffFiles(current, next);
   const changed = changes.filter((c) => c.change !== "same");
   const same = changes.filter((c) => c.change === "same");
@@ -48,7 +58,7 @@ export function FileChanges({ current, next }: { current: FileEntry[]; next: Fil
     <>
       {changed.length > 0 && <FileList changes={changed} />}
       {same.length > 0 && (
-        <details className="text-[13px]">
+        <details className="text-[13px]" open={sameOpen} onToggle={(e) => onSameOpen(e.currentTarget.open)}>
           <summary className="w-fit cursor-pointer rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
             {m.files_same({ n: same.length })}
           </summary>
