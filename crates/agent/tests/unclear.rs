@@ -374,3 +374,28 @@ async fn half_a_load_is_no_state_while_the_other_half_is_away() {
     let now = files.each_ref().map(|f| read(f).unwrap());
     assert_eq!(now, ["new options.sav", "new 1.sav"]);
 }
+
+/// A game's folder left behind in one library, with an old save nobody backed up, while Steam says
+/// that it is in the other one: a load changes only that one.
+#[tokio::test]
+async fn a_save_left_behind_in_another_library_stays_where_it_is() {
+    let s = server().await;
+    let (desktop, there) = two_libraries(&s, "desktop", &[0]).await;
+    write(&there[0], "level 3");
+    desktop.agent.after_session("Indie", 60).await.unwrap();
+    let (deck, here) = two_libraries(&s, "deck", &[0, 1]).await;
+    let steamapps = here[1].ancestors().nth(4).unwrap();
+    std::fs::write(
+        steamapps.join("appmanifest_7.acf"),
+        "\"AppState\"\n{\n\t\"installdir\"\t\t\"Indie\"\n}\n",
+    )
+    .unwrap();
+    deck.agent.sync_game("Indie", Mode::Background).await.unwrap();
+    write(&here[0], "left behind");
+    write(&there[0], "level 4");
+    desktop.agent.after_session("Indie", 60).await.unwrap();
+    let outcome = deck.agent.sync_game("Indie", Mode::Background).await.unwrap();
+    assert!(matches!(outcome, Outcome::Loaded(_)), "{outcome:?}");
+    assert_eq!(read(&here[1]).as_deref(), Some("level 4"));
+    assert_eq!(read(&here[0]).as_deref(), Some("left behind"));
+}
