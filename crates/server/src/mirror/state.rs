@@ -36,6 +36,9 @@ pub struct Mark {
     /// Since when a conflict over it waits for a choice.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub conflict_since: Option<String>,
+    /// Not copied yet when this was written: the mirror may lack it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub pending: bool,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -157,11 +160,30 @@ async fn copy_all_but(state: &AppState, mirrored: &BTreeSet<&str>) -> anyhow::Re
     Ok(())
 }
 
+/// Whether a version the mirror only announces counts as copied here: it went to another mirror
+/// while this one was away, so only the files tell what this one holds.
+async fn only_announces(state: &AppState, marks: &Marks) -> anyhow::Result<bool> {
+    let pending: Vec<&String> = marks
+        .iter()
+        .filter(|(_, mark)| mark.pending)
+        .map(|(id, _)| id)
+        .collect();
+    let (copied,): (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM versions
+         WHERE mirrored_at IS NOT NULL AND id IN (SELECT value FROM json_each(?))",
+    )
+    .bind(serde_json::to_string(&pending)?)
+    .fetch_one(&state.db)
+    .await?;
+    Ok(copied > 0)
+}
+
 /// What the mirror holds, if this server may write to it: it is this server's own, or it holds
 /// no versions yet.
 pub async fn claim(state: &AppState, remote: &dyn Remote) -> anyhow::Result<MirrorState> {
     let found = read(state, remote).await?;
-    if found.server == server_id(state).await? {
+    let signed = found.server == server_id(state).await?;
+    if signed && !only_announces(state, &found.marks).await? {
         copy_all_but(state, &found.marks.keys().map(String::as_str).collect()).await?;
         return Ok(found);
     }
@@ -173,7 +195,7 @@ pub async fn claim(state: &AppState, remote: &dyn Remote) -> anyhow::Result<Mirr
         .map(|(id, _)| id)
         .collect();
     anyhow::ensure!(
-        are_ours(state, &mirrored).await?,
+        signed || are_ours(state, &mirrored).await?,
         "the mirror holds {} versions this server does not know, so nothing was copied. To rebuild a \
          lost server, stop this one and run `spielstand-server restore-from-mirror` with an empty data \
          folder. To start over, set SPIELSTAND_MIRROR to an empty folder",
@@ -183,24 +205,25 @@ pub async fn claim(state: &AppState, remote: &dyn Remote) -> anyhow::Result<Mirr
     Ok(found)
 }
 
-/// Id, pinned, label, branch, conflict since.
-type MarkRow = (String, bool, Option<String>, bool, Option<String>);
+/// Id, pinned, label, branch, conflict since, pending.
+type MarkRow = (String, bool, Option<String>, bool, Option<String>, bool);
 
 async fn marks(state: &AppState) -> anyhow::Result<Marks> {
     let rows: Vec<MarkRow> = sqlx::query_as(
-        "SELECT v.id, v.pinned, v.label, v.branch, c.created_at FROM versions v
+        "SELECT v.id, v.pinned, v.label, v.branch, c.created_at, v.mirrored_at IS NULL FROM versions v
          LEFT JOIN conflicts c ON c.version = v.id AND c.resolved_at IS NULL",
     )
     .fetch_all(&state.db)
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(id, pinned, label, branch, conflict_since)| {
+        .map(|(id, pinned, label, branch, conflict_since, pending)| {
             let mark = Mark {
                 pinned,
                 label,
                 branch,
                 conflict_since,
+                pending,
             };
             (id, mark)
         })
@@ -210,7 +233,18 @@ async fn marks(state: &AppState) -> anyhow::Result<Marks> {
 /// Writes the marks of every version. `before` stays for versions this server lacks (a restore
 /// may still bring them back), as far as it says anything.
 pub async fn write_marks(state: &AppState, remote: &dyn Remote, before: Marks) -> anyhow::Result<()> {
-    let telling = before.into_iter().filter(|(_, mark)| *mark != Mark::default());
+    let telling = before
+        .into_iter()
+        .map(|(id, mark)| {
+            (
+                id,
+                Mark {
+                    pending: false,
+                    ..mark
+                },
+            )
+        })
+        .filter(|(_, mark)| *mark != Mark::default());
     let server = ServerState {
         id: server_id(state).await?,
         versions: telling.chain(marks(state).await?).collect(),

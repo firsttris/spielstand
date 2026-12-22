@@ -100,7 +100,7 @@ fn mark_of(record: &Record, mirrored: &MirrorState) -> Mark {
         pinned: record.pinned,
         label: record.label.clone(),
         branch: record.branch,
-        conflict_since: None,
+        ..Mark::default()
     });
     // The current state was chosen; the marks may be from just before.
     let is_head = mirrored.heads.get(&record.meta.game) == Some(&record.meta.id);
