@@ -4,7 +4,7 @@
 //! files it chose.
 
 use spielstand_core::custom;
-use spielstand_protocol::{CustomGame, CustomGameRow, EventKind, refusals};
+use spielstand_protocol::{CustomGame, CustomGameRow, ErrorCode, EventKind, refusals};
 
 use crate::{app::AppState, db, error::AppError, modes};
 
@@ -122,10 +122,31 @@ async fn changed(state: &AppState, by: By<'_>, name: &str) -> anyhow::Result<()>
     }
 }
 
+/// The path a definition is refused for goes along, so the web UI can name it.
+fn invalid(e: custom::Invalid) -> AppError {
+    use custom::Invalid::*;
+    let text = e.to_string();
+    let (code, path) = match e {
+        NoName => (ErrorCode::CustomNoName, None),
+        SwitchName => (ErrorCode::CustomSwitchName, None),
+        NoPaths => (ErrorCode::CustomNoPaths, None),
+        TooManyPaths => (ErrorCode::CustomTooManyPaths, None),
+        NoAnchor(p) => (ErrorCode::CustomNoAnchor, Some(p)),
+        TooBroad(p) => (ErrorCode::CustomTooBroad, Some(p)),
+        Parent(p) => (ErrorCode::CustomParent, Some(p)),
+        Protected(p) => (ErrorCode::CustomProtected, Some(p)),
+        InstallDir(p) => (ErrorCode::CustomInstallDir, Some(p)),
+    };
+    match path {
+        Some(path) => AppError::refused_for(code, text, path),
+        None => AppError::refused(code, text),
+    }
+}
+
 /// Adds or replaces a custom game. From the web UI it is in effect on every device, from a
 /// device only there.
 pub async fn put(state: &AppState, by: By<'_>, game: &CustomGame) -> Result<CustomGame, AppError> {
-    let game = custom::check(game).map_err(|e| AppError::BadRequest(e.to_string()))?;
+    let game = custom::check(game).map_err(invalid)?;
     may_change(state, by, &game.name).await?;
     is_new(state, by, &game).await?;
     sqlx::query(

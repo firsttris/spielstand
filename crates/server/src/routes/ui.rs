@@ -13,11 +13,11 @@ use axum_extra::extract::{
 };
 use chrono::{Duration, Utc};
 use rand::RngExt;
-use spielstand_protocol::EventKind;
 use spielstand_protocol::{
     Activity, Device, GameDetail, GameSummary, ImportReport, ImportRequest, KeepBothRequest, Overview,
     PairCode, PasswordRequest, ResolveRequest, RestoreRequest, ServerMessage, SessionInfo, VersionPatch,
 };
+use spielstand_protocol::{ErrorCode, EventKind};
 
 use crate::{
     app::AppState,
@@ -100,8 +100,9 @@ fn time_days(days: i64) -> time::Duration {
 
 fn check_password(password: &str) -> ApiResult<()> {
     if password.chars().count() < 8 {
-        return Err(AppError::BadRequest(
-            "Passwort braucht mindestens 8 Zeichen".into(),
+        return Err(AppError::refused(
+            ErrorCode::PasswordTooShort,
+            "Passwort braucht mindestens 8 Zeichen",
         ));
     }
     Ok(())
@@ -118,7 +119,7 @@ async fn setup(
         .execute(&state.db)
         .await?;
     if inserted.rows_affected() != 1 {
-        return Err(AppError::Conflict("already set up".into()));
+        return Err(AppError::refused(ErrorCode::AlreadySetUp, "already set up"));
     }
     let jar = start_session(&state, jar).await?;
     Ok((
@@ -206,7 +207,7 @@ async fn restore(
         return Err(AppError::BadRequest("version belongs to another game".into()));
     }
     if !state.hub.is_online(&req.device) {
-        return Err(AppError::Conflict("Das Gerät ist nicht verbunden".into()));
+        return Err(AppError::device_offline());
     }
     // Loading a version means continuing from it, so it becomes the current state in both modes:
     // the device's next upload builds on it and must not turn into a conflict. In sync mode the
@@ -225,7 +226,7 @@ async fn restore(
         },
     );
     if !sent {
-        return Err(AppError::Conflict("Das Gerät ist nicht verbunden".into()));
+        return Err(AppError::device_offline());
     }
     db::event(
         &state.db,
@@ -267,7 +268,7 @@ async fn backup(
     Json(req): Json<BackupRequest>,
 ) -> ApiResult<()> {
     if !state.hub.send(&req.device, ServerMessage::BackUp { game }) {
-        return Err(AppError::Conflict("Das Gerät ist nicht verbunden".into()));
+        return Err(AppError::device_offline());
     }
     Ok(())
 }
@@ -352,7 +353,7 @@ async fn update_device(
     Path(id): Path<String>,
 ) -> ApiResult<()> {
     if !state.hub.send(&id, ServerMessage::Update) {
-        return Err(AppError::Conflict("Das Gerät ist nicht verbunden".into()));
+        return Err(AppError::device_offline());
     }
     Ok(())
 }

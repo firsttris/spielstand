@@ -3,7 +3,7 @@
 //! nothing is ever dropped.
 
 use spielstand_core::pack::content_hash;
-use spielstand_protocol::EventKind;
+use spielstand_protocol::{ErrorCode, EventKind};
 use spielstand_protocol::{
     HeadSummary, HeadsResponse, PromoteOutcome, SeenState, ServerMessage, UploadOutcome, UploadStatus,
     VersionMeta, refusals,
@@ -319,7 +319,7 @@ async fn move_head_from_seen(
     id: &str,
     seen: &SeenState,
 ) -> ApiResult<()> {
-    let changed = || AppError::Conflict(refusals::CHANGED.into());
+    let changed = || AppError::refused(ErrorCode::StateChanged, refusals::CHANGED);
     if !try_move_head(tx, game, id, seen.head.as_deref()).await? {
         return Err(changed());
     }

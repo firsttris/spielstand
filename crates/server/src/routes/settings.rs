@@ -6,7 +6,7 @@ use axum::{
     extract::{Path, State},
     routing::{get, post, put},
 };
-use spielstand_protocol::{DeviceSettings, GameModeRequest, PrefixChoice, ServerSettings};
+use spielstand_protocol::{DeviceSettings, ErrorCode, GameModeRequest, PrefixChoice, ServerSettings};
 
 use crate::{
     alerts,
@@ -82,8 +82,9 @@ async fn device_settings(
         .iter()
         .any(|f| !f.trim().is_empty() && !f.trim().starts_with(['/', '~']))
     {
-        return Err(AppError::BadRequest(
-            "game folders are absolute paths or start with ~".into(),
+        return Err(AppError::refused(
+            ErrorCode::GameFolderNotAbsolute,
+            "game folders are absolute paths or start with ~",
         ));
     }
     modes::set_game_folders(&state, &id, &req.game_folders).await?;
