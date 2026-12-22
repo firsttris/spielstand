@@ -44,6 +44,11 @@ impl Hub {
         }
     }
 
+    /// Ends every connection of the device: each one's receiver gets `None`.
+    pub fn close(&self, device: &str) {
+        self.connections.lock().unwrap().remove(device);
+    }
+
     pub fn is_online(&self, device: &str) -> bool {
         self.connections.lock().unwrap().contains_key(device)
     }

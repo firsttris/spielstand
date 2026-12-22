@@ -351,7 +351,7 @@ async fn devices(State(state): State<AppState>, _admin: Admin) -> ApiResult<Json
     Ok(Json(queries::devices(&state).await?))
 }
 
-/// The device keeps its history; only its token stops working.
+/// The device keeps its history; its token stops working and its live connection ends.
 async fn remove_device(
     State(state): State<AppState>,
     _admin: Admin,
@@ -362,6 +362,7 @@ async fn remove_device(
         .bind(&id)
         .execute(&state.db)
         .await?;
+    state.hub.close(&id);
     db::event(&state.db, Some(&id), None, EventKind::Removed).await?;
     Ok(())
 }

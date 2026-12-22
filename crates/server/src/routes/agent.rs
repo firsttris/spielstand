@@ -293,8 +293,21 @@ async fn ws(State(state): State<AppState>, agent: Agent, upgrade: WebSocketUpgra
     upgrade.on_upgrade(move |socket| live(state, agent, socket))
 }
 
+async fn is_paired(state: &AppState, device: &str) -> anyhow::Result<bool> {
+    let row: Option<(i64,)> = sqlx::query_as("SELECT 1 FROM devices WHERE id = ? AND removed_at IS NULL")
+        .bind(device)
+        .fetch_optional(&state.db)
+        .await?;
+    Ok(row.is_some())
+}
+
 async fn live(state: AppState, agent: Agent, socket: WebSocket) {
     let (conn, mut outgoing) = state.hub.connect(&agent.device_id);
+    // Removed between its request and now, there was no connection to end yet.
+    if !is_paired(&state, &agent.device_id).await.unwrap_or(false) {
+        state.hub.disconnect(&agent.device_id, conn);
+        return;
+    }
     let (mut tx, mut rx) = socket.split();
     if let Ok(settings) = modes::agent_settings(&state, &agent.device_id).await
         && let Ok(text) = serde_json::to_string(&ServerMessage::Settings { settings })
@@ -305,7 +318,9 @@ async fn live(state: AppState, agent: Agent, socket: WebSocket) {
     }
     loop {
         tokio::select! {
-            Some(message) = outgoing.recv() => {
+            message = outgoing.recv() => {
+                // `None`: the device was removed.
+                let Some(message) = message else { break };
                 let Ok(text) = serde_json::to_string(&message) else { continue };
                 if tx.send(Message::Text(text.into())).await.is_err() { break; }
             }
