@@ -7,8 +7,8 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use common::{GAME, Pc, pc, server};
-use spielstand_agent::Outcome;
+use common::{GAME, Pc, Server, WRITTEN, pc, server};
+use spielstand_agent::{Mode, Outcome};
 
 fn days(n: u64) -> Duration {
     Duration::from_secs(n * 24 * 3600)
@@ -126,4 +126,59 @@ async fn versions_load_after_the_old_packages_went() {
     assert_eq!(tidy_twice(&desktop, SystemTime::now() + days(40)).await, 1);
     desktop.agent.restore_version(GAME, &v1).await.unwrap();
     assert_eq!(desktop.read_save().as_deref(), Some("v1"));
+}
+
+/// `desktop` has `old`; its load of a state without slot 2 died after slot 0.
+async fn halfway(s: &Server, desktop: &Pc, old: [(usize, &str); 3]) {
+    let deck = pc(s, "deck", false).await;
+    for (slot, content) in old {
+        deck.write_slot(slot, content);
+    }
+    deck.agent.after_session(GAME, 60).await.unwrap();
+    desktop.agent.sync_game(GAME, Mode::Background).await.unwrap();
+    deck.write_slot(0, "new 0");
+    deck.write_slot(1, "new 1");
+    std::fs::remove_file(deck.slot_file(2)).unwrap();
+    deck.agent.after_session(GAME, 60).await.unwrap();
+    desktop.cut_power_at(WRITTEN);
+    assert!(desktop.agent.sync_game(GAME, Mode::Background).await.is_err());
+    desktop.power_is_back();
+    desktop.write_slot(1, old[1].1);
+}
+
+/// A load that stopped halfway more than a month ago, on a PC that was off since: what puts the
+/// state from before back is still there.
+#[tokio::test]
+async fn what_an_interrupted_load_needs_stays_until_it_is_settled() {
+    let s = server().await;
+    let desktop = pc(&s, "desktop", false).await;
+    let old = [(0, "old 0"), (1, "old 1"), (2, "old 2")];
+    halfway(&s, &desktop, old).await;
+    let dirs = desktop.agent.dirs.clone();
+    let load = spielstand_agent::journal::read(&dirs, GAME).unwrap().unwrap();
+    let trashed = load.changes.iter().find_map(|c| c.kept.clone()).unwrap().0;
+    let previous = format!("{}.tar.zst", load.previous.unwrap().id);
+    // The server refused it: the base is another one now, and only the record names this.
+    let base = spielstand_agent::store::Base {
+        version: "parent".into(),
+        content_hash: String::new(),
+    };
+    desktop.agent.store.set_base(GAME, &base).await.unwrap();
+    std::fs::create_dir_all(dirs.rejected()).unwrap();
+    std::fs::rename(dirs.cache().join(&previous), dirs.rejected().join(&previous)).unwrap();
+    let other = put(dirs.trash().join("20200101T000000-g/save.sav"));
+
+    let later = SystemTime::now() + days(40);
+    tidy_twice(&desktop, later).await;
+    assert!(!other.exists());
+    assert!(trashed.exists());
+    assert_eq!(packages(&dirs.rejected()), [previous]);
+
+    desktop.offline().sync_game(GAME, Mode::Background).await.unwrap();
+    for (slot, content) in old {
+        let now = std::fs::read_to_string(desktop.slot_file(slot)).unwrap();
+        assert_eq!(now, content);
+    }
+    tidy_twice(&desktop, later + days(2)).await;
+    assert!(packages(&dirs.rejected()).is_empty(), "settled: nobody needs it");
 }

@@ -6,6 +6,7 @@
 //! nothing speaks against it:
 //! - never the package of a game's base (the state put back when a load fails) or of a version
 //!   that waits for its upload;
+//! - never what puts the state from before a load back that did not end (see `journal`);
 //! - the age counts from when a file was last put there or used, which is the kernel's change
 //!   time: a save moved to the trash keeps its own, much older time;
 //! - at most once a day, and not in the first look after more than a month: then the PC was off for
@@ -21,7 +22,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use crate::{agent::Agent, config::Dirs};
+use crate::{agent::Agent, config::Dirs, journal};
 
 const DAY: Duration = Duration::from_secs(24 * 3600);
 const KEPT_FOR: Duration = Duration::from_secs(30 * 24 * 3600);
@@ -135,8 +136,8 @@ impl Agent {
         for Old { path, version } in old {
             // Asked for each one right before, and its age again: a load may use it by now.
             let needed = match &version {
-                Some(id) => self.store.needs_package(id).await?,
-                None => false,
+                Some(id) => self.store.needs_package(id).await? || journal::needs_package(&self.dirs, id),
+                None => journal::needs_trash(&self.dirs, &path),
             };
             if needed || !is_old(&path, now) {
                 continue;

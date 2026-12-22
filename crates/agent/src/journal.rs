@@ -132,17 +132,30 @@ pub fn read(dirs: &Dirs, game: &str) -> anyhow::Result<Option<Load>> {
     parse(&file_of(dirs, game))
 }
 
-/// The games with a load that did not end.
-pub fn games(dirs: &Dirs) -> Vec<String> {
-    let Ok(entries) = std::fs::read_dir(dirs.loads()) else {
-        return vec![];
-    };
-    entries
+/// The loads that did not end.
+fn unfinished(dirs: &Dirs) -> impl Iterator<Item = Load> {
+    std::fs::read_dir(dirs.loads())
+        .into_iter()
+        .flatten()
         .flatten()
         .map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|e| e == "json"))
-        .filter_map(|p| Some(parse(&p).ok()??.version.game))
-        .collect()
+        .filter_map(|p| parse(&p).ok()?)
+}
+
+/// The games with a load that did not end.
+pub fn games(dirs: &Dirs) -> Vec<String> {
+    unfinished(dirs).map(|load| load.version.game).collect()
+}
+
+/// Whether settling a load may take files from `folder` in the trash.
+pub fn needs_trash(dirs: &Dirs, folder: &Path) -> bool {
+    unfinished(dirs).any(|load| load.trash.0 == folder)
+}
+
+/// Whether settling a load may take files from the package of `version`.
+pub fn needs_package(dirs: &Dirs, version: &str) -> bool {
+    unfinished(dirs).any(|load| load.previous.is_some_and(|p| p.id == version))
 }
 
 #[cfg(test)]
