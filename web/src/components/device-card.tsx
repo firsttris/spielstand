@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import { MonitorIcon } from "lucide-react";
 import type { Device } from "@/bindings/Device";
 import { AgentUpdate } from "@/components/agent-update";
@@ -5,7 +6,10 @@ import { DeviceManage } from "@/components/device-manage";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Dot } from "@/components/ui/misc";
+import { api } from "@/lib/api";
 import { clockTime, relative } from "@/lib/format";
+import { namesById } from "@/lib/game-name";
+import { useNow } from "@/lib/use-now";
 import { cn } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
 
@@ -26,18 +30,20 @@ function StatusBadge({ device }: { device: Device }) {
 }
 
 /** What the device is doing now, in one line. */
-function now(device: Device): string {
+function doing(device: Device, name: (game: string) => string, now: Date): string {
   if (device.playing)
     return m.device_playing_since({
-      game: device.playing,
+      game: name(device.playing),
       since: device.playingSince ? clockTime(device.playingSince) : "–",
     });
   if (device.online) return m.device_idle_online();
-  return m.device_last_seen({ when: device.lastSeen ? relative(device.lastSeen) : "–" });
+  return m.device_last_seen({ when: device.lastSeen ? relative(device.lastSeen, now) : "–" });
 }
 
 /** A device's status first: online, what it plays, its agent; the rare settings in a dialog. */
 export function DeviceCard({ device }: { device: Device }) {
+  const now = useNow();
+  const games = useQuery({ queryKey: ["games"], queryFn: api.games });
   const id = `dev-${device.id}`;
   return (
     <Card
@@ -59,7 +65,7 @@ export function DeviceCard({ device }: { device: Device }) {
         <StatusBadge device={device} />
       </div>
       <p className={cn("text-sm", device.playing ? "font-medium" : "text-subtle-foreground")}>
-        {now(device)}
+        {doing(device, namesById(games.data), now)}
       </p>
       {(device.stellwerkAgent || device.laufzeit || device.pendingConflicts > 0) && (
         <div className="flex flex-wrap gap-1.5">

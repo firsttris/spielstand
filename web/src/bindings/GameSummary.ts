@@ -12,6 +12,11 @@ title: string | null, head: HeadSummary | null, headDeviceName: string | null, v
  */
 behind: Array<string>, 
 /**
+ * Devices that reported a problem with the game: nothing is loaded there until a person
+ * acts (chooses a prefix, starts the emulator once, …).
+ */
+stuck: Array<string>, 
+/**
  * An open alert: a newer save was replaced by an older one on some device.
  */
 overwritten: boolean, mode: SaveMode, 

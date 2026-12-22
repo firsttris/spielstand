@@ -34,6 +34,20 @@ test("a custom game is added for every PC, and a path that catches too much is r
   const farm = page.getByRole("list", { name: "Eigene Spiele" }).getByRole("listitem", { name: "Tiny Farm" });
   await expect(farm.getByText("Alle PCs")).toBeVisible();
   await expect(farm.getByText("<winAppData>/TinyFarm")).toBeVisible();
+
+  // Changing it keeps its name, which the versions belong to.
+  await farm.getByRole("button", { name: "Bearbeiten" }).click();
+  const editor = page.getByRole("form", { name: "Tiny Farm bearbeiten" });
+  await expect(editor.getByLabel("Name des Spiels")).toHaveAttribute("readonly", "");
+  await expect(editor.getByLabel("Pfade")).toBeFocused();
+  await editor.getByLabel("Pfade").fill("<xdgData>/TinyFarm/slots");
+  await editor.getByRole("button", { name: "Für alle PCs speichern" }).click();
+  await expect(farm.getByText("<xdgData>/TinyFarm/slots")).toBeVisible();
+
+  page.once("dialog", (d) => {
+    expect(d.message()).toContain("Tiny Farm aus den eigenen Spielen entfernen?");
+    d.accept();
+  });
   await farm.getByRole("button", { name: "Entfernen" }).click();
   await expect(farm).toBeHidden();
 });

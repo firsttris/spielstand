@@ -11,6 +11,7 @@ const game = (id: string, more: Partial<GameSummary> = {}): GameSummary => ({
   conflict: false,
   playingOn: null,
   behind: [],
+  stuck: [],
   overwritten: false,
   mode: "sync",
   cover: null,
@@ -33,6 +34,15 @@ const games = [
 ];
 
 describe("sorting the games", () => {
+  it("puts a game stuck on a PC before the ones that need nobody", () => {
+    const stuck = game("Zelda", { ...savedAt("2026-10-01T10:00:00Z", "Office"), stuck: ["Deck"] });
+    expect(ids(sortGames([...games, stuck], defaultSort)).slice(0, 3)).toEqual([
+      "Stardew Valley",
+      "Zelda",
+      "Hades II",
+    ]);
+  });
+
   it("by default puts what needs you first, in the order of the status column, then goes by name", () => {
     expect(ids(sortGames(games, defaultSort))).toEqual([
       "Stardew Valley",

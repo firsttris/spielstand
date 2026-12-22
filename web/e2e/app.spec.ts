@@ -20,6 +20,12 @@ test("the overview shows the games and the open conflict", async ({ page }) => {
     "/games/Stardew%20Valley",
   );
   await expect(needs.getByText("Arbeitszimmer hat Agent 0.1.0", { exact: false })).toBeVisible();
+  // On the Steam Deck nobody knows yet which prefix it is; its page asks.
+  await expect(needs.getByText(/Hollow Knight wird auf Steam Deck erst synchronisiert/)).toBeVisible();
+  await expect(needs.getByRole("link", { name: "Klären" }).first()).toHaveAttribute(
+    "href",
+    /\/games\/(Hollow%20Knight|Switch)/,
+  );
   const games = page.getByRole("table", { name: "Spiele" });
   for (const game of ["ELDEN RING", "Hades II", "Stardew Valley", "Hollow Knight", "Baldur's Gate 3"]) {
     await expect(games.getByRole("link", { name: game, exact: true })).toBeVisible();

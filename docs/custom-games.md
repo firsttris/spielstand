@@ -34,7 +34,7 @@ backs it up and never writes it.
 ## In the web UI
 
 **Settings → Games → Custom games** lists them. Adding or changing one there makes it apply on every PC:
-the agents find its saves within seconds.
+the agents find its saves within seconds. The name cannot be changed, as the versions belong to it.
 
 ## From a PC: proposals
 

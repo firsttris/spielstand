@@ -76,7 +76,10 @@
   "cover_search": "Suchen",
   "cover_search_label": "Name",
   "cover_title": "Cover",
+  "custom_adding": "Eigenes Spiel hinzufügen",
+  "custom_cancel": "Abbrechen",
   "custom_edit": "Bearbeiten",
+  "custom_editing": "{game} bearbeiten",
   "custom_empty": "Noch keine eigenen Spiele. Ein PC schlägt eines mit spielstand-agent custom add vor, zum Beispiel aus Claude Code (spielstand-agent skill install).",
   "custom_everywhere": "Alle PCs",
   "custom_extends": "Ergänzt ein bekanntes Spiel",
@@ -84,9 +87,11 @@
   "custom_kind_extend": "Ergänzt ein Spiel des Manifests",
   "custom_kind_new": "Neues Spiel",
   "custom_name": "Name des Spiels",
+  "custom_name_fixed": "Der Name bleibt, denn an ihm hängen die Versionen. Für einen anderen Namen lege ein neues Spiel an.",
   "custom_paths": "Pfade",
   "custom_proposed": "Vorgeschlagen von {device}, gilt nur dort",
   "custom_remove": "Entfernen",
+  "custom_remove_confirm": "{game} aus den eigenen Spielen entfernen? Die Versionen bleiben, aber kein PC sichert diese Pfade mehr.",
   "custom_save": "Für alle PCs speichern",
   "custom_take_over": "Für alle PCs übernehmen",
   "custom_text": "Spiele, die Spielstand nicht von selbst findet, oder weitere Orte für ein bekanntes Spiel. Ein Pfad pro Zeile, mit den Platzhaltern des Ludusavi-Manifests, z. B. <xdgData>/Spiel/saves oder <winAppData>/Spiel. Was hier steht, gilt auf allen PCs.",
@@ -310,10 +315,23 @@
   "needs_mirror_action": "Zu den Einstellungen",
   "needs_overwritten": "Bei {game} hat ein anderes Programm einen älteren Stand über einen neueren gelegt. Der neuere ist gesichert.",
   "needs_overwritten_action": "Ansehen",
+  "needs_stuck": "{game} wird auf {devices} erst synchronisiert, wenn du dort etwas geklärt hast.",
+  "needs_stuck_action": "Klären",
   "needs_title": "Braucht dich",
   "needs_update": "{device} hat Agent {from}, der Server {to}.",
   "needs_update_action": "Zum Gerät",
   "on_devices": "auf {devices}",
+  "overview_calm": "Nichts braucht dich gerade.",
+  "overview_out_of_step": [
+    {
+      "declarations": ["input n", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "Bei {n} Spiel hat nicht jeder PC den aktuellen Stand.",
+        "nPlural=other": "Bei {n} Spielen hat nicht jeder PC den aktuellen Stand."
+      }
+    }
+  ],
   "overview_synced": "Alles synchron",
   "overview_synced_text": "Nichts braucht dich gerade.",
   "pair_done": "{device} ist gekoppelt.",
@@ -397,6 +415,7 @@
   ],
   "status_overwritten": "Älterer Stand eingespielt",
   "status_playing": "Läuft auf {device}",
+  "status_stuck": "Braucht dich: {devices}",
   "status_synced": "Synchron",
   "status_versions": [
     {

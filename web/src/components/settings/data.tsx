@@ -7,6 +7,7 @@ import { Input, Label } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/misc";
 import { api } from "@/lib/api";
 import { relative } from "@/lib/format";
+import { useNow } from "@/lib/use-now";
 import { m } from "@/paraglide/messages";
 
 /** Imports an existing Ludusavi backup from an rclone remote or a folder. */
@@ -71,6 +72,7 @@ export function ImportCard() {
 /** Where the offsite mirror stands. */
 export function MirrorCard() {
   const overview = useQuery({ queryKey: ["overview"], queryFn: api.overview });
+  const now = useNow();
   const mirror = overview.data?.mirror;
   return (
     <Card>
@@ -90,7 +92,7 @@ export function MirrorCard() {
             <dt className="text-muted-foreground">{m.mirror_target()}</dt>
             <dd className="font-mono text-[13px]">{mirror.remote}</dd>
             <dt className="text-muted-foreground">{m.mirror_last()}</dt>
-            <dd>{mirror.lastOk ? relative(mirror.lastOk) : "–"}</dd>
+            <dd>{mirror.lastOk ? relative(mirror.lastOk, now) : "–"}</dd>
             <dt className="text-muted-foreground">{m.mirror_waiting()}</dt>
             <dd>{mirror.pending}</dd>
             {mirror.lastError && (

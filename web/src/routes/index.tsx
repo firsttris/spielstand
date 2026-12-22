@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader, Skeleton } from "@/components/ui/misc";
 import { api } from "@/lib/api";
-import { needs } from "@/lib/needs";
+import { needs, notEverywhere } from "@/lib/needs";
 import { statusLine } from "@/lib/status-line";
 import { m } from "@/paraglide/messages";
 
@@ -30,7 +30,11 @@ function Overview() {
       </PageHeader>
 
       {o && games.data && devices.data ? (
-        <NeedsCard needs={needs(games.data, devices.data, o.mirror)} serverVersion={o.version} />
+        <NeedsCard
+          needs={needs(games.data, devices.data, o.mirror)}
+          outOfStep={notEverywhere(games.data)}
+          serverVersion={o.version}
+        />
       ) : (
         <Skeleton className="h-24" />
       )}
