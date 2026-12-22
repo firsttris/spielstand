@@ -63,6 +63,12 @@ docker/       the image: server, agent binaries, rclone
   Before publication, `server/src/upload_validation.rs` checks every upload, including repeats,
   against its manifest. Validation streams file contents, caps decoder history at 64 MiB and
   runs at most two checks at once. Stored versions are not revalidated.
+- **What the game page loads** (`server/src/queries.rs`, `web/src/components/game/loaded-files.tsx`):
+  the page asks for the game every five seconds, so its versions come with the number of their files
+  only. The file lists are fetched from `/api/versions/{id}/files`, once each, for the version shown
+  and the one it is compared with. `server/src/app.rs` compresses text answers (JSON, scripts,
+  styles) for a client that asks for it; packages, the agent's binary and pictures go out as they
+  are.
 - **Errors** (`protocol/src/errors.rs`, `server/src/error.rs`, `web/src/lib/errors.ts`): a refusal is
   a text for logs and the command line plus a stable code; the web UI chooses its words by the code,
   in the person's language. A new code needs a text there, or the type check fails. An answer without

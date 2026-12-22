@@ -8,6 +8,7 @@ import type { Device } from "@/bindings/Device";
 import type { DeviceSettings } from "@/bindings/DeviceSettings";
 import type { ErrorBody } from "@/bindings/ErrorBody";
 import type { ErrorCode } from "@/bindings/ErrorCode";
+import type { FileEntry } from "@/bindings/FileEntry";
 import type { GameDetail } from "@/bindings/GameDetail";
 import type { GameSummary } from "@/bindings/GameSummary";
 import type { ImportReport } from "@/bindings/ImportReport";
@@ -90,6 +91,7 @@ export const api = {
   /** The key is sent once and never comes back; the answer says only that one is set. */
   setSteamGridDbKey: (key: string) => call<SteamGridDbStatus>("PUT", "/api/settings/steamgriddb", { key }),
   removeSteamGridDbKey: () => call<SteamGridDbStatus>("DELETE", "/api/settings/steamgriddb"),
+  versionFiles: (id: string) => call<FileEntry[]>("GET", `/api/versions/${enc(id)}/files`),
   downloadUrl: (id: string) => `/api/versions/${enc(id)}/download`,
   devices: () => call<Device[]>("GET", "/api/devices"),
   removeDevice: (id: string) => call<void>("DELETE", `/api/devices/${enc(id)}`),

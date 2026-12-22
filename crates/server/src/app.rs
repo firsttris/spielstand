@@ -1,9 +1,19 @@
 use std::sync::{Arc, Mutex};
 
-use axum::{Router, extract::DefaultBodyLimit};
+use axum::{
+    Router,
+    extract::DefaultBodyLimit,
+    http::{Extensions, HeaderMap, StatusCode, Version, header},
+};
 use spielstand_protocol::MirrorStatus;
 use tokio::sync::{Notify, Semaphore};
-use tower_http::trace::TraceLayer;
+use tower_http::{
+    compression::{
+        CompressionLayer,
+        predicate::{Predicate, SizeAbove},
+    },
+    trace::TraceLayer,
+};
 
 use crate::{
     covers::{self, Covers},
@@ -65,6 +75,23 @@ impl AppState {
     }
 }
 
+/// Answers and the web UI's own files. Packages, the agent's binary and pictures go out as they
+/// are: most are compressed already, and a package's length tells how far its download is.
+fn is_text(_: StatusCode, _: Version, headers: &HeaderMap, _: &Extensions) -> bool {
+    let kind = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default();
+    [
+        "application/json",
+        "application/javascript",
+        "image/svg+xml",
+        "text/",
+    ]
+    .iter()
+    .any(|text| kind.starts_with(text))
+}
+
 pub fn router(state: AppState) -> Router {
     Router::new()
         .merge(routes::agent::router())
@@ -74,6 +101,7 @@ pub fn router(state: AppState) -> Router {
         .merge(routes::covers::router())
         .merge(routes::assets::router())
         .layer(DefaultBodyLimit::disable())
+        .layer(CompressionLayer::new().compress_when(SizeAbove::default().and(is_text)))
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }

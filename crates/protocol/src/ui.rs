@@ -72,7 +72,12 @@ shared! {
     #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
     #[serde(rename_all = "camelCase")]
     pub struct VersionRow {
+        /// Its `files` are left out (an empty list, which older pages still read): the page asks
+        /// every few seconds and shows the files of two versions, from `/api/versions/{id}/files`.
         pub meta: VersionMeta,
+        /// How many files the version holds.
+        #[serde(default)]
+        pub file_count: u32,
         pub device_name: String,
         pub is_head: bool,
         pub is_branch: bool,

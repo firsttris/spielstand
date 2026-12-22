@@ -14,7 +14,6 @@ struct Row {
     device: String,
     created_at: String,
     session_seconds: Option<i64>,
-    files_json: String,
 }
 
 /// Every version of `game` ever stored (trash included) with the versions it grew from: its
@@ -32,28 +31,32 @@ pub async fn parents(state: &AppState, game: &str) -> anyhow::Result<ancestry::P
 }
 
 async fn rows(state: &AppState, game: &str) -> anyhow::Result<BTreeMap<String, Row>> {
-    let rows: Vec<(String, String, String, Option<i64>, String)> = sqlx::query_as(
-        "SELECT id, device, created_at, session_seconds, files_json FROM versions WHERE game = ?",
-    )
-    .bind(game)
-    .fetch_all(&state.db)
-    .await?;
+    let rows: Vec<(String, String, String, Option<i64>)> =
+        sqlx::query_as("SELECT id, device, created_at, session_seconds FROM versions WHERE game = ?")
+            .bind(game)
+            .fetch_all(&state.db)
+            .await?;
     Ok(rows
         .into_iter()
-        .map(|(id, device, created_at, session_seconds, files_json)| {
+        .map(|(id, device, created_at, session_seconds)| {
             let row = Row {
                 device,
                 created_at,
                 session_seconds,
-                files_json,
             };
             (id, row)
         })
         .collect())
 }
 
-fn files(row: &Row) -> anyhow::Result<Vec<FileEntry>> {
-    Ok(serde_json::from_str(&row.files_json)?)
+/// The files of one version, `None` when it was removed for good. Asked for the compared versions
+/// only: the lists of a whole history are megabytes.
+async fn files(state: &AppState, version: &str) -> anyhow::Result<Option<Vec<FileEntry>>> {
+    let row: Option<(String,)> = sqlx::query_as("SELECT files_json FROM versions WHERE id = ?")
+        .bind(version)
+        .fetch_optional(&state.db)
+        .await?;
+    row.map(|(json,)| Ok(serde_json::from_str(&json)?)).transpose()
 }
 
 /// The common ancestor of `versions` and its files, if it is still stored (trash included).
@@ -66,11 +69,7 @@ pub async fn ancestor_files(
     let Some(ancestor) = ancestry::common_ancestor(&parents, versions) else {
         return Ok(None);
     };
-    let row: Option<(String,)> = sqlx::query_as("SELECT files_json FROM versions WHERE id = ?")
-        .bind(&ancestor)
-        .fetch_optional(&state.db)
-        .await?;
-    row.map(|(json,)| Ok(serde_json::from_str(&json)?)).transpose()
+    files(state, &ancestor).await
 }
 
 /// One side measured from the ancestor: the sessions' play time and how many versions.
@@ -114,11 +113,18 @@ pub async fn view(
         .collect();
     // An ancestor removed for good is named by its children but has no files left to compare.
     let ancestor = ancestry::common_ancestor(&parents, &sides).filter(|a| rows.contains_key(a));
-    let ancestor_files = ancestor.as_ref().map(|a| files(&rows[a])).transpose()?;
-    let side_files = sides
-        .iter()
-        .map(|id| files(&rows[*id]))
-        .collect::<anyhow::Result<Vec<_>>>()?;
+    let ancestor_files = match &ancestor {
+        Some(id) => files(state, id).await?,
+        None => None,
+    };
+    let mut side_files = Vec::new();
+    for id in &sides {
+        // A side can only be gone by now when it was removed between the two reads.
+        let Some(files) = files(state, id).await? else {
+            return Ok(None);
+        };
+        side_files.push(files);
+    }
     let side_refs: Vec<&[FileEntry]> = side_files.iter().map(Vec::as_slice).collect();
     let can_keep_both = match (ancestor_files.as_deref(), side_refs.as_slice()) {
         (Some(ancestor), [head, branch]) => compare::merge(ancestor, head, branch).is_some(),
