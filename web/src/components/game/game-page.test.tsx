@@ -398,4 +398,21 @@ describe("what loading does to the files", () => {
     expect(screen.getByText(/bleibt gleich|stays the same/)).toBeTruthy();
     expect(screen.queryByText(/ließ sich nicht laden|Could not load/)).toBeNull();
   });
+
+  // The server rewrites file lists when it starts (server/src/home_paths.rs): the version keeps
+  // its id and gets a new content hash.
+  it("compares the lists as the server has them after it rewrote their paths", async () => {
+    const saved = (path: string, hash: string) => {
+      const [v2, v1] = [version("v2", true, [file(path, "s")]), version("v1", false, [file(path, "s")])];
+      return game([v2, v1].map((v) => ({ ...v, meta: { ...v.meta, contentHash: hash } })));
+    };
+    server.game = saved("/var/home/ann/slot", "old");
+    server.devices = [pc("Desk")];
+    await open();
+    expect(screen.getByTitle("/var/home/ann/slot")).toBeTruthy();
+    server.game = saved("<home>/slot", "new");
+    await nextPoll();
+    expect(screen.queryByTitle("/var/home/ann/slot")).toBeNull();
+    expect(screen.getByTitle("<home>/slot")).toBeTruthy();
+  });
 });
