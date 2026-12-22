@@ -167,14 +167,17 @@ fn extras(disk: Disk<'_>, game: &str, places: &[(String, PathBuf)]) -> io::Resul
             .is_some_and(|own| real_path(&own) == real_path(p))
     });
     let elsewhere = |f: &Path| own.is_some_and(|own| prefixes::prefix_of(f).is_some() && !in_prefix(f, own));
-    // The same save in another real profile of the prefix does not count either (`disk::found`).
-    let other_profile = |s: &Source| {
-        portables.contains(s.portable.as_str()) && disk.prefix.is_some_and(|p| in_prefix(&s.path, p))
+    // The same save in another real profile of the prefix, or in another Steam library, does not
+    // count either (`disk::found`).
+    let other_copy = |s: &Source| {
+        let is_beside =
+            !portable::is_in_prefix(&s.portable) || disk.prefix.is_some_and(|p| in_prefix(&s.path, p));
+        portables.contains(s.portable.as_str()) && is_beside
     };
     let (sources, _) = disk::sources_of(disk.scanner, game, disk::save_files(disk.scanner, game)?);
     let extras = sources
         .into_iter()
-        .filter(|s| !elsewhere(&s.path) && !other_profile(s))
+        .filter(|s| !elsewhere(&s.path) && !other_copy(s))
         .map(|s| real_path(&s.path))
         .filter(|real| !targets.contains(real));
     Ok(extras.collect())
