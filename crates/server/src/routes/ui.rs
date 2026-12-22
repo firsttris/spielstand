@@ -168,12 +168,19 @@ async fn login(
         .await?;
     let (hash,) = row.ok_or(AppError::Unauthorized)?;
     let attempt = counted_attempt(&state)?;
-    let right = tokio::task::spawn_blocking(move || auth::verify_password(&req.password, &hash)).await?;
+    // Taken back where it is checked: that runs to its end also when the browser is gone by then.
+    let right = tokio::task::spawn_blocking(move || {
+        let right = auth::verify_password(&req.password, &hash);
+        if right {
+            attempt.succeeded();
+        }
+        right
+    })
+    .await?;
     if !right {
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
         return Err(AppError::Unauthorized);
     }
-    attempt.succeeded();
     let jar = start_session(&state, jar).await?;
     Ok((
         jar,
