@@ -60,6 +60,8 @@ const server = {
   activity: [] as object[],
   custom: [] as CustomGameRow[],
   sent: [] as { method: string; url: string; body: unknown }[],
+  /** How long the server takes for a change. */
+  slow: 0,
 };
 
 const answer = (path: string): unknown => {
@@ -85,11 +87,14 @@ const answer = (path: string): unknown => {
 
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW });
-  Object.assign(server, { games: [], devices: [deck], activity: [], custom: [], sent: [] });
+  Object.assign(server, { games: [], devices: [deck], activity: [], custom: [], sent: [], slow: 0 });
   vi.stubGlobal("scrollTo", () => {});
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     const { method = "GET", body } = init;
-    if (method !== "GET") server.sent.push({ method, url, body: body && JSON.parse(String(body)) });
+    if (method !== "GET") {
+      server.sent.push({ method, url, body: body && JSON.parse(String(body)) });
+      await new Promise((done) => setTimeout(done, server.slow));
+    }
     return new Response(JSON.stringify(answer(url.split("?")[0] ?? url)), {
       headers: { "content-type": "application/json" },
     });
@@ -251,5 +256,16 @@ describe("editing a custom game", () => {
     await press(item("Indie Gmae"), /Entfernen|Remove/);
     expect(server.sent.map((s) => s.method)).toEqual(["DELETE", "DELETE"]);
     expect(nameInput().value).toBe("");
+  });
+
+  it("keeps the next game's changes when saving the one before it takes a while", async () => {
+    await open("/settings?tab=games");
+    await press(item("Indie Gmae"), /Bearbeiten|Edit/);
+    server.slow = 2_000;
+    await press(editor(), /Für alle PCs speichern|Save for every PC/);
+    await press(item("Tiny Farm"), /Bearbeiten|Edit/);
+    fireEvent.change(pathsInput(), { target: { value: "<home>/typed" } });
+    await wait(3_000);
+    expect([nameInput().value, pathsInput().value]).toEqual(["Tiny Farm", "<home>/typed"]);
   });
 });
