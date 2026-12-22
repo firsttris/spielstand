@@ -130,6 +130,7 @@ impl Client {
             .http
             .get(self.url(&format!("{}/{id}/meta", paths::VERSIONS)))
             .bearer_auth(&self.token)
+            .timeout(Duration::from_secs(10))
             .send()
             .await?;
         Ok(ok(res).await?.json().await?)
@@ -163,6 +164,7 @@ impl Client {
             .http
             .post(self.url(&paths::version_promote(id)))
             .bearer_auth(&self.token)
+            .timeout(Duration::from_secs(10))
             .json(&PromoteRequest {
                 expected_head: expected_head.map(str::to_string),
             })
@@ -176,6 +178,7 @@ impl Client {
             .http
             .post(self.url(paths::BASES))
             .bearer_auth(&self.token)
+            .timeout(Duration::from_secs(10))
             .json(&BaseReport {
                 game: game.into(),
                 version: version.into(),
