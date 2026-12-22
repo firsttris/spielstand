@@ -390,6 +390,7 @@ mod tests {
     fn a_refusal_from_the_server_is_explained() {
         let r = Refused {
             status: 409,
+            code: None,
             message: "this custom game is in effect on every device; change it in the web UI".into(),
         };
         assert!(refused(&r).contains("Web-UI"));

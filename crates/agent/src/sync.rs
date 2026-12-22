@@ -249,6 +249,17 @@ impl Agent {
         if rests_on_the_head && !asked.fresh {
             return Ok(Step::Again);
         }
+        if let Some((base, false)) = asked.base {
+            let here = (base, disk.content_hash.as_deref());
+            match self.forget_never_known(game, here, head, &planned.decision).await {
+                Ok(true) => return Ok(Step::Again),
+                Ok(false) => {}
+                Err(e) => {
+                    tracing::warn!("{game}: whether the server knows the state here: {e:#}");
+                    return Ok(Step::Done(Outcome::Offline));
+                }
+            }
+        }
         self.record_known(game, &planned, &disk).await?;
         match planned.decision {
             Decision::Nothing => Ok(Step::Done(Outcome::UpToDate)),

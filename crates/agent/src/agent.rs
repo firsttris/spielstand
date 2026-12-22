@@ -56,6 +56,8 @@ pub struct Agent {
     pub(crate) transfer_limit: Option<std::time::Duration>,
     /// The games whose open conflict the person was told about, see [`Agent::announce_conflict`].
     pub(crate) conflicts_told: Arc<Mutex<BTreeSet<String>>>,
+    /// Versions the server said it has or had, see [`Agent::forget_never_known`].
+    pub(crate) confirmed: Arc<Mutex<BTreeSet<String>>>,
     /// The games not loaded because another program syncs the folder they go to.
     pub(crate) held_back: Arc<Mutex<BTreeMap<String, HeldBack>>>,
     /// Shared by the writes under way, see [`Agent::no_write_under_way`].
@@ -107,6 +109,7 @@ impl Agent {
             launch_wait: crate::gate::LAUNCH_WAIT,
             transfer_limit: None,
             conflicts_told: Arc::default(),
+            confirmed: Arc::default(),
             held_back: Arc::default(),
             writes: Arc::default(),
         };

@@ -197,6 +197,7 @@ async fn connect(
 ) -> anyhow::Result<()> {
     let line = connection::open(&agent.client, played_now(agent, playing), rhythm).await?;
     tracing::info!("connected to {}", agent.client.server());
+    agent.connected_again();
     agent.status.update(|s| s.connected = true);
     connected.notify_one();
     if let Err(e) = connection::listen(line, messages, rhythm).await {

@@ -8,6 +8,15 @@ use sqlx::SqliteConnection;
 
 use crate::app::AppState;
 
+/// Whether the server had `version` once and removed it.
+pub async fn was_removed(state: &AppState, version: &str) -> anyhow::Result<bool> {
+    let (removed,): (bool,) = sqlx::query_as("SELECT EXISTS (SELECT 1 FROM removed_versions WHERE id = ?)")
+        .bind(version)
+        .fetch_one(&state.db)
+        .await?;
+    Ok(removed)
+}
+
 /// Ancestors of `version`, nearest first, by following `parent` and, for a version that kept
 /// both sides of a conflict, `merged_from`.
 pub async fn ancestors(conn: &mut SqliteConnection, version: &str) -> anyhow::Result<Vec<String>> {

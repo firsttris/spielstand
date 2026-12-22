@@ -59,6 +59,10 @@ Servers up to 0.3.17 did not write `_state/settings.json`. From their mirror eve
 If a PC has uploaded to the new server before the restore, the restore stops: start again with
 an empty data folder. The PC still has its saves.
 
+The mirror may lack what a PC uploaded in the last moments before the server was lost. That state is
+still on the PC: it is uploaded again once the PC is paired, and the game's page asks which of the two
+continues. Nothing is loaded over it before you chose.
+
 If something cannot be restored, everything else is, and the command ends with a list of what is
 missing and why:
 

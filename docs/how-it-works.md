@@ -55,6 +55,10 @@ different.
     A state that still waits for its upload counts as newer than what the server has: nothing is
     loaded over it until it has arrived, also when the server answers everything but the upload.
 
+    So does a state the server never had although it had confirmed it: the server lost its data and was
+    [rebuilt](recovery.md#rebuilding-a-lost-server) from a mirror or backup that ends earlier. The PC
+    uploads it again, and if the server has another state, you choose.
+
 4. **The server moves the current state only by compare-and-swap.** An upload says which version it
    is based on; the server makes it the current state only if that is still the current state. Two
    PCs uploading at the same moment cannot overwrite each other: the second becomes a *branch*.

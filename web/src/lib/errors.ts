@@ -4,6 +4,7 @@ import { ApiError } from "./api";
 
 const texts: Record<ErrorCode, (error: { message: string; detail: string }) => string> = {
   notFound: () => m.error_not_found(),
+  versionNeverKnown: () => m.error_not_found(),
   unauthorized: () => m.error_unauthorized(),
   badRequest: ({ message }) => m.error_refused({ message }),
   conflict: ({ message }) => m.error_refused({ message }),
