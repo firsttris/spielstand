@@ -8,7 +8,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+use axum::body::{Body, Bytes};
 use chrono::{DateTime, Utc};
+use futures::{Stream, StreamExt};
 
 use crate::{app::AppState, db};
 
@@ -75,6 +77,30 @@ pub async fn time_left(state: &AppState, device: &str, heard: Instant) -> Durati
     let _ = saw(state, device, Utc::now() - heard.elapsed()).await;
     let silence = silence(state, device).await.unwrap_or_default();
     state.settings.silence.saturating_sub(silence)
+}
+
+/// The body of an upload or a download of `device`: every piece that passes is a sign of life, for
+/// one large package can take longer than [`STALE_AFTER`].
+pub fn signs_of_life(
+    state: &AppState,
+    device: &str,
+    body: Body,
+) -> impl Stream<Item = Result<Bytes, axum::Error>> + use<> {
+    let (state, device) = (state.clone(), device.to_string());
+    let mut noted = Instant::now();
+    body.into_data_stream().then(move |piece| {
+        let due = piece.is_ok() && noted.elapsed() >= note_every(&state);
+        if due {
+            noted = Instant::now();
+        }
+        let (state, device) = (state.clone(), device.clone());
+        async move {
+            if due {
+                let _ = saw(&state, &device, Utc::now()).await;
+            }
+            piece
+        }
+    })
 }
 
 /// Whether `device` plays `game` right now.

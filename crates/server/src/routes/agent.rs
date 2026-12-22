@@ -221,6 +221,7 @@ async fn heads(State(state): State<AppState>, agent: Agent) -> ApiResult<Json<He
 }
 
 async fn upload(State(state): State<AppState>, agent: Agent, body: Body) -> ApiResult<Json<UploadOutcome>> {
+    let body = Body::from_stream(presence::signs_of_life(&state, &agent.device_id, body));
     let (meta_json, received) = framing::receive(&state.settings.tmp_dir(), body, MAX_PACKAGE)
         .await
         .map_err(|e| AppError::BadRequest(format!("{e}")))?;
@@ -253,8 +254,9 @@ pub async fn blob_response(state: &AppState, id: &str) -> ApiResult<Response> {
     Ok((headers, Body::from_stream(ReaderStream::new(file))).into_response())
 }
 
-async fn blob(State(state): State<AppState>, _agent: Agent, Path(id): Path<String>) -> ApiResult<Response> {
-    blob_response(&state, &id).await
+async fn blob(State(state): State<AppState>, agent: Agent, Path(id): Path<String>) -> ApiResult<Response> {
+    let package = blob_response(&state, &id).await?;
+    Ok(package.map(|body| Body::from_stream(presence::signs_of_life(&state, &agent.device_id, body))))
 }
 
 async fn meta(
