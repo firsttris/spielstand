@@ -210,6 +210,12 @@ const CATCH_UP_REST: u32 = 4;
 /// A server that answers slowly must not make it rest for minutes.
 const LONGEST_REST: Duration = Duration::from_secs(2);
 
+/// Sends the outbox; only one at a time, or a slow line carries the same package twice.
+async fn flush(agent: &Agent, sending: &tokio::sync::Mutex<()>) {
+    let _alone = sending.lock().await;
+    let _ = agent.flush().await;
+}
+
 /// Syncs every game to follow that is not running; uploads changes, fetches new heads.
 async fn catch_up(agent: &Agent, playing: &Playing) {
     let games = agent.games_to_follow().await;
@@ -480,14 +486,15 @@ pub async fn run_with(agent: Agent, timings: Timings) -> anyhow::Result<()> {
     let (a, p, every) = (agent.clone(), playing.clone(), timings.process_poll);
     tasks.spawn(async move { watch_processes(&a, &p, every).await });
 
-    let (a, p, t) = (agent.clone(), playing.clone(), timings.clone());
+    let sending = Arc::new(tokio::sync::Mutex::new(()));
+    let (a, p, t, sends) = (agent.clone(), playing.clone(), timings.clone(), sending.clone());
     tasks.spawn(async move {
         loop {
             if let Err(e) = a.tidy().await {
                 tracing::warn!("removing old files: {e:#}");
             }
             tokio::time::sleep(t.catch_up).await;
-            let _ = a.flush().await;
+            flush(&a, &sends).await;
             catch_up(&a, &p).await;
             report(&a).await;
         }
@@ -495,13 +502,24 @@ pub async fn run_with(agent: Agent, timings: Timings) -> anyhow::Result<()> {
 
     // The tray's "sync now", and every new connection: the catch-up, which leaves running games
     // alone
-    let (a, p, s) = (agent.clone(), playing.clone(), sync_now.clone());
+    let (a, p, s, sends) = (agent.clone(), playing.clone(), sync_now.clone(), sending.clone());
     tasks.spawn(async move {
         loop {
             s.notified().await;
-            let _ = a.flush().await;
+            flush(&a, &sends).await;
             catch_up(&a, &p).await;
             report(&a).await;
+        }
+    });
+
+    // Without a live connection, also where a proxy lets none through. Not awaited where the
+    // connection is made: an upload can take hours.
+    let send_now = Arc::new(Notify::new());
+    let (a, s) = (agent.clone(), send_now.clone());
+    tasks.spawn(async move {
+        loop {
+            s.notified().await;
+            flush(&a, &sending).await;
         }
     });
 
@@ -518,6 +536,6 @@ pub async fn run_with(agent: Agent, timings: Timings) -> anyhow::Result<()> {
         agent.status.update(|s| s.connected = false);
         tokio::time::sleep(backoff).await;
         backoff = (backoff * 2).min(timings.reconnect_max);
-        let _ = agent.flush().await;
+        send_now.notify_one();
     }
 }
