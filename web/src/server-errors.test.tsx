@@ -214,6 +214,21 @@ describe("a game the server does not know", () => {
   });
 });
 
+// A proxy with a login of its own (basic auth, a single sign-on) whose session ended: that says
+// nothing about the session here, and the login page here does not help.
+it("a proxy's own 401 is a server that does not answer, not an ended session", async () => {
+  const router = await open("/games/G");
+  const asked: string[] = [];
+  server.answer = (p) => {
+    asked.push(p);
+    return new Response("401 Authorization Required", { status: 401 });
+  };
+  await wait(20_000);
+  expect(router.state.location.pathname).toBe("/games/G");
+  expect(trouble()).not.toBeNull();
+  expect(asked).not.toContain("/api/session");
+});
+
 it("an ended session leads to the login", async () => {
   const router = await open("/games/G");
   server.answer = (p) =>
