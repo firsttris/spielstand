@@ -415,4 +415,20 @@ describe("what loading does to the files", () => {
     expect(screen.queryByTitle("/var/home/ann/slot")).toBeNull();
     expect(screen.getByTitle("<home>/slot")).toBeTruthy();
   });
+
+  it("keeps the unfolded unchanged files open when another PC uploads", async () => {
+    const saved = (id: string, isHead: boolean) => version(id, isHead, [file("a"), file("b", id)]);
+    const folded = () => screen.getByText(/1 (Datei bleibt gleich|file stays the same)/).closest("details");
+    server.game = game([saved("v2", true), saved("v1", false)]);
+    server.devices = [pc("Desk")];
+    await open();
+    await act(async () => {
+      folded()?.setAttribute("open", "");
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    server.game = game([saved("v3", true), saved("v2", false), saved("v1", false)]);
+    await nextPoll();
+    expect(server.asked).toContain("v3");
+    expect(folded()?.open).toBe(true);
+  });
 });
