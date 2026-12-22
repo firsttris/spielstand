@@ -50,6 +50,8 @@ missing and why:
 
 - **A version is damaged or cannot be read**: put the file back if you have it from elsewhere, or try
   again if the connection failed. A second run adds only what is missing.
+- **The record of a version is missing**: its `.json` is lost, or the server was lost before it wrote
+  it. The saves are in the `.tar.zst` next to it and can be unpacked by hand.
 - **No current state for a game**: its version is damaged, or `_state/heads.json` does not name the
   game. Servers up to 0.3.16 emptied that file when they started without their data before the
   restore. Google Drive keeps earlier copies for 30 days: right-click `heads.json`, *Manage

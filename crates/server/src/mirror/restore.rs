@@ -40,6 +40,7 @@ pub async fn restore(state: &AppState, remote: &dyn Remote) -> anyhow::Result<us
             Err(e) => problems.push(format!("{record}: {e:#}")),
         }
     }
+    problems.extend(without_record(&files));
     problems.extend(restore_heads(state, &mirrored.heads, &ids).await?);
     anyhow::ensure!(
         problems.is_empty(),
@@ -47,6 +48,15 @@ pub async fn restore(state: &AppState, remote: &dyn Remote) -> anyhow::Result<us
         problems.join("\n- ")
     );
     Ok(restored)
+}
+
+/// The packages no record tells the game, PC and parent of.
+fn without_record(files: &[String]) -> impl Iterator<Item = String> {
+    let present: BTreeSet<&str> = files.iter().map(String::as_str).collect();
+    files.iter().filter_map(move |file| {
+        let record = format!("{}.json", file.strip_suffix(".tar.zst")?);
+        (!present.contains(record.as_str())).then(|| format!("{file}: its record (.json) is missing"))
+    })
 }
 
 /// A server that went on without its history has current states of its own; the ones in the
