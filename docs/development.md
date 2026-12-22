@@ -88,7 +88,8 @@ docker/       the image: server, agent binaries, rclone
   move the head the same way (`continue_from`); "keep mine" on a PC closes only that PC's conflicts.
   An upload begins with an `UploadManifest`: the version and `setAside`, with which the agent marks what
   waited in its outbox when a person loaded another version; such an upload is stored and moves
-  nothing.
+  nothing. One that was on its way already when the load set it aside is sent once more, saying so, and
+  the agent then puts the loaded version back in its place.
   Before publication, `server/src/upload_validation.rs` checks every upload, including repeats,
   against its manifest. Only an upload that is wrong itself is a 4xx, after which the agent packs the
   saves again; trouble of the server (a full disk) is a 5xx, and the agent sends the same package later. Validation streams file contents, caps decoder history at 64 MiB and
