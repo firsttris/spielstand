@@ -464,9 +464,10 @@ pub async fn heads(state: &AppState, device: &str) -> anyhow::Result<HeadsRespon
             .bind(device)
             .fetch_all(&state.db)
             .await?;
+    let held = known::held_open(&mut *state.db.acquire().await?, device).await?;
     Ok(HeadsResponse {
         heads,
-        open_branches: open.into_iter().map(|(v,)| v).collect(),
+        open_branches: sorted(open.into_iter().map(|(v,)| v).chain(held).collect()),
         playing_elsewhere: Default::default(),
     })
 }

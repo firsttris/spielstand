@@ -3,7 +3,7 @@ import type { HeadSummary } from "./HeadSummary";
 
 export type HeadsResponse = { heads: { [key in string]: HeadSummary }, 
 /**
- * Versions this device uploaded that the server keeps as unresolved branches.
+ * Versions this device uploaded, or holds, that the server keeps as unresolved branches.
  */
 openBranches: Array<string>, 
 /**

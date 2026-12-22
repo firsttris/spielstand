@@ -10,8 +10,8 @@ use axum::{
 };
 use spielstand_protocol::EventKind;
 use spielstand_protocol::{
-    AgentSettings, BackupOnlyRequest, BaseReport, CustomGame, DeviceReport, HeadsResponse, KnownRequest,
-    KnownResponse, OverwriteReport, OwnPrefixChoice, PairRequest, PairResponse, PresenceReport,
+    AgentSettings, BackupOnlyRequest, BaseReport, CustomGame, DeviceReport, ErrorCode, HeadsResponse,
+    KnownRequest, KnownResponse, OverwriteReport, OwnPrefixChoice, PairRequest, PairResponse, PresenceReport,
     PromoteOutcome, PromoteRequest, SaveMode, UploadManifest, UploadOutcome, VersionMeta, paths,
 };
 use tokio_util::io::ReaderStream;
@@ -262,10 +262,14 @@ async fn meta(
     _agent: Agent,
     Path(id): Path<String>,
 ) -> ApiResult<Json<VersionMeta>> {
-    versions::stored(&state.db, &id)
-        .await?
-        .map(Json)
-        .ok_or(AppError::NotFound)
+    if let Some(meta) = versions::stored(&state.db, &id).await? {
+        return Ok(Json(meta));
+    }
+    Err(if known::was_left_behind(&state, &id).await? {
+        AppError::NotFound
+    } else {
+        AppError::refused(ErrorCode::VersionNeverKnown, "not found")
+    })
 }
 
 async fn promote(

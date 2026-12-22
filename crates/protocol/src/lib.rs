@@ -112,7 +112,7 @@ shared! {
     #[serde(rename_all = "camelCase")]
     pub struct HeadsResponse {
         pub heads: BTreeMap<String, HeadSummary>,
-        /// Versions this device uploaded that the server keeps as unresolved branches.
+        /// Versions this device uploaded, or holds, that the server keeps as unresolved branches.
         pub open_branches: Vec<String>,
         /// Game → name of another device that is playing it right now.
         pub playing_elsewhere: BTreeMap<String, String>,

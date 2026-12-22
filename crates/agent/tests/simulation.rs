@@ -23,6 +23,9 @@
 //! becomes the current state unless a game wrote it or a person chose it. A version loaded by hand
 //! is what everything goes on from: what the PC had by then and sends later is no more than kept.
 //!
+//! The server can lose its data and be rebuilt from a mirror that ends earlier. What only it had is
+//! gone then; what a PC still holds is not, and is never replaced there unasked.
+//!
 //! `SPIELSTAND_SIM_CASES` sets the number of runs (CI: 64, nightly: thousands).
 
 mod common;
@@ -37,7 +40,7 @@ use std::{
 
 use spielstand_agent::{Agent, Choice, Mode, pass::Pass, running};
 use spielstand_protocol::{FileEntry, SeenState, paths};
-use spielstand_server::{gc, versions};
+use spielstand_server::{gc, known, versions};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Run {
@@ -82,6 +85,10 @@ enum Op {
     LoadByHand(usize, usize),
     /// Retention: what is old and not in use goes to the trash, and (if true) out of it for good.
     Retention(bool),
+    /// The mirror has everything the server has now.
+    Mirror,
+    /// The server is lost and rebuilt from the mirror.
+    Rebuild,
     /// The web UI's conflict chooser is opened (or reloaded) and shows the game as it is now.
     OpenChooser,
     /// The person clicks one of the states the chooser showed, whatever happened since.
@@ -134,6 +141,8 @@ fn op(pcs: usize) -> impl Strategy<Value = Op> {
         1 => (0..pcs, 0..64usize).prop_map(|(p, k)| Op::PutBackAway(p, k)),
         1 => (0..pcs, choice(), 0..64usize).prop_map(|(p, c, k)| Op::StartOver(p, c, k)),
         2 => any::<bool>().prop_map(Op::Retention),
+        2 => Just(Op::Mirror),
+        2 => Just(Op::Rebuild),
         3 => Just(Op::OpenChooser),
         2 => (0..4usize).prop_map(Op::Choose),
         2 => Just(Op::KeepBoth),
@@ -194,6 +203,20 @@ struct World {
     mixtures: Vec<BTreeMap<String, String>>,
     /// What the conflict chooser shows: the game's detail when it was opened.
     shown: Option<serde_json::Value>,
+    mirror: Option<Mirrored>,
+    /// The state on a PC that a rebuilt server does not have, until it is a version again and nobody
+    /// has to choose about it any more.
+    only_here: Vec<Option<Slots>>,
+    /// The state on a PC that retention took because a rebuilt server had not heard yet that the PC
+    /// holds it, until it is a version again.
+    let_go: Vec<Option<Slots>>,
+}
+
+/// The versions of the game with their place in the history, as the mirror has them.
+struct Mirrored {
+    head: String,
+    versions: Vec<(String, bool)>,
+    open: Vec<String>,
 }
 
 impl World {
@@ -249,7 +272,12 @@ impl World {
         Fut: std::future::Future<Output = Result<(), String>>,
     {
         let (before, seen) = (head(&self.server).await, seen_contents(&self.server).await);
+        let disk = self.pcs[p].read_slots();
+        let only_here = self.only_here[p].as_ref() == Some(&disk) && self.cut_off[p].is_empty();
         self.agent_step((p, Process::Service), label, step).await?;
+        if only_here && self.pcs[p].read_slots() != disk {
+            return Err(format!("{label}: {disk:?} was only on pc{p} and was replaced"));
+        }
         match head(&self.server).await {
             Some(now) if Some(&now.0) != before.as_ref().map(|(id, ..)| id) => {
                 let (id, content, trigger) = now;
@@ -281,13 +309,31 @@ impl World {
         self.unobserved[p] = Default::default();
         // What half a load brought is in the version it came from, for as long as that is kept.
         let halfway = self.halfway[p].as_ref() == Some(&before);
-        for content in before.values().filter(|_| !halfway) {
+        // Without the server the agent cannot know that a state it had sent is gone there.
+        let unaware = !self.online[p] && self.only_here[p].as_ref() == Some(&before);
+        // Nor what retention took; and in sync mode a PC that is behind only leaves it.
+        let left = (!self.online[p] || self.run == Run::Sync) && self.let_go[p].as_ref() == Some(&before);
+        for content in before.values().filter(|_| !halfway && !unaware && !left) {
             if !self.written.contains(content) {
                 self.written.push(content.clone());
             }
         }
         if !before.is_empty() && !self.states.contains(&before) && !self.mixtures.contains(&before) {
             self.states.push(before.clone());
+        }
+        for only_here in &mut self.only_here {
+            if let Some(slots) = only_here
+                && is_settled(&self.server, slots).await
+            {
+                *only_here = None;
+            }
+        }
+        for let_go in &mut self.let_go {
+            if let Some(slots) = let_go
+                && version_with(&self.server, slots).await.is_some()
+            {
+                *let_go = None;
+            }
         }
         one_side_per_line(&self.server)
             .await
@@ -543,6 +589,9 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), Stri
         halfway: vec![None; n],
         mixtures: vec![],
         shown: None,
+        mirror: None,
+        only_here: vec![None; n],
+        let_go: vec![None; n],
         passes: vec![],
     };
     w.passes = passes(&w.pcs);
@@ -660,15 +709,23 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), Stri
             }
             Op::LoadByHand(..) => {}
             Op::Retention(for_good) => {
+                let held = held_bases(&w).await;
                 let let_go = retention(&w.server, for_good)
                     .await
                     .map_err(|e| format!("{label}: {e}"))?;
                 w.written.retain(|content| !let_go.contains(content));
+                for (p, base, slots) in held {
+                    if !is_live(&w.server, &base).await {
+                        w.let_go[p] = Some(slots);
+                    }
+                }
                 // 30 days in the trash went by, and a pass uses the current states for a minute.
                 if for_good {
                     w.passes = passes(&w.pcs);
                 }
             }
+            Op::Mirror => w.mirror = mirrored(&w.server).await,
+            Op::Rebuild => rebuild(&mut w).await,
             Op::OpenChooser => {
                 let detail = w.server.game(GAME).await;
                 w.shown = detail["conflict"].as_bool().unwrap_or(false).then_some(detail);
@@ -738,6 +795,130 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), Stri
         }
     }
     Ok(())
+}
+
+/// `slots` are a version, and the current state grew from it or no branch that waits for a choice did.
+async fn is_settled(s: &common::Server, slots: &Slots) -> bool {
+    let Some(id) = version_with(s, slots).await else {
+        return false;
+    };
+    let grew_from = async |version: &str| {
+        let mut conn = s.state.db.acquire().await.unwrap();
+        version == id || known::ancestors(&mut conn, version).await.unwrap().contains(&id)
+    };
+    let (head, open) = state(&s.game(GAME).await);
+    if let Some(head) = head.as_str()
+        && grew_from(head).await
+    {
+        return true;
+    }
+    for branch in open {
+        if grew_from(&branch).await {
+            return false;
+        }
+    }
+    true
+}
+
+/// The PCs whose disk holds their base, one the server can load: `(pc, base, disk)`. It never goes
+/// once the server knows that the PC holds it (`in_use_is_kept`).
+async fn held_bases(w: &World) -> Vec<(usize, String, Slots)> {
+    let mut held = vec![];
+    for (p, pc) in w.pcs.iter().enumerate() {
+        let Some(base) = pc.agent.store.base(GAME).await.unwrap() else {
+            continue;
+        };
+        let slots = pc.read_slots();
+        if is_live(&w.server, &base.version).await
+            && version_with(&w.server, &slots).await == Some(base.version.clone())
+        {
+            held.push((p, base.version, slots));
+        }
+    }
+    held
+}
+
+async fn mirrored(s: &common::Server) -> Option<Mirrored> {
+    let db = &s.state.db;
+    let (head, ..) = head(s).await?;
+    let versions = sqlx::query_as("SELECT id, branch FROM versions").fetch_all(db);
+    let open: Vec<(String,)> = sqlx::query_as("SELECT version FROM conflicts WHERE resolved_at IS NULL")
+        .fetch_all(db)
+        .await
+        .unwrap();
+    Some(Mirrored {
+        head,
+        versions: versions.await.unwrap(),
+        open: open.into_iter().map(|(id,)| id).collect(),
+    })
+}
+
+/// Leaves of the server what `mirror::restore` brings back: the versions of then with their marks,
+/// and the current state. What retention removed since is gone from the mirror as well.
+async fn rebuild(w: &mut World) {
+    let Some(m) = &w.mirror else { return };
+    if !is_there(&w.server, &m.head).await {
+        return;
+    }
+    let before = server_contents(&w.server, GAME).await;
+    let mut held = vec![];
+    for pc in &w.pcs {
+        let slots = pc.read_slots();
+        held.push(version_with(&w.server, &slots).await.map(|_| slots));
+    }
+    let mut tx = w.server.state.db.begin().await.unwrap();
+    let ids: Vec<&String> = m.versions.iter().map(|(id, _)| id).collect();
+    let ids = serde_json::to_string(&ids).unwrap();
+    for query in [
+        "DELETE FROM device_bases WHERE ?1 != ''",
+        "DELETE FROM alerts WHERE ?1 != ''",
+        "DELETE FROM conflicts WHERE ?1 != ''",
+        "DELETE FROM versions WHERE id NOT IN (SELECT value FROM json_each(?1))",
+        "DELETE FROM removed_versions WHERE id NOT IN (SELECT value FROM json_each(?1))",
+        "UPDATE versions SET deleted_at = NULL WHERE ?1 != ''",
+    ] {
+        sqlx::query(query).bind(&ids).execute(&mut *tx).await.unwrap();
+    }
+    for (id, branch) in &m.versions {
+        sqlx::query("UPDATE versions SET branch = ? WHERE id = ?")
+            .bind(branch)
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    for id in &m.open {
+        sqlx::query(
+            "INSERT INTO conflicts (version, game, device, created_at)
+             SELECT id, game, device, created_at FROM versions WHERE id = ?",
+        )
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    sqlx::query("UPDATE games SET head = ? WHERE id = ?")
+        .bind(&m.head)
+        .bind(GAME)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let after = server_contents(&w.server, GAME).await;
+    w.written
+        .retain(|content| after.contains(content) || !before.contains(content));
+    for (p, slots) in held.into_iter().enumerate() {
+        w.only_here[p] = match slots {
+            Some(slots) if version_with(&w.server, &slots).await.is_none() => Some(slots),
+            Some(_) => None,
+            // Lost already when the server was rebuilt before.
+            None => w.only_here[p]
+                .take()
+                .filter(|slots| *slots == w.pcs[p].read_slots()),
+        };
+    }
+    w.passes = passes(&w.pcs);
 }
 
 /// A new pass over the games for every PC.

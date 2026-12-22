@@ -3,8 +3,8 @@
 use std::time::Duration;
 
 use spielstand_protocol::{
-    AgentSettings, BackupOnlyRequest, BaseReport, CustomGame, DeviceReport, HeadsResponse, KnownRequest,
-    KnownResponse, OverwriteReport, OwnPrefixChoice, PairRequest, PairResponse, PresenceReport,
+    AgentSettings, BackupOnlyRequest, BaseReport, CustomGame, DeviceReport, ErrorCode, HeadsResponse,
+    KnownRequest, KnownResponse, OverwriteReport, OwnPrefixChoice, PairRequest, PairResponse, PresenceReport,
     PromoteOutcome, PromoteRequest, UploadManifest, VersionMeta, paths,
 };
 
@@ -31,6 +31,8 @@ fn framed_prefix(meta: &UploadManifest) -> anyhow::Result<Vec<u8>> {
 #[derive(Debug)]
 pub struct Refused {
     pub status: u16,
+    /// `None` for an answer of something else (a proxy), or a code only a newer agent knows.
+    pub code: Option<ErrorCode>,
     pub message: String,
 }
 
@@ -48,11 +50,25 @@ async fn ok(res: reqwest::Response) -> anyhow::Result<reqwest::Response> {
     }
     let status = res.status().as_u16();
     let text = res.text().await.unwrap_or_default();
-    let message = serde_json::from_str::<serde_json::Value>(&text)
-        .ok()
-        .and_then(|v| v["error"].as_str().map(str::to_string))
-        .unwrap_or(text);
-    Err(Refused { status, message }.into())
+    let body = serde_json::from_str::<serde_json::Value>(&text).unwrap_or_default();
+    let code = serde_json::from_value(body["code"].clone()).ok();
+    let message = body["error"].as_str().map_or(text, str::to_string);
+    Err(Refused {
+        status,
+        code,
+        message,
+    }
+    .into())
+}
+
+/// What a version is to the server.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Standing {
+    /// It has it, in the trash at least.
+    There,
+    /// It had it once: the current state left it behind.
+    Gone,
+    NeverKnown,
 }
 
 impl Client {
@@ -110,6 +126,18 @@ impl Client {
             .send()
             .await?;
         Ok(ok(res).await?.json().await?)
+    }
+
+    /// Whether the server has version `id`. One too old to tell is taken to have had it.
+    pub async fn standing(&self, id: &str) -> anyhow::Result<Standing> {
+        match self.meta(id).await {
+            Ok(_) => Ok(Standing::There),
+            Err(e) => match e.downcast_ref::<Refused>() {
+                Some(r) if r.code == Some(ErrorCode::VersionNeverKnown) => Ok(Standing::NeverKnown),
+                Some(r) if r.status == 404 => Ok(Standing::Gone),
+                _ => Err(e),
+            },
+        }
     }
 
     pub async fn promote(&self, id: &str, expected_head: Option<&str>) -> anyhow::Result<PromoteOutcome> {

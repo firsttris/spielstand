@@ -26,6 +26,7 @@ pub mod journal;
 pub mod listings;
 pub mod locks;
 pub mod lookup;
+mod lost;
 pub mod origin;
 pub mod outbox;
 pub mod pace;
