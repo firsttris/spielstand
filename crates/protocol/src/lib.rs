@@ -25,11 +25,13 @@ mod covers;
 mod errors;
 mod settings;
 mod ui;
+mod upload;
 pub use conflict::*;
 pub use covers::*;
 pub use errors::*;
 pub use settings::*;
 pub use ui::*;
+pub use upload::*;
 
 shared! {
     /// Why a version was made. Shown as the label in the timeline.

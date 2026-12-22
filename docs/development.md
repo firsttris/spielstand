@@ -79,6 +79,9 @@ docker/       the image: server, agent binaries, rclone
   `UPDATE games SET head = ? WHERE id = ? AND head IS ?`; anything else becomes a branch. The web
   UI's choices and loads send back what the page showed (`SeenState`: head and open branches) and
   move the head the same way (`continue_from`); "keep mine" on a PC closes only that PC's conflicts.
+  An upload begins with an `UploadManifest`: the version and `setAside`, with which the agent marks what
+  waited in its outbox when a person loaded another version; such an upload is stored and moves
+  nothing.
   Before publication, `server/src/upload_validation.rs` checks every upload, including repeats,
   against its manifest. Only an upload that is wrong itself is a 4xx, after which the agent packs the
   saves again; trouble of the server (a full disk) is a 5xx, and the agent sends the same package later. Validation streams file contents, caps decoder history at 64 MiB and
@@ -161,7 +164,8 @@ with only the files and the database in common; uploads, and the question whethe
 state, can fail while it answers everything else; a step that changes a disk must leave it with the server's current state, and none
 may change it while the game runs. It also clicks the web UI's conflict chooser, sometimes on a
 view that is out of date: a choice or "keep both" must go through exactly when nothing changed
-since, and "keep both" must hold each file as the side that changed it. In between, retention
+since, and "keep both" must hold each file as the side that changed it. Versions are loaded by hand in
+between: what the PC had not sent by then must never be the current state or a choice again. In between, retention
 removes versions and older saves come back: only retention may take a state away, never one in use,
 and an older save becomes the current state only through a play session or a person's choice.
 CI runs 64 histories, a nightly job 3000.

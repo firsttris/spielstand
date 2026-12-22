@@ -92,6 +92,9 @@ Loading means *continue from here*: the loaded version becomes the current state
 play next builds on it. If a PC uploaded a new state after the page was shown, nothing is loaded
 and the page says so: look at the new state first.
 
+- What the PC had and could not upload yet arrives later as a version, and nothing more: the loaded
+  one stays the current state, and there is no conflict about it. (A server older than the agent
+  still treats it like any upload.)
 - In *Synchronize* mode every other PC follows it, each backing up its own state first.
 - In *Back up only* mode only the chosen PC changes.
 

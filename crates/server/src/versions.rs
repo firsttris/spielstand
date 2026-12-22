@@ -160,11 +160,13 @@ async fn resolve_conflicts(
     Ok(())
 }
 
-/// Stores an uploaded version from `device` and moves the head if its parent is the head.
+/// Stores an uploaded version from `device` and moves the head if its parent is the head, unless
+/// the device `set_aside` that state for another one.
 pub async fn upload(
     state: &AppState,
     device: &str,
     mut version: NewVersion,
+    set_aside: bool,
     received: blobs::Received,
 ) -> ApiResult<UploadOutcome> {
     version.meta.device = device.to_string();
@@ -197,8 +199,10 @@ pub async fn upload(
         status,
         held,
         overwritten,
-    } = placement::place(&mut tx, device, &version.meta).await?;
-    set_base(&mut tx, device, &game, &held).await?;
+    } = placement::place(&mut tx, device, &version.meta, set_aside).await?;
+    if let Some(held) = held {
+        set_base(&mut tx, device, &game, &held).await?;
+    }
     tx.commit().await?;
 
     let text = match status {

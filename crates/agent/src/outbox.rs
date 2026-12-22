@@ -6,7 +6,7 @@
 
 use std::{collections::BTreeSet, future::Future, io, path::PathBuf, time::Duration};
 
-use spielstand_protocol::{UploadStatus, VersionMeta};
+use spielstand_protocol::{UploadManifest, UploadStatus, VersionMeta};
 
 use crate::{agent::Agent, client::Refused, expiry, status::Work, store::Pending};
 
@@ -113,7 +113,12 @@ impl Agent {
             self.store.forget_refused(&pending.meta).await?;
             return Ok(Try::Dropped);
         };
-        let outcome = match self.in_time(self.client.upload(&pending.meta, &package)).await {
+        // Asked right before: a load by hand may have set it aside since the outbox was read.
+        let manifest = UploadManifest {
+            meta: pending.meta.clone(),
+            set_aside: self.store.is_set_aside(&pending.meta.id).await?,
+        };
+        let outcome = match self.in_time(self.client.upload(manifest, &package)).await {
             Ok(outcome) => outcome,
             Err(e) if is_invalid_package(&e) => {
                 self.refused(pending, &e).await?;

@@ -11,7 +11,7 @@ use std::{
 };
 
 use futures::{Stream, StreamExt};
-use spielstand_protocol::{UploadOutcome, VersionMeta, paths};
+use spielstand_protocol::{UploadManifest, UploadOutcome, paths};
 use tokio::io::AsyncWriteExt;
 
 use super::{Client, framed_prefix, ok};
@@ -96,8 +96,13 @@ where
 }
 
 impl Client {
-    pub async fn upload(&self, meta: &VersionMeta, blob: &Path) -> anyhow::Result<UploadOutcome> {
-        let prefix = framed_prefix(meta)?;
+    /// Sends a version with its package; given only the version, it is this PC's state.
+    pub async fn upload(
+        &self,
+        manifest: impl Into<UploadManifest>,
+        blob: &Path,
+    ) -> anyhow::Result<UploadOutcome> {
+        let prefix = framed_prefix(&manifest.into())?;
         let file = tokio::fs::File::open(blob).await?;
         let body = futures::stream::once(async move { Ok::<_, std::io::Error>(bytes::Bytes::from(prefix)) })
             .chain(tokio_util::io::ReaderStream::new(file));

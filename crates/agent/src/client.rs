@@ -5,7 +5,7 @@ use std::time::Duration;
 use spielstand_protocol::{
     AgentSettings, BackupOnlyRequest, BaseReport, CustomGame, DeviceReport, HeadsResponse, KnownRequest,
     KnownResponse, OverwriteReport, OwnPrefixChoice, PairRequest, PairResponse, PresenceReport,
-    PromoteOutcome, PromoteRequest, VersionMeta, paths,
+    PromoteOutcome, PromoteRequest, UploadManifest, VersionMeta, paths,
 };
 
 mod transfer;
@@ -20,7 +20,7 @@ pub struct Client {
     pub patience: Patience,
 }
 
-fn framed_prefix(meta: &VersionMeta) -> anyhow::Result<Vec<u8>> {
+fn framed_prefix(meta: &UploadManifest) -> anyhow::Result<Vec<u8>> {
     let json = serde_json::to_vec(meta)?;
     let mut out = (json.len() as u32).to_be_bytes().to_vec();
     out.extend(json);

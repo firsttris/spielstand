@@ -49,10 +49,11 @@ impl Agent {
         let _loading = self.status.busy(Work::Load(game.to_string()));
         let blob = self.blob_for(&meta).await?;
         let mut left = ATTEMPTS;
+        let mut set_aside = vec![];
         let written = loop {
             left -= 1;
             let written = self
-                .back_up_and_write(&meta, &blob, prefix.as_deref(), mode, cause)
+                .back_up_and_write(&meta, &blob, prefix.as_deref(), (mode, cause), &mut set_aside)
                 .await;
             let changed = written
                 .as_ref()
@@ -62,6 +63,7 @@ impl Agent {
             }
         };
         if let Err(e) = written {
+            self.store.take_up_again(&set_aside).await?;
             // Nothing is wrong with a game that runs.
             if gate::refusal(&e).is_none() {
                 self.set_problem(
@@ -81,13 +83,17 @@ impl Agent {
         meta: &VersionMeta,
         blob: &Path,
         prefix: Option<&Path>,
-        mode: Mode,
-        cause: Cause,
+        (mode, cause): (Mode, Cause),
+        set_aside: &mut Vec<String>,
     ) -> anyhow::Result<()> {
         let game = &meta.game;
         let made = self.snapshot(game, Trigger::BeforeRestore, None).await?;
         if made.is_some() && cause == Cause::FastForward {
             return Err(Refusal::Changed.into());
+        }
+        if cause == Cause::Chosen {
+            // Before the files change: it can be sent at any moment, also by another process.
+            set_aside.extend(self.store.set_aside(game).await?);
         }
         let previous = match made {
             Some(meta) => Some(meta),

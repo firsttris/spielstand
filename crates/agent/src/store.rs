@@ -12,7 +12,7 @@ use std::{
 };
 
 use chrono::{SecondsFormat, Utc};
-use spielstand_protocol::VersionMeta;
+use spielstand_protocol::{UploadManifest, VersionMeta};
 use sqlx::{
     SqliteExecutor,
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions},
@@ -196,6 +196,43 @@ impl Store {
         Ok(())
     }
 
+    /// A person has a version of `game` loaded: what waits of it is not this PC's state any more
+    /// (see `UploadManifest`). Returns the versions that were until now.
+    pub async fn set_aside(&self, game: &str) -> anyhow::Result<Vec<String>> {
+        let rows: Vec<(String,)> = sqlx::query_as(
+            "UPDATE outbox SET meta_json = json_set(meta_json, '$.setAside', json('true'))
+             WHERE game = ? AND json_extract(meta_json, '$.setAside') IS NOT 1 RETURNING id",
+        )
+        .bind(game)
+        .fetch_all(&self.pool)
+        .await?;
+        self.changed();
+        Ok(rows.into_iter().map(|(id,)| id).collect())
+    }
+
+    /// Takes [`Store::set_aside`] back for `versions`: nothing was loaded.
+    pub async fn take_up_again(&self, versions: &[String]) -> anyhow::Result<()> {
+        sqlx::query(
+            "UPDATE outbox SET meta_json = json_remove(meta_json, '$.setAside')
+             WHERE id IN (SELECT value FROM json_each(?))",
+        )
+        .bind(serde_json::to_string(versions)?)
+        .execute(&self.pool)
+        .await?;
+        self.changed();
+        Ok(())
+    }
+
+    pub async fn is_set_aside(&self, id: &str) -> anyhow::Result<bool> {
+        let (aside,): (bool,) = sqlx::query_as(
+            "SELECT EXISTS (SELECT 1 FROM outbox WHERE id = ? AND json_extract(meta_json, '$.setAside') = 1)",
+        )
+        .bind(id)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(aside)
+    }
+
     /// What waits for upload, in the order it was made: a version comes after its parent. Not by
     /// id, which starts with the time of a clock that may have been set back in between.
     pub async fn pending(&self) -> anyhow::Result<Vec<Pending>> {
@@ -227,8 +264,8 @@ impl Store {
         Ok(n)
     }
 
-    /// Forgets a version the server refused, or whose package is gone: out of the outbox, its later versions that are
-    /// still waiting point to its parent instead, and when the disk was based on it, the game
+    /// Forgets a version the server refused, or whose package is gone: out of the outbox, its
+    /// later versions that are still waiting point to its parent instead, and when the disk was based on it, the game
     /// is based on that parent again (an empty version: on nothing) with an empty content hash,
     /// which no disk matches, so the next snapshot packs the save files anew.
     pub async fn forget_refused(&self, refused: &VersionMeta) -> anyhow::Result<()> {
@@ -246,11 +283,11 @@ impl Store {
             .fetch_all(&mut *tx)
             .await?;
         for (id, json) in rows {
-            let mut meta: VersionMeta = serde_json::from_str(&json)?;
-            if meta.parent.as_deref() == Some(refused.id.as_str()) {
-                meta.parent = refused.parent.clone();
+            let mut waiting: UploadManifest = serde_json::from_str(&json)?;
+            if waiting.meta.parent.as_deref() == Some(refused.id.as_str()) {
+                waiting.meta.parent = refused.parent.clone();
                 sqlx::query("UPDATE outbox SET meta_json = ? WHERE id = ?")
-                    .bind(serde_json::to_string(&meta)?)
+                    .bind(serde_json::to_string(&waiting)?)
                     .bind(&id)
                     .execute(&mut *tx)
                     .await?;

@@ -16,7 +16,8 @@
 //!
 //! Old versions are also removed in between, at once or after their time in the trash. Only that
 //! may take a state away, never one that is in use, and an older save that comes back never
-//! becomes the current state unless a game wrote it or a person chose it.
+//! becomes the current state unless a game wrote it or a person chose it. A version loaded by hand
+//! is what everything goes on from: what the PC had by then and sends later is no more than kept.
 //!
 //! `SPIELSTAND_SIM_CASES` sets the number of runs (CI: 64, nightly: thousands).
 
@@ -31,8 +32,8 @@ use std::{
 };
 
 use spielstand_agent::{Agent, Choice, Mode, pass::Pass, running};
-use spielstand_protocol::{FileEntry, paths};
-use spielstand_server::gc;
+use spielstand_protocol::{FileEntry, SeenState, paths};
+use spielstand_server::{gc, versions};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Run {
@@ -68,6 +69,9 @@ enum Op {
     PutBackAway(usize, usize),
     /// A session that ends with a state some PC had before: a new game starts with the same bytes.
     StartOver(usize, Choice, usize),
+    /// The person loads a version there is on a PC, in the web UI, whatever that PC could not
+    /// send yet.
+    LoadByHand(usize, usize),
     /// Retention: what is old and not in use goes to the trash, and (if true) out of it for good.
     Retention(bool),
     /// The web UI's conflict chooser is opened (or reloaded) and shows the game as it is now.
@@ -107,6 +111,7 @@ fn op(pcs: usize) -> impl Strategy<Value = Op> {
         1 => (0..pcs).prop_flat_map(|p| slot(p).prop_map(move |s| Op::Missed(p, s))),
         2 => (0..pcs).prop_map(Op::Toggle),
         1 => (0..pcs).prop_map(Op::ToggleUploads),
+        2 => (0..pcs, 0..8usize).prop_map(|(p, k)| Op::LoadByHand(p, k)),
         1 => (0..pcs).prop_map(Op::ToggleKnown),
         2 => (0..pcs).prop_map(Op::Background),
         2 => (0..pcs).prop_map(Op::Observe),
@@ -164,6 +169,8 @@ struct World {
     unobserved: Vec<[Option<String>; SLOTS]>,
     /// Every state a PC was in when its agent looked.
     states: Vec<Slots>,
+    /// Versions a PC had not sent when it loaded another one by hand.
+    set_aside: BTreeSet<String>,
     /// What the conflict chooser shows: the game's detail when it was opened.
     shown: Option<serde_json::Value>,
 }
@@ -231,14 +238,14 @@ impl World {
         Ok(())
     }
 
-    /// Runs an agent step. What was on the disk has to be kept from then on. Afterwards the disk
-    /// is the same, or, in sync mode, holds the server's current state.
-    async fn agent_step<F, Fut>(
+    /// Runs an agent step, whatever it does to the disk. What was on it before, which this
+    /// returns, has to be kept from then on.
+    async fn kept_step<F, Fut>(
         &mut self,
         (p, process): (usize, Process),
         label: &str,
         step: F,
-    ) -> Result<(), String>
+    ) -> Result<Slots, String>
     where
         F: FnOnce(Agent) -> Fut,
         Fut: std::future::Future<Output = Result<(), String>>,
@@ -262,6 +269,25 @@ impl World {
         in_use_is_kept(&self.server)
             .await
             .map_err(|e| format!("{label}: {e}"))?;
+        set_aside_changes_nothing(&self.server, &self.set_aside)
+            .await
+            .map_err(|e| format!("{label}: {e}"))?;
+        Ok(before)
+    }
+
+    /// [`World::kept_step`], after which the disk is the same, or, in sync mode, holds the server's
+    /// current state.
+    async fn agent_step<F, Fut>(
+        &mut self,
+        (p, process): (usize, Process),
+        label: &str,
+        step: F,
+    ) -> Result<(), String>
+    where
+        F: FnOnce(Agent) -> Fut,
+        Fut: std::future::Future<Output = Result<(), String>>,
+    {
+        let before = self.kept_step((p, process), label, step).await?;
         let after = self.pcs[p].read_slots();
         if after == before {
             return Ok(());
@@ -271,6 +297,13 @@ impl World {
                 "{label}: backup mode changed pc{p}'s saves from {before:?} to {after:?}"
             ));
         }
+        self.holds_the_head(p)
+            .await
+            .map_err(|e| format!("{label}: pc{p}'s saves went from {before:?} to {after:?}, {e}"))
+    }
+
+    async fn holds_the_head(&self, p: usize) -> Result<(), String> {
+        let after = self.pcs[p].read_slots();
         let head = match head(&self.server).await {
             Some((id, ..)) => files_of(&self.server, &id).await,
             None => BTreeMap::new(),
@@ -285,9 +318,7 @@ impl World {
             .collect();
         match hashes.iter().map(|(n, h)| (*n, h)).eq(expected) {
             true => Ok(()),
-            false => Err(format!(
-                "{label}: pc{p}'s saves went from {before:?} to {after:?}, which is not the head"
-            )),
+            false => Err("which is not the head".into()),
         }
     }
 }
@@ -408,6 +439,7 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), Stri
         written: vec![],
         unobserved: vec![Default::default(); n],
         states: vec![],
+        set_aside: BTreeSet::new(),
         shown: None,
         passes: vec![],
     };
@@ -510,6 +542,10 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), Stri
                 })
                 .await?;
             }
+            Op::LoadByHand(p, k) if w.online[p] => {
+                load_by_hand(&mut w, p, k, &label).await?;
+            }
+            Op::LoadByHand(..) => {}
             Op::Retention(for_good) => {
                 let let_go = retention(&w.server, for_good)
                     .await
@@ -587,6 +623,61 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), Stri
 /// A new pass over the games for every PC.
 fn passes(pcs: &[Pc]) -> Vec<Arc<Pass>> {
     pcs.iter().map(|pc| Arc::new(pc.agent.pass())).collect()
+}
+
+/// "Load this version" in the web UI: the server goes on from it, then the PC loads it, in either
+/// mode.
+async fn load_by_hand(w: &mut World, p: usize, k: usize, label: &str) -> Result<(), String> {
+    let detail = w.server.game(GAME).await;
+    let versions = detail["versions"].as_array().cloned().unwrap_or_default();
+    if versions.is_empty() {
+        return Ok(());
+    }
+    let version = versions[k % versions.len()]["meta"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (now, open_branches) = state(&detail);
+    if now != version.as_str() {
+        let seen = SeenState {
+            head: now.as_str().map(str::to_string),
+            open_branches,
+        };
+        versions::continue_from(&w.server.state, GAME, &version, &seen)
+            .await
+            .map_err(|e| format!("{label}: {e:?}"))?;
+    }
+    // A person may choose one of them after all.
+    w.set_aside.remove(&version);
+    let id = version.clone();
+    w.kept_step((p, Process::Service), label, |a| async move {
+        a.restore_version(GAME, &id).await.map_err(|e| format!("{e:#}"))
+    })
+    .await?;
+    w.holds_the_head(p)
+        .await
+        .map_err(|e| format!("{label}: loaded by hand, {e}"))?;
+    let waiting = w.pcs[p].agent.store.pending().await.unwrap();
+    w.set_aside.extend(waiting.into_iter().map(|v| v.meta.id));
+    Ok(())
+}
+
+/// None of the versions `set_aside` is the current state or a second one to choose from.
+async fn set_aside_changes_nothing(s: &common::Server, set_aside: &BTreeSet<String>) -> Result<(), String> {
+    let head = head(s).await.map(|(id, ..)| id);
+    let open: Vec<(String,)> = sqlx::query_as("SELECT version FROM conflicts WHERE resolved_at IS NULL")
+        .fetch_all(&s.state.db)
+        .await
+        .unwrap();
+    match open
+        .into_iter()
+        .map(|(id,)| id)
+        .chain(head)
+        .find(|id| set_aside.contains(id))
+    {
+        Some(id) => Err(format!("{id} was set aside and counts again")),
+        None => Ok(()),
+    }
 }
 
 /// The PC sends what waits and catches up.

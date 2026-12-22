@@ -12,8 +12,8 @@ use crate::{
 
 pub struct Placed {
     pub status: UploadStatus,
-    /// The version the device's disk now holds.
-    pub held: String,
+    /// The version the device's disk now holds; `None` when the upload does not tell.
+    pub held: Option<String>,
     /// The device lost the state it had to an older or unrelated one; an alert is open.
     pub overwritten: bool,
 }
@@ -21,7 +21,7 @@ pub struct Placed {
 fn placed(status: UploadStatus, held: &str) -> Placed {
     Placed {
         status,
-        held: held.to_string(),
+        held: Some(held.to_string()),
         overwritten: false,
     }
 }
@@ -29,8 +29,24 @@ fn placed(status: UploadStatus, held: &str) -> Placed {
 /// Moves the head to the stored upload `m` if its parent is the head, or by content
 /// (`same_saves`); otherwise keeps it as a branch with an open conflict. Holding the head's
 /// saves, it is `Known`: the server had this state already, and the device holds the head. So it
-/// is with the saves of any other version, unless the game itself wrote them: the head stays.
-pub async fn place(tx: &mut sqlx::SqliteConnection, device: &str, m: &VersionMeta) -> anyhow::Result<Placed> {
+/// is with the saves of any other version, unless the game itself wrote them: the head stays. It
+/// stays as well when the device `set_aside` the state: a person went on from another one.
+pub async fn place(
+    tx: &mut sqlx::SqliteConnection,
+    device: &str,
+    m: &VersionMeta,
+    set_aside: bool,
+) -> anyhow::Result<Placed> {
+    if set_aside && head_hash(tx, &m.game).await?.is_some() {
+        if let Some(seen) = known::seen_before(tx, m).await? {
+            grow_from(tx, m, &seen.version).await?;
+        }
+        return Ok(Placed {
+            status: UploadStatus::Known,
+            held: None,
+            overwritten: false,
+        });
+    }
     if let Some(overwritten) = place_seen_before(tx, device, m).await? {
         return Ok(Placed {
             overwritten,
@@ -54,6 +70,25 @@ pub async fn place(tx: &mut sqlx::SqliteConnection, device: &str, m: &VersionMet
     }
 }
 
+/// The hash of the current state's saves.
+async fn head_hash(tx: &mut sqlx::SqliteConnection, game: &str) -> anyhow::Result<Option<String>> {
+    let head: Option<(String,)> =
+        sqlx::query_as("SELECT v.content_hash FROM games g JOIN versions v ON v.id = g.head WHERE g.id = ?")
+            .bind(game)
+            .fetch_optional(&mut *tx)
+            .await?;
+    Ok(head.map(|(hash,)| hash))
+}
+
+async fn grow_from(tx: &mut sqlx::SqliteConnection, m: &VersionMeta, parent: &str) -> anyhow::Result<()> {
+    sqlx::query("UPDATE versions SET parent = ? WHERE id = ?")
+        .bind(parent)
+        .bind(&m.id)
+        .execute(&mut *tx)
+        .await?;
+    Ok(())
+}
+
 /// Saves another version held before, brought by something else than the game, are that state
 /// again: the upload takes its place in the history, next to the version it equals, and moves no
 /// head. Were its parent the state it replaced, everything would take it for progress on that
@@ -64,23 +99,17 @@ async fn place_seen_before(
     device: &str,
     m: &VersionMeta,
 ) -> anyhow::Result<Option<bool>> {
-    let head: Option<(String,)> =
-        sqlx::query_as("SELECT v.content_hash FROM games g JOIN versions v ON v.id = g.head WHERE g.id = ?")
-            .bind(&m.game)
-            .fetch_optional(&mut *tx)
-            .await?;
     // Nothing to go back from, or the current state itself.
-    if head.is_none_or(|(hash,)| hash == m.content_hash) {
+    if head_hash(tx, &m.game)
+        .await?
+        .is_none_or(|hash| hash == m.content_hash)
+    {
         return Ok(None);
     }
     let Some(seen) = known::seen_before(tx, m).await? else {
         return Ok(None);
     };
-    sqlx::query("UPDATE versions SET parent = ? WHERE id = ?")
-        .bind(&seen.version)
-        .bind(&m.id)
-        .execute(&mut *tx)
-        .await?;
+    grow_from(tx, m, &seen.version).await?;
     // Only a state the server still has can be put back.
     match seen.lost {
         Some(lost) if known::keep(tx, &lost).await? => {
