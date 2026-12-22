@@ -6,6 +6,8 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::steam::{library_of, split_at_game};
+
 /// The places a device anchors portable paths to.
 #[derive(Clone, Debug, Default)]
 pub struct Anchors {
@@ -75,13 +77,29 @@ pub fn linux_home_to_portable(path: &str) -> String {
     path.to_string()
 }
 
-/// Where a portable path lands on this device; `None` when its store root is unknown here.
+/// Why a portable path has no place on this device.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Unplaced {
+    /// Its anchor means nothing here.
+    Unknown,
+    /// The game's folder is in none of Steam's libraries.
+    NotInstalled(String),
+    /// The game's folder is in several of them.
+    Several(Vec<PathBuf>),
+}
+
+/// Where a portable path lands on this device; `None` when that is unknown or unclear here.
 pub fn from_portable(portable: &str, anchors: &Anchors) -> Option<PathBuf> {
+    place(portable, anchors).ok()
+}
+
+/// [`from_portable`], with the reason when there is no place.
+pub fn place(portable: &str, anchors: &Anchors) -> Result<PathBuf, Unplaced> {
     if let Some(rest) = portable.strip_prefix("<home>") {
-        return Some(anchors.home.join(rest.trim_start_matches('/')));
+        return Ok(anchors.home.join(rest.trim_start_matches('/')));
     }
     if let Some(after) = portable.strip_prefix("<root:") {
-        let (store, rest) = after.split_once('>')?;
+        let (store, rest) = after.split_once('>').ok_or(Unplaced::Unknown)?;
         let rest = rest.trim_start_matches('/');
         let candidates: Vec<&PathBuf> = anchors
             .roots
@@ -89,16 +107,20 @@ pub fn from_portable(portable: &str, anchors: &Anchors) -> Option<PathBuf> {
             .filter(|(s, _)| s == store)
             .map(|(_, root)| root)
             .collect();
+        if let ("steam", false, Some((game, _))) = (store, candidates.is_empty(), split_at_game(rest)) {
+            return library_of(&candidates, game).map(|library| library.join(rest));
+        }
         // Prefer the root where the file's folder already exists (several Steam libraries).
         let existing = candidates
             .iter()
             .find(|root| root.join(rest).parent().is_some_and(Path::exists));
-        return existing.or(candidates.first()).map(|root| root.join(rest));
+        let root = existing.or(candidates.first()).ok_or(Unplaced::Unknown)?;
+        return Ok(root.join(rest));
     }
     if portable.starts_with('<') {
-        return None;
+        return Err(Unplaced::Unknown);
     }
-    Some(PathBuf::from(portable))
+    Ok(PathBuf::from(portable))
 }
 
 /// Paths may only be written below the device's home, a known root or the game's prefix.
