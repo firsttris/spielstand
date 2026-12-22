@@ -18,3 +18,4 @@ cc 232515142b5303585d756745010a6cc589215c2afe37aa5d080f0902298f24d1 # shrinks to
 cc 0a9c452771bb721cca2eed54ef0109f1be25da8f327b9c8a2247a79a41a914e9 # shrinks to a version removed from the server after a load of it was cut off
 cc e33a29815af031e795ed32b22065cf492c145c18d0b1e696ea69114b4b70fb8b # shrinks to "keep both" of two states whose ancestor is in the trash
 cc a74a250d0ec2ce3f960ca819f00d4a27143c4e27877b888518d82e37fb554f6f # shrinks to half a load of a version that retention removed before it was settled
+cc b962a472f465d688935f9d81fd7dd09fe2ea50f60adb1b539894b4d61929006c # shrinks to (mode, n, in_step, ops) = (Sync, 2, true, [PlayAway(0, 0), Mirror, PowerCut(1, 0, Service, None), Rebuild, Play(0, NoAnswer, 0, false), PutBack(0, 43)])

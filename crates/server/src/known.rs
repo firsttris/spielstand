@@ -35,31 +35,42 @@ pub async fn was_left_behind(state: &AppState, version: &str) -> anyhow::Result<
     Ok(false)
 }
 
-/// The versions `device` holds that wait for a choice: another PC uploaded that state, or played on
-/// from it, and the current state did not grow from it.
+/// The versions `device` holds that wait for a choice, also if another PC uploaded them.
 pub async fn held_open(conn: &mut SqliteConnection, device: &str) -> anyhow::Result<Vec<String>> {
-    let rows: Vec<(String, Option<String>, String)> = sqlx::query_as(
-        "SELECT b.version, g.head, c.version FROM device_bases b
-         JOIN conflicts c ON c.game = b.game AND c.resolved_at IS NULL
-         JOIN games g ON g.id = b.game WHERE b.device = ?",
+    let bases: Vec<(String, String)> = sqlx::query_as(
+        "SELECT game, version FROM device_bases b WHERE device = ? AND EXISTS (
+             SELECT 1 FROM conflicts c WHERE c.game = b.game AND c.resolved_at IS NULL)",
     )
     .bind(device)
     .fetch_all(&mut *conn)
     .await?;
     let mut held = vec![];
-    for (base, head, open) in rows {
-        if held.contains(&base) || !grew_from(conn, &open, &base).await? {
-            continue;
-        }
-        let followed = match head {
-            Some(head) => grew_from(conn, &head, &base).await?,
-            None => false,
-        };
-        if !followed {
+    for (game, base) in bases {
+        if waits_for_choice(conn, &game, &base).await? {
             held.push(base);
         }
     }
     Ok(held)
+}
+
+/// A state still to choose is `version` or was played on from it, and the current state did not
+/// grow from it.
+async fn waits_for_choice(conn: &mut SqliteConnection, game: &str, version: &str) -> anyhow::Result<bool> {
+    let head: Option<(String,)> = sqlx::query_as("SELECT head FROM games WHERE id = ? AND head IS NOT NULL")
+        .bind(game)
+        .fetch_optional(&mut *conn)
+        .await?;
+    if let Some((head,)) = head
+        && grew_from(conn, &head, version).await?
+    {
+        return Ok(false);
+    }
+    for open in crate::versions::open_branches(conn, game).await? {
+        if grew_from(conn, &open, version).await? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// `version` is `from`, or has it among its ancestors.
@@ -117,7 +128,6 @@ enum Place {
 /// A version that holds (or held) the saves asked for.
 struct Candidate {
     id: String,
-    open: bool,
     place: Place,
     ancestors: Vec<String>,
     /// It grew from the base, or from the saves the base holds.
@@ -132,13 +142,12 @@ async fn candidates(
     hash: &str,
     base: Option<&str>,
 ) -> anyhow::Result<Vec<Candidate>> {
-    let rows: Vec<(String, bool, i64)> = sqlx::query_as(
-        "SELECT id, open, place FROM (
-             SELECT v.id, v.created_at, v.deleted_at IS NOT NULL AS place,
-                 EXISTS (SELECT 1 FROM conflicts c WHERE c.version = v.id AND c.resolved_at IS NULL) AS open
+    let rows: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT id, place FROM (
+             SELECT v.id, v.created_at, v.deleted_at IS NOT NULL AS place
              FROM versions v WHERE v.game = ? AND v.content_hash = ? AND v.trigger != 'import'
              UNION ALL
-             SELECT r.id, '', 2, 0 FROM removed_versions r WHERE r.game = ? AND r.content_hash = ?
+             SELECT r.id, '', 2 FROM removed_versions r WHERE r.game = ? AND r.content_hash = ?
          ) ORDER BY place, created_at DESC",
     )
     .bind(game)
@@ -152,7 +161,7 @@ async fn candidates(
         None => None,
     };
     let mut found = vec![];
-    for (id, open, place) in rows {
+    for (id, place) in rows {
         let ancestors = ancestors(conn, &id).await?;
         let newer = base.is_none_or(|base| ancestors.iter().any(|a| a == base))
             || holds_saves(conn, &ancestors, base_hash.as_deref()).await?;
@@ -163,7 +172,6 @@ async fn candidates(
         };
         found.push(Candidate {
             id,
-            open,
             place,
             ancestors,
             newer,
@@ -229,7 +237,7 @@ pub async fn known(state: &AppState, req: &KnownRequest) -> anyhow::Result<Known
     Ok(KnownResponse {
         version: Some(answer.id.clone()),
         descends_from_base: found.iter().any(|c| c.newer) || Some(answer.id.as_str()) == base,
-        is_open_branch: answer.open,
+        is_open_branch: waits_for_choice(&mut conn, &req.game, &answer.id).await?,
     })
 }
 

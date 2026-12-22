@@ -261,6 +261,32 @@ async fn a_lost_state_on_two_pcs_is_replaced_on_neither() {
     assert_eq!(b.read_save().as_deref(), Some("newer still"));
 }
 
+/// The other PC comes back only after the first one played on from the lost state.
+#[tokio::test]
+async fn a_pc_that_comes_later_keeps_the_lost_state_too() {
+    let (lost, m) = (server().await, Mirror::new());
+    let (a, b) = (pc(&lost, "desktop", false).await, pc(&lost, "deck", false).await);
+    a.write_save("old");
+    sync(&a.agent, Mode::Background).await;
+    m.copy(&lost).await;
+    a.write_save("newest");
+    sync(&a.agent, Mode::Background).await;
+    sync(&b.agent, Mode::Background).await;
+    assert_eq!(b.read_save().as_deref(), Some("newest"));
+    let s = m.rebuild().await;
+    let agent_a = paired_again(&s, &a).await;
+    sync(&agent_a, Mode::Background).await;
+    a.write_save("newer still");
+    sync(&agent_a, Mode::Background).await;
+
+    let agent_b = paired_again(&s, &b).await;
+    for _ in 0..2 {
+        let outcome = sync(&agent_b, Mode::Background).await;
+        assert!(matches!(outcome, Outcome::Conflict { .. }), "{outcome:?}");
+        assert_eq!(b.read_save().as_deref(), Some("newest"));
+    }
+}
+
 /// Only one older version is missing in the mirror (its files were damaged); the current state,
 /// which grew from it, is there. A PC that still has the older one is behind, not apart.
 #[tokio::test]
