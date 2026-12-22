@@ -9,6 +9,7 @@ use chrono::{Duration, Utc};
 use common::*;
 use reqwest::Method;
 use serde_json::{Value, json};
+use spielstand_core::retention::Policy;
 use spielstand_protocol::{KnownResponse, Trigger, UploadOutcome, UploadStatus, VersionMeta, paths};
 use spielstand_server::{db, gc, versions};
 
@@ -349,4 +350,64 @@ async fn a_removed_version_sent_again_does_not_descend_from_itself() {
         .await
         .unwrap();
     assert_eq!(up, [v[0].id.clone()]);
+}
+
+/// The deck was away while the desktop played on for months, and retention thinned that out.
+#[tokio::test]
+async fn the_play_time_of_a_side_counts_removed_versions_too() {
+    let s = start().await;
+    let (a, deck) = (s.pair("desktop").await, s.pair("deck").await);
+    let v = chain(&s, &a, &["one", "two", "three", "four"]).await;
+    hold(&s, &deck, &v[0].id).await;
+    save(&s, &deck, "other two", Some(&v[0].id), Trigger::Session).await;
+    let before = s.detail(DETAIL).await["conflictView"]["sides"].clone();
+    assert_eq!(before[0]["playedSeconds"], 180);
+    purge(&s, &v[1].id).await;
+    purge(&s, &v[2].id).await;
+    assert_eq!(s.detail(DETAIL).await["conflictView"]["sides"], before);
+}
+
+/// The PC's report of what it holds got lost, so the server did not know that it needs `lost`.
+#[tokio::test]
+async fn an_overwritten_state_in_the_trash_is_reported_and_comes_out_of_it() {
+    let s = start().await;
+    let (a, deck) = (s.pair("desktop").await, s.pair("deck").await);
+    let v = chain(&s, &a, &["one", "two", "three"]).await;
+    trash(&s, &v[1].id, 1).await;
+    let report = json!({ "game": GAME, "lost": v[1].id, "found": v[0].id });
+    let res = s
+        .agent(&deck, Method::POST, paths::OVERWRITES)
+        .json(&report)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), 200);
+    assert_eq!(
+        alerts(&s.detail(DETAIL).await),
+        [(v[1].id.as_str(), v[0].id.as_str())]
+    );
+    assert!(is_live(&s, &v[1].id).await, "the alert offers to load it");
+}
+
+/// Servers before did not protect the state an open alert offers: it can be in the trash of their
+/// database, where it is neither shown nor ever removed.
+#[tokio::test]
+async fn what_is_in_use_but_in_the_trash_comes_out_of_it() {
+    let s = start().await;
+    let a = s.pair("desktop").await;
+    let v = chain(&s, &a, &["one", "two", "three", "four"]).await;
+    let report = json!({ "game": GAME, "lost": v[1].id, "found": v[0].id });
+    let res = s
+        .agent(&a, Method::POST, paths::OVERWRITES)
+        .json(&report)
+        .send()
+        .await
+        .unwrap();
+    assert!(res.status().is_success());
+    for old in &v[..3] {
+        trash(&s, &old.id, gc::TRASH_DAYS - 1).await;
+    }
+    gc::trash_expired(&s.state, Policy::default()).await.unwrap();
+    assert!(is_live(&s, &v[1].id).await, "the alert offers to load it");
+    assert!(!is_live(&s, &v[2].id).await, "nothing needs it");
 }

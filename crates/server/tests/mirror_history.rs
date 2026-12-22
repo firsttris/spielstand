@@ -174,3 +174,23 @@ async fn an_earlier_current_state_that_was_removed_is_not_offered() {
     let told = earlier_states(&fresh.state, m.remote.as_ref()).await.unwrap();
     assert!(told.is_empty(), "it cannot be loaded: {told:?}");
 }
+
+#[tokio::test]
+async fn a_restored_server_knows_the_play_time_of_removed_versions() {
+    let (s, _, m, v1, v2) = mirrored().await;
+    let deck = s.pair("deck").await;
+    let a = s.pair("laptop").await;
+    save(&s, &a, GAME, "three", Some(&v2.id)).await;
+    save(&s, &deck, GAME, "other two", Some(&v1.id)).await;
+    let before = s.detail(DETAIL).await["conflictView"]["sides"].clone();
+    assert_eq!(before[0]["playedSeconds"], 120);
+    sqlx::query("DELETE FROM device_bases")
+        .execute(&s.state.db)
+        .await
+        .unwrap();
+    remove_for_good(&s, &m, &v2.id).await;
+    m.sync(&s).await.unwrap();
+    let fresh = start().await;
+    m.restore(&fresh).await.unwrap();
+    assert_eq!(fresh.detail(DETAIL).await["conflictView"]["sides"], before);
+}
