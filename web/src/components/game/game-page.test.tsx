@@ -246,6 +246,19 @@ describe("the target PC", () => {
     expect(server.sent[0]?.body).toMatchObject({ device: "id-Deck", version: "v2" });
   });
 
+  it("is one that is connected now, not one that was when the devices were last read", async () => {
+    server.game = game(versions);
+    server.devices = [pc("Desk"), pc("Deck")];
+    const navigate = await open();
+    await navigate("/games");
+    server.devices = [pc("Desk", off), pc("Deck")];
+    await wait(60_000);
+    await navigate("/games/G");
+    await wait(50);
+    expect(target().textContent).toContain("Deck");
+    expect(loadButton().disabled).toBe(false);
+  });
+
   it("does not change where a version was sent", async () => {
     server.game = game(versions);
     server.devices = [pc("Desk"), pc("Deck")];
