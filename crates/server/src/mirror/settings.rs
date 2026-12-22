@@ -2,16 +2,19 @@
 //! prefixes. Without it a rebuilt server would sync the games that were only to be backed up.
 //! A file of its own, so damage to it costs nothing else.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
-use spielstand_core::custom;
+use serde_json::Value;
+use spielstand_core::{custom, pack};
 use spielstand_protocol::{CustomGame, SaveMode};
 
-use super::{Remote, state};
-use crate::{app::AppState, db, importer::IMPORT_DEVICE, modes};
+use super::{Remote, kept, state};
+use crate::{app::AppState, db, importer::IMPORT_DEVICE, keep_both, modes};
 
 const SETTINGS: &str = "_state/settings.json";
+/// The hash of the settings this server last wrote to or restored from the mirror.
+const KNOWN: &str = "mirrored_settings";
 
 #[derive(Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -43,8 +46,9 @@ struct MirroredDevice {
 
 async fn devices(state: &AppState) -> anyhow::Result<BTreeMap<String, MirroredDevice>> {
     let rows: Vec<(String, String, Option<String>, String)> =
-        sqlx::query_as("SELECT id, name, removed_at, game_folders FROM devices WHERE id != ?")
+        sqlx::query_as("SELECT id, name, removed_at, game_folders FROM devices WHERE id NOT IN (?, ?)")
             .bind(IMPORT_DEVICE)
+            .bind(keep_both::DEVICE)
             .fetch_all(&state.db)
             .await?;
     let choices: Vec<(String, String, String)> =
@@ -84,6 +88,42 @@ async fn custom_games(state: &AppState) -> anyhow::Result<Vec<MirroredGame>> {
         .collect())
 }
 
+fn hash(settings: &Value) -> anyhow::Result<String> {
+    Ok(pack::sha256_hex(&serde_json::to_vec(settings)?))
+}
+
+/// Remembers that this server knows the settings with this hash.
+async fn set_known(db: impl sqlx::SqliteExecutor<'_>, hash: &str) -> anyhow::Result<()> {
+    sqlx::query(
+        "INSERT INTO server_settings (key, value) VALUES (?, ?)
+         ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+    )
+    .bind(KNOWN)
+    .bind(hash)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Keeps what the mirror holds if this server neither wrote nor restored it: one from an old
+/// backup would replace newer choices with its own.
+async fn keep_unknown(state: &AppState, remote: &dyn Remote, new: &str) -> anyhow::Result<()> {
+    let files = remote.list_dir(state::DIR).await?;
+    let found: Option<Value> = state::get_json(state, remote, &files, SETTINGS, &mut vec![]).await?;
+    let Some(before) = found else {
+        return Ok(());
+    };
+    let there = hash(&before)?;
+    let known: Option<(String,)> = sqlx::query_as("SELECT value FROM server_settings WHERE key = ?")
+        .bind(KNOWN)
+        .fetch_optional(&state.db)
+        .await?;
+    if there == new || known.is_some_and(|(known,)| known == there) {
+        return Ok(());
+    }
+    kept::keep(state, remote, kept::SETTINGS, &before).await
+}
+
 pub async fn write(state: &AppState, remote: &dyn Remote) -> anyhow::Result<()> {
     let settings = ServerSettings {
         default_mode: modes::default_mode(state).await?,
@@ -91,16 +131,28 @@ pub async fn write(state: &AppState, remote: &dyn Remote) -> anyhow::Result<()> 
         custom_games: custom_games(state).await?,
         devices: devices(state).await?,
     };
-    state::put_json(state, remote, &settings, SETTINGS).await
+    let settings = serde_json::to_value(&settings)?;
+    let new = hash(&settings)?;
+    keep_unknown(state, remote, &new).await?;
+    state::put_json(state, remote, &settings, SETTINGS).await?;
+    set_known(&state.db, &new).await
 }
 
 /// Brings back what is not chosen here yet, all or nothing. Returns what a person has to look at.
 pub async fn restore(state: &AppState, remote: &dyn Remote) -> anyhow::Result<Vec<String>> {
     let files = remote.list_dir(state::DIR).await?;
     let mut damaged = vec![];
-    let found: Option<ServerSettings> =
-        state::get_json(state, remote, &files, SETTINGS, &mut damaged).await?;
-    let Some(settings) = found else {
+    let found: Option<Value> = state::get_json(state, remote, &files, SETTINGS, &mut damaged).await?;
+    let read = found.and_then(|value| {
+        let settings = ServerSettings::deserialize(&value)
+            .inspect_err(|e| {
+                tracing::warn!("mirror: {SETTINGS} is damaged: {e}");
+                damaged.push(SETTINGS.into());
+            })
+            .ok()?;
+        Some((settings, hash(&value)))
+    });
+    let Some((settings, known)) = read else {
         if damaged.is_empty() {
             tracing::warn!(
                 "the mirror was written by an older server and holds no modes and custom games: set them \
@@ -130,33 +182,60 @@ pub async fn restore(state: &AppState, remote: &dyn Remote) -> anyhow::Result<Ve
             Err(e) => problems.push(format!("custom game {}: {e}", custom.game.name)),
         }
     }
+    set_known(&mut *tx, &known?).await?;
     tx.commit().await?;
     Ok(problems)
 }
 
-/// Where a mode is set here and in the mirror (a server from an old backup), nobody can tell
-/// which is newer: backing up only wins, as it never writes to a disk.
+/// The mode after a restore, from what counts here and in the mirror. Of two, nobody can tell
+/// which is newer (a server from an old backup): backing up only wins, as it never writes to a disk.
+fn merged(here: Option<SaveMode>, there: Option<SaveMode>) -> SaveMode {
+    if [here, there].contains(&Some(SaveMode::Backup)) {
+        SaveMode::Backup
+    } else {
+        SaveMode::Sync
+    }
+}
+
+/// Merges the default, and the mode of each game that has one of its own here or in the mirror:
+/// on the side where it has none, it follows the default there.
 async fn restore_modes(tx: &mut sqlx::SqliteConnection, settings: &ServerSettings) -> anyhow::Result<()> {
-    sqlx::query(
-        "INSERT INTO server_settings (key, value) VALUES (?, ?)
-         ON CONFLICT (key) DO UPDATE SET value = excluded.value WHERE excluded.value = ?",
-    )
-    .bind(modes::DEFAULT_MODE)
-    .bind(modes::name(settings.default_mode))
-    .bind(modes::name(SaveMode::Backup))
-    .execute(&mut *tx)
-    .await?;
-    for (game, mode) in &settings.game_modes {
+    let default: Option<(String,)> = sqlx::query_as("SELECT value FROM server_settings WHERE key = ?")
+        .bind(modes::DEFAULT_MODE)
+        .fetch_optional(&mut *tx)
+        .await?;
+    let default = default.map(|(mode,)| modes::parse(&mode));
+    let own: Vec<(String, String)> = sqlx::query_as("SELECT game, mode FROM game_modes")
+        .fetch_all(&mut *tx)
+        .await?;
+    let own: BTreeMap<String, SaveMode> = own
+        .into_iter()
+        .map(|(game, mode)| (game, modes::parse(&mode)))
+        .collect();
+    let games: BTreeSet<&String> = own.keys().chain(settings.game_modes.keys()).collect();
+    for game in games {
+        let there = settings.game_modes.get(game).copied();
+        let mode = merged(
+            own.get(game).copied().or(default),
+            there.or(Some(settings.default_mode)),
+        );
         sqlx::query(
             "INSERT INTO game_modes (game, mode) VALUES (?, ?)
-             ON CONFLICT (game) DO UPDATE SET mode = excluded.mode WHERE excluded.mode = ?",
+             ON CONFLICT (game) DO UPDATE SET mode = excluded.mode",
         )
         .bind(game)
-        .bind(modes::name(*mode))
-        .bind(modes::name(SaveMode::Backup))
+        .bind(modes::name(mode))
         .execute(&mut *tx)
         .await?;
     }
+    sqlx::query(
+        "INSERT INTO server_settings (key, value) VALUES (?, ?)
+         ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+    )
+    .bind(modes::DEFAULT_MODE)
+    .bind(modes::name(merged(default, Some(settings.default_mode))))
+    .execute(&mut *tx)
+    .await?;
     Ok(())
 }
 
@@ -170,6 +249,12 @@ async fn restore_device(
         .bind(&device.name)
         .bind(db::now())
         .bind(&device.removed_at)
+        .execute(&mut *tx)
+        .await?;
+    // One removed since this server's backup was made loses its access here too.
+    sqlx::query("UPDATE devices SET removed_at = ?1, token_hash = NULL WHERE id = ?2 AND ?1 IS NOT NULL AND removed_at IS NULL")
+        .bind(&device.removed_at)
+        .bind(id)
         .execute(&mut *tx)
         .await?;
     sqlx::query("UPDATE devices SET game_folders = ? WHERE id = ? AND game_folders = '[]'")

@@ -26,7 +26,7 @@ use crate::{
     error::{ApiResult, AppError},
     framing,
     importer::IMPORT_DEVICE,
-    known, modes, presence, reports,
+    keep_both, known, modes, presence, reports,
     versions::{self, NewVersion},
 };
 
@@ -177,7 +177,7 @@ async fn rekey_previous(
     };
     let done = sqlx::query(
         "UPDATE devices SET name = ?, hostname = ?, os = ?, agent_version = ?, token_hash = ?, last_seen = ?
-         WHERE id = ? AND id != ? AND (token_hash = ? OR token_hash IS NULL) AND removed_at IS NULL",
+         WHERE id = ? AND id NOT IN (?, ?) AND (token_hash = ? OR token_hash IS NULL) AND removed_at IS NULL",
     )
     .bind(name)
     .bind(&req.hostname)
@@ -187,6 +187,7 @@ async fn rekey_previous(
     .bind(db::now())
     .bind(&previous.device_id)
     .bind(IMPORT_DEVICE)
+    .bind(keep_both::DEVICE)
     .bind(auth::token_hash(&previous.token))
     .execute(&state.db)
     .await?;

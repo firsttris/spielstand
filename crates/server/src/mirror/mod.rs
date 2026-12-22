@@ -20,7 +20,7 @@ use crate::{
     versions::{self, is_version_id},
 };
 
-pub use kept::earlier_states;
+pub use kept::{earlier_settings, earlier_states};
 pub use remotes::{LocalDir, Rclone, Remote, remote};
 pub use restore::restore;
 

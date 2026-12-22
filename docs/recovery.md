@@ -13,6 +13,7 @@ Spielstand/
   _state/server.json                           labels, kept versions, open conflicts, the history of removed versions
   _state/settings.json                         modes, custom games, the PCs with their folders and prefixes
   _state/heads-20261017T093000000Z-….json      an earlier list of current states (rarely there)
+  _state/settings-20261017T093000000Z-….json   earlier settings (rarely there)
 ```
 
 The first three files in `_state` are written again every ten minutes and after every change. A server writes
@@ -24,7 +25,8 @@ copied all the same. With a new, empty mirror, every version is copied again.
 A server started from an old backup of its data folder names the older current states it knows. If the
 mirror names one that server does not know, the previous list is kept first as
 `_state/heads-<time>-….json`; the newest 20 stay. Each is readable as text: the game and the id of the
-version that was current, which is also the name of its file.
+version that was current, which is also the name of its file. Settings that server does not know are
+kept the same way as `_state/settings-<time>-….json`.
 
 Cover art is not in the mirror; it is fetched again ([Cover art](configuration.md#cover-art)). Covers
 you chose by hand are fetched automatically on a rebuilt server, so choose them again if one is
@@ -80,7 +82,8 @@ missing and why:
 
 The command also lists the current states a server from an old backup replaced in the mirror (see
 above). Nothing is missing then: to continue from the earlier state, open the game in the web UI and
-load the version with that time.
+load the version with that time. Earlier settings are listed too: compare the modes in them before you
+pair the PCs.
 
 ## Backing up the server itself
 

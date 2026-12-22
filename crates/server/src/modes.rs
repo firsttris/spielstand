@@ -8,7 +8,7 @@ use crate::{app::AppState, custom_games, db};
 
 pub const DEFAULT_MODE: &str = "default_mode";
 
-fn parse(text: &str) -> SaveMode {
+pub fn parse(text: &str) -> SaveMode {
     serde_json::from_value(serde_json::Value::String(text.into())).unwrap_or_default()
 }
 

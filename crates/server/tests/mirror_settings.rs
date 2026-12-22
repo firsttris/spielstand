@@ -7,7 +7,7 @@ use common::{mirror::*, *};
 use reqwest::Method;
 use serde_json::json;
 use spielstand_protocol::{AgentSettings, CustomGame, PreviousPairing, SaveMode, paths};
-use spielstand_server::{custom_games, importer::IMPORT_DEVICE, modes};
+use spielstand_server::{custom_games, importer::IMPORT_DEVICE, keep_both, mirror, modes};
 
 const OTHER: &str = "Celeste";
 const SETTINGS: &str = "_state/settings.json";
@@ -199,4 +199,142 @@ async fn a_change_wakes_the_mirror() {
         .await
         .unwrap();
     assert!(woken().await);
+}
+
+async fn effective(s: &TestServer) -> SaveMode {
+    modes::mode_of(&s.state, GAME).await.unwrap().0
+}
+
+async fn remove(s: &TestServer, a: &TestAgent) {
+    let res = s
+        .admin(Method::DELETE, &format!("/api/devices/{}", a.device_id))
+        .send()
+        .await
+        .unwrap();
+    assert!(res.status().is_success());
+}
+
+/// The backup has the game on Synchronize; since then it was made to follow the default,
+/// Back up only.
+#[tokio::test]
+async fn a_game_that_followed_a_backup_only_default_is_not_synced_after_a_restore() {
+    let (s, _a, m, _, _) = mirrored().await;
+    let st = &s.state;
+    modes::set_game_mode(st, None, GAME, Some(SaveMode::Sync))
+        .await
+        .unwrap();
+    let old = backup_of(&s).await;
+    modes::set_default_mode(st, SaveMode::Backup).await.unwrap();
+    modes::set_game_mode(st, None, GAME, None).await.unwrap();
+    m.sync(&s).await.unwrap();
+    assert_eq!(effective(&s).await, SaveMode::Backup);
+
+    m.restore(&old).await.unwrap();
+    assert_eq!(effective(&old).await, SaveMode::Backup);
+}
+
+/// The other way round: here the game follows the default, Back up only; the mirror says Synchronize.
+#[tokio::test]
+async fn a_game_only_backed_up_here_by_the_default_stays_so_after_a_restore() {
+    let (s, _a, m, _, _) = mirrored().await;
+    let st = &s.state;
+    modes::set_game_mode(st, None, GAME, Some(SaveMode::Sync))
+        .await
+        .unwrap();
+    m.sync(&s).await.unwrap();
+    modes::set_game_mode(st, None, GAME, None).await.unwrap();
+    modes::set_default_mode(st, SaveMode::Backup).await.unwrap();
+    let old = backup_of(&s).await;
+    assert_eq!(effective(&old).await, SaveMode::Backup);
+
+    m.restore(&old).await.unwrap();
+    assert_eq!(effective(&old).await, SaveMode::Backup);
+}
+
+#[tokio::test]
+async fn a_pc_removed_since_the_backup_has_no_access_after_a_restore() {
+    let (s, a, m, _, _) = mirrored().await;
+    let old = backup_of(&s).await;
+    remove(&s, &a).await;
+    m.sync(&s).await.unwrap();
+
+    m.restore(&old).await.unwrap();
+    let res = old.agent(&a, Method::GET, paths::SETTINGS).send().await.unwrap();
+    assert_eq!(res.status(), 401);
+}
+
+/// As docs/recovery.md says: put an earlier copy back and run the restore again.
+#[tokio::test]
+async fn a_removed_pc_stays_removed_when_the_settings_come_with_the_second_restore() {
+    let (s, a, m, _, _) = mirrored().await;
+    remove(&s, &a).await;
+    m.sync(&s).await.unwrap();
+    let good = std::fs::read(m.path(SETTINGS)).unwrap();
+    std::fs::write(m.path(SETTINGS), "{").unwrap();
+    let fresh = start().await;
+    m.restore(&fresh).await.unwrap_err();
+    std::fs::write(m.path(SETTINGS), good).unwrap();
+    m.restore(&fresh).await.unwrap();
+
+    let previous = PreviousPairing {
+        device_id: a.device_id.clone(),
+        token: a.token.clone(),
+    };
+    let again = fresh.pair_again("desktop", Some(previous)).await;
+    assert_ne!(again.device_id, a.device_id);
+}
+
+/// Nobody can tell which choice is newer, so both stay, and a restore names the earlier one.
+#[tokio::test]
+async fn choices_a_server_from_an_old_backup_does_not_know_are_kept_before_it_replaces_them() {
+    let (s, _a, m, _, _) = mirrored().await;
+    let old = backup_of(&s).await;
+    let st = &s.state;
+    modes::set_game_mode(st, None, GAME, Some(SaveMode::Backup))
+        .await
+        .unwrap();
+    m.sync(&s).await.unwrap();
+    let newer = std::fs::read_to_string(m.path(SETTINGS)).unwrap();
+    let kept = async || mirror::earlier_settings(m.remote.as_ref()).await.unwrap();
+    assert!(kept().await.is_empty(), "a server's own changes are no news");
+
+    m.sync(&old).await.unwrap();
+    modes::set_default_mode(&old.state, SaveMode::Backup)
+        .await
+        .unwrap();
+    m.sync(&old).await.unwrap();
+    let names = kept().await;
+    assert_eq!(names.len(), 1, "{names:?}");
+    assert_eq!(std::fs::read_to_string(m.path(&names[0])).unwrap(), newer);
+}
+
+#[tokio::test]
+async fn settings_that_were_restored_are_no_news_to_the_server() {
+    let (_s, _, m) = chosen().await;
+    let fresh = start().await;
+    m.restore(&fresh).await.unwrap();
+    modes::set_game_mode(&fresh.state, None, GAME, None)
+        .await
+        .unwrap();
+    m.sync(&fresh).await.unwrap();
+    let kept = mirror::earlier_settings(m.remote.as_ref()).await.unwrap();
+    assert!(kept.is_empty(), "{kept:?}");
+}
+
+#[tokio::test]
+async fn no_pc_becomes_the_servers_own_device() {
+    let s = start().await;
+    sqlx::query(
+        "INSERT INTO devices (id, name, created_at) VALUES (?, 'Spielstand', '2020-01-01T00:00:00Z')",
+    )
+    .bind(keep_both::DEVICE)
+    .execute(&s.state.db)
+    .await
+    .unwrap();
+    let own = PreviousPairing {
+        device_id: keep_both::DEVICE.into(),
+        token: "x".into(),
+    };
+    let pc = s.pair_again("deck", Some(own)).await;
+    assert_ne!(pc.device_id, keep_both::DEVICE);
 }
