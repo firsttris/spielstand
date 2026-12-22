@@ -106,6 +106,14 @@ struct Planned {
 /// New files next to their targets; the ones not swapped in are gone when this is dropped.
 struct Staged(Vec<Planned>);
 
+impl Staged {
+    /// The targets that hold their new file already.
+    fn swapped_in(&self) -> Vec<PathBuf> {
+        let swapped = |p: &&Planned| p.staged.symlink_metadata().is_err() && p.target.is_file();
+        self.0.iter().filter(swapped).map(|p| p.target.clone()).collect()
+    }
+}
+
 impl Drop for Staged {
     fn drop(&mut self) {
         for p in &self.0 {
@@ -335,12 +343,17 @@ pub fn write_or_roll_back(
     let Err(e) = swap_in(disk, new.meta, &places, &staged, &mut trash) else {
         return Ok(());
     };
+    let swapped = staged.swapped_in();
     // Not over the staged files of the version put back
     drop(staged);
-    let back = before.version.map_or(Ok(()), |meta| {
-        let blob = (before.package)(meta);
-        put(disk, Package { meta, blob: &blob }, &mut trash)
-    });
+    let back = match before.version {
+        Some(meta) => {
+            let blob = (before.package)(meta);
+            put(disk, Package { meta, blob: &blob }, &mut trash)
+        }
+        // There were no saves: a part of the new version would look like this PC's own state.
+        None => swapped.iter().try_for_each(|file| trash.take(file)),
+    };
     match back.and(trash.give_back()) {
         Ok(()) => Err(e),
         Err(back) => anyhow::bail!("{e:#}; putting the previous state back also failed: {back:#}"),
