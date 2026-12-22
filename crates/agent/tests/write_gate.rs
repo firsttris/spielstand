@@ -218,6 +218,31 @@ async fn nothing_is_loaded_while_a_process_of_the_game_runs() {
     );
 }
 
+/// The service reads the install folders every ten minutes; the game was installed and started,
+/// without the wrapper, right after that.
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_is_loaded_into_a_game_installed_a_moment_ago() {
+    let s = server().await;
+    let (desktop, scanner) = hooked_pc(&s).await;
+    a_newer_head(&s, &desktop).await;
+    assert!(!desktop.agent.is_running(GAME));
+    let install = desktop.home.join("Games/Elden Ring");
+    std::fs::create_dir_all(&install).unwrap();
+    let program = install.join("sleep");
+    std::fs::copy("/bin/sleep", &program).unwrap();
+    scanner
+        .installed
+        .lock()
+        .unwrap()
+        .push((GAME.to_string(), install));
+    let mut game = spawn(std::process::Command::new(&program).arg("30"));
+    let synced = desktop.agent.sync_game(GAME, Mode::Background).await.unwrap();
+    game.kill().unwrap();
+    game.wait().unwrap();
+    assert_eq!(synced, Outcome::GameRuns);
+    assert_eq!(desktop.read_save().as_deref(), Some("v1"));
+}
+
 /// The mixture an interrupted load left is put right before a start, but not under a game that
 /// was started without the wrapper.
 #[tokio::test]
@@ -276,6 +301,8 @@ struct Hooked {
     hook: Mutex<Option<Hook>>,
     /// A save the listing that a pass shares does not show yet.
     not_listed: Mutex<Option<PathBuf>>,
+    /// Games installed since the test began, besides those of `inner`.
+    installed: Mutex<Vec<(String, PathBuf)>>,
 }
 
 impl Hooked {
@@ -315,7 +342,9 @@ impl Scanner for Hooked {
         self.inner.game_for_steam_app(app_id)
     }
     fn install_dirs(&self) -> Vec<(String, PathBuf)> {
-        self.inner.install_dirs()
+        let mut dirs = self.inner.install_dirs();
+        dirs.extend(self.installed.lock().unwrap().clone());
+        dirs
     }
     fn installed_games(&self) -> BTreeSet<String> {
         self.inner.installed_games()
@@ -343,6 +372,7 @@ async fn hooked_pc(s: &Server) -> (Pc, Arc<Hooked>) {
             looks: AtomicUsize::new(0),
             hook: Mutex::default(),
             not_listed: Mutex::default(),
+            installed: Mutex::default(),
         });
         *made.lock().unwrap() = Some(scanner.clone());
         (scanner as Arc<dyn Scanner>, Sources::default())
