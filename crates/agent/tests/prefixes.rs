@@ -113,14 +113,16 @@ async fn a_laufzeit_game_moves_to_a_prefix_elsewhere_on_another_pc() {
     write(&desktop_prefix, "steamuser", "run 1");
     desktop.agent.after_session(HADES, 60).await.unwrap();
     let detail = s.game(HADES).await;
-    let files = detail["versions"][0]["meta"]["files"].as_array().unwrap();
+    let files = s
+        .files(detail["versions"][0]["meta"]["id"].as_str().unwrap())
+        .await;
     assert_eq!(
         files.len(),
         1,
         "the linked profile does not count twice: {files:?}"
     );
     assert_eq!(
-        files[0]["path"],
+        files[0].path,
         format!("<prefix>/drive_c/users/<user>/{IN_PROFILE}/Profile1.sav")
     );
 

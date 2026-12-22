@@ -14,8 +14,9 @@ use axum_extra::extract::{
 use chrono::{Duration, Utc};
 use rand::RngExt;
 use spielstand_protocol::{
-    Activity, Device, GameDetail, GameSummary, ImportReport, ImportRequest, KeepBothRequest, Overview,
-    PairCode, PasswordRequest, ResolveRequest, RestoreRequest, ServerMessage, SessionInfo, VersionPatch,
+    Activity, Device, FileEntry, GameDetail, GameSummary, ImportReport, ImportRequest, KeepBothRequest,
+    Overview, PairCode, PasswordRequest, ResolveRequest, RestoreRequest, ServerMessage, SessionInfo,
+    VersionPatch,
 };
 use spielstand_protocol::{ErrorCode, EventKind};
 
@@ -41,6 +42,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/games/{game}/keep-both", post(keep_both))
         .route("/api/games/{game}/backup", post(backup))
         .route("/api/versions/{id}", patch(patch_version))
+        .route("/api/versions/{id}/files", get(version_files))
         .route("/api/versions/{id}/download", get(download))
         .route("/api/devices", get(devices))
         .route("/api/devices/{id}", delete(remove_device))
@@ -296,6 +298,15 @@ async fn patch_version(
     }
     state.mirror_wake.notify_one();
     Ok(())
+}
+
+async fn version_files(
+    State(state): State<AppState>,
+    _admin: Admin,
+    Path(id): Path<String>,
+) -> ApiResult<Json<Vec<FileEntry>>> {
+    let meta = versions::meta(&state.db, &id).await?.ok_or(AppError::NotFound)?;
+    Ok(Json(meta.files))
 }
 
 async fn download(

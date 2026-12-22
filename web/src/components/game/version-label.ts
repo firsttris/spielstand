@@ -24,12 +24,12 @@ export function triggerText(row: VersionRow): string {
 
 /** What the timeline shows under the date: a given name, or why the version exists. */
 export function versionText(row: VersionRow): string {
-  const files = m.files_count({ n: row.meta.files.length });
+  const files = m.files_count({ n: row.fileCount });
   return row.label ? `${row.label} · ${triggerText(row)}` : `${triggerText(row)} · ${files}`;
 }
 
 /** Why the version exists and its files, without the play time: the timeline shows that apart. */
 export function versionReason(row: VersionRow): string {
   const why = row.meta.trigger === "session" ? m.trigger_session() : triggerText(row);
-  return `${why} · ${m.files_count({ n: row.meta.files.length })}`;
+  return `${why} · ${m.files_count({ n: row.fileCount })}`;
 }

@@ -110,14 +110,12 @@ async fn a_save_moves_from_eden_to_ryujinx_and_back() {
     desktop.agent.after_session(&game, 60).await.unwrap();
     let detail = s.game(&game).await;
     assert_eq!(detail["title"], ZELDA_NAME);
-    let files: Vec<&str> = detail["versions"][0]["meta"]["files"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|f| f["path"].as_str().unwrap())
-        .collect();
+    let files = s
+        .files(detail["versions"][0]["meta"]["id"].as_str().unwrap())
+        .await;
+    let paths: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
     assert_eq!(
-        files,
+        paths,
         ["<switch>/slot_0/progress.sav"],
         "the emulator's own file stays out"
     );

@@ -12,8 +12,8 @@ import { api } from "@/lib/api";
 import { dateTime } from "@/lib/format";
 import { otherError, seenOf, stateChanged } from "@/lib/seen";
 import { m } from "@/paraglide/messages";
-import { FileChanges } from "./file-changes";
 import { LoadVersion, type Target } from "./load-version";
+import { LoadedFiles } from "./loaded-files";
 import { versionText } from "./version-label";
 
 export function VersionPanel({
@@ -63,7 +63,7 @@ export function VersionPanel({
         <span className="font-medium">
           {device ? m.what_happens_on({ device: device.name }) : m.what_happens()}
         </span>
-        <FileChanges current={compareTo?.meta.files ?? []} next={row.meta.files} />
+        <LoadedFiles onDisk={compareTo?.meta} version={row.meta} />
       </div>
 
       <p role="note" className="flex gap-2.5 rounded-lg border p-3 text-[13px] text-muted-foreground">

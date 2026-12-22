@@ -334,13 +334,13 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), Stri
     }
     // A game without versions has no page: nothing to compare.
     let detail = s.game(GAME).await;
-    if let Some(head) = detail["head"].as_str()
-        && let Some(same) = state(&detail)
-            .1
-            .iter()
-            .find(|b| files_of(&detail, b) == files_of(&detail, head))
-    {
-        return Err(format!("open branch {same} holds the saves of the head {head}"));
+    if let Some(head) = detail["head"].as_str() {
+        let current = files_of(&s, head).await;
+        for branch in state(&detail).1 {
+            if files_of(&s, &branch).await == current {
+                return Err(format!("open branch {branch} holds the saves of the head {head}"));
+            }
+        }
     }
     let contents = server_contents(&s, GAME).await;
     for kept in &w.written {
@@ -390,26 +390,9 @@ async fn choose(s: &common::Server, shown: &serde_json::Value, k: usize) -> Resu
 }
 
 /// The SHA-256 of each file of version `id`, as the web UI lists it.
-fn files_of(detail: &serde_json::Value, id: &str) -> std::collections::BTreeMap<String, String> {
-    detail["versions"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|v| v["meta"]["id"] == id)
-        .map(|v| {
-            v["meta"]["files"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|f| {
-                    (
-                        f["path"].as_str().unwrap().into(),
-                        f["sha256"].as_str().unwrap().into(),
-                    )
-                })
-                .collect()
-        })
-        .unwrap_or_default()
+async fn files_of(s: &common::Server, id: &str) -> std::collections::BTreeMap<String, String> {
+    let files = s.files(id).await;
+    files.into_iter().map(|f| (f.path, f.sha256)).collect()
 }
 
 /// Clicks "keep both" on what the chooser showed. Taken exactly when it offered it and nothing
@@ -464,8 +447,8 @@ async fn keep_both(s: &common::Server, shown: &serde_json::Value) -> Result<(), 
     if meta.files.is_empty() {
         return Err("the merged version holds no file".into());
     }
-    let ancestor = files_of(shown, view["ancestor"]["id"].as_str().unwrap());
-    let (ours, theirs) = (files_of(shown, head), files_of(shown, branch));
+    let ancestor = files_of(s, view["ancestor"]["id"].as_str().unwrap()).await;
+    let (ours, theirs) = (files_of(s, head).await, files_of(s, branch).await);
     let paths: std::collections::BTreeSet<&String> =
         ancestor.keys().chain(ours.keys()).chain(theirs.keys()).collect();
     for path in paths {

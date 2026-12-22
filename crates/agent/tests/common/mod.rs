@@ -19,7 +19,7 @@ use spielstand_agent::{
     store::Store,
 };
 use spielstand_core::portable::Anchors;
-use spielstand_protocol::PairRequest;
+use spielstand_protocol::{FileEntry, PairRequest};
 use spielstand_server::{AppState, Settings, router};
 
 pub const GAME: &str = "Elden Ring";
@@ -290,6 +290,19 @@ impl Server {
             .json()
             .await
             .unwrap()
+    }
+
+    /// The files of a version as the web UI gets them; none for a version that is gone.
+    pub async fn files(&self, version: &str) -> Vec<FileEntry> {
+        let res = self
+            .admin(reqwest::Method::GET, &format!("/api/versions/{version}/files"))
+            .send()
+            .await
+            .unwrap();
+        if res.status() == reqwest::StatusCode::NOT_FOUND {
+            return Vec::new();
+        }
+        res.error_for_status().unwrap().json().await.unwrap()
     }
 
     pub async fn version_count(&self, game: &str) -> i64 {

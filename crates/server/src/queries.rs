@@ -166,13 +166,20 @@ pub async fn games(state: &AppState) -> anyhow::Result<Vec<GameSummary>> {
         .collect()
 }
 
+/// Versions without their file lists: a game with many versions of many files has megabytes of
+/// them, and the page asks again every few seconds.
+const VERSIONS_WITHOUT_FILES: &str =
+    "SELECT id, game, parent, device, created_at, trigger, session_seconds, content_hash, blob_sha256,
+            blob_size, prefix, title, merged_from, branch, pinned, label,
+            '[]' AS files_json, json_array_length(files_json) AS file_count
+     FROM versions WHERE game = ? AND deleted_at IS NULL ORDER BY created_at DESC";
+
 pub async fn game(state: &AppState, game: &str) -> anyhow::Result<Option<GameDetail>> {
     let head = versions::head_of(&state.db, game).await?;
-    let rows =
-        sqlx::query("SELECT * FROM versions WHERE game = ? AND deleted_at IS NULL ORDER BY created_at DESC")
-            .bind(game)
-            .fetch_all(&state.db)
-            .await?;
+    let rows = sqlx::query(VERSIONS_WITHOUT_FILES)
+        .bind(game)
+        .fetch_all(&state.db)
+        .await?;
     if rows.is_empty() {
         return Ok(None);
     }
@@ -206,6 +213,7 @@ pub async fn game(state: &AppState, game: &str) -> anyhow::Result<Option<GameDet
                 is_branch: r.try_get::<bool, _>("branch")?,
                 pinned: r.try_get("pinned")?,
                 label: r.try_get("label")?,
+                file_count: r.try_get("file_count")?,
                 on_devices: bases
                     .iter()
                     .filter(|(v, _)| *v == meta.id)
