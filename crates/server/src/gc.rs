@@ -7,7 +7,7 @@ use chrono::Utc;
 use spielstand_core::retention::{self, Item, Policy};
 use sqlx::AssertSqlSafe;
 
-use crate::{app::AppState, blobs, db, importer::IMPORT_DEVICE, mirror};
+use crate::{app::AppState, blobs, db, importer::IMPORT_DEVICE, leftovers, mirror};
 
 pub const TRASH_DAYS: i64 = 30;
 
@@ -122,6 +122,9 @@ pub async fn run(state: AppState) {
         }
         if let Err(e) = purge(&state).await {
             tracing::warn!("purge: {e:#}");
+        }
+        if let Err(e) = leftovers::sweep(&state, Utc::now()).await {
+            tracing::warn!("leftovers: {e:#}");
         }
         let _ = sqlx::query("DELETE FROM sessions WHERE expires_at < ?")
             .bind(db::now())

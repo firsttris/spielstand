@@ -17,6 +17,7 @@ use crate::{
     app::AppState,
     blobs, conflicts, db,
     error::{ApiResult, AppError},
+    leftovers,
     versions::{self, NewVersion},
 };
 
@@ -109,6 +110,7 @@ pub async fn keep_both(state: &AppState, game: &str, seen: &SeenState) -> ApiRes
     let (h, b) = (head.clone(), branch.clone());
     let (packed, out) =
         tokio::task::spawn_blocking(move || pack_merged(&blobs_dir, &work, &h, &b, &plan)).await??;
+    leftovers::claim(&state.db, &packed.blob_sha256).await?;
     let stored = blobs::store_file(&state.settings.blobs_dir(), &out, &packed.blob_sha256).await;
     let _ = tokio::fs::remove_file(&out).await;
     stored?;

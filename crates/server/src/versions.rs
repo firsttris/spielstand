@@ -13,7 +13,7 @@ use crate::{
     app::AppState,
     blobs, db,
     error::{ApiResult, AppError},
-    known,
+    known, leftovers,
     placement::{self, Placed},
     same_saves,
 };
@@ -91,7 +91,8 @@ pub(crate) async fn insert(
         .bind(&m.id)
         .execute(&mut *tx)
         .await?;
-    // Looked up with the write lock held, see `blobs::remove_unused`.
+    // Looked up with the write lock held, which whoever removes a package holds too
+    // (`blobs::remove_unused`, `leftovers`).
     anyhow::ensure!(
         tokio::fs::try_exists(blobs::path(blobs_dir, &m.blob_sha256)).await?,
         "the package of {} is gone; send it again",
@@ -187,6 +188,7 @@ pub async fn upload(
             head: head_of(&state.db, &game).await?,
         });
     }
+    leftovers::claim(&state.db, &received.sha256).await?;
     blobs::store(&state.settings.blobs_dir(), received).await?;
 
     let mut tx = state.db.begin().await?;
@@ -222,15 +224,21 @@ pub async fn upload(
     })
 }
 
+pub async fn exists(conn: &mut sqlx::SqliteConnection, id: &str) -> anyhow::Result<bool> {
+    let row: Option<(i64,)> = sqlx::query_as("SELECT 1 FROM versions WHERE id = ?")
+        .bind(id)
+        .fetch_optional(&mut *conn)
+        .await?;
+    Ok(row.is_some())
+}
+
 /// Inserts a version that did not come from an agent (import). It never moves
 /// a head: imported history is offered in the timeline, loading it is the user's choice.
 pub async fn insert_external(state: &AppState, version: NewVersion, branch: bool) -> anyhow::Result<bool> {
-    let mut tx = state.db.begin().await?;
-    let exists: Option<(String,)> = sqlx::query_as("SELECT id FROM versions WHERE id = ?")
-        .bind(&version.meta.id)
-        .fetch_optional(&mut *tx)
-        .await?;
-    if exists.is_some() {
+    // The write lock comes first: SQLite refuses at once, without waiting, a transaction that
+    // has read and wants to write after another one wrote.
+    let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
+    if exists(&mut tx, &version.meta.id).await? {
         return Ok(false);
     }
     insert(&mut tx, &state.settings.blobs_dir(), &version, branch).await?;

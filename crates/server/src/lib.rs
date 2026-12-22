@@ -16,6 +16,7 @@ pub mod hub;
 pub mod importer;
 pub mod keep_both;
 pub mod known;
+pub mod leftovers;
 pub mod mirror;
 pub mod modes;
 mod placement;

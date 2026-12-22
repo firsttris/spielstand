@@ -67,6 +67,12 @@ docker/       the image: server, agent binaries, rclone
   Before publication, `server/src/upload_validation.rs` checks every upload, including repeats,
   against its manifest. Validation streams file contents, caps decoder history at 64 MiB and
   runs at most two checks at once. Stored versions are not revalidated.
+- **Leftovers** (`server/src/leftovers.rs`): a package is stored before its version, so an upload cut
+  off in between leaves one no version names. The hourly sweep notes such packages in
+  `unused_packages` and removes one only after 30 days on that list, so a database that is an older
+  copy does not cost packages at once. Code that stores a package calls `leftovers::claim` first
+  (the 30 days start again) and stores the version with `versions::insert`, which refuses it when
+  the package is gone. Both the check and the removal hold SQLite's write lock.
 - **What the game page loads** (`server/src/queries.rs`, `web/src/components/game/loaded-files.tsx`):
   the page asks for the game every five seconds, so its versions come with the number of their files
   only. The file lists are fetched from `/api/versions/{id}/files`, once each, for the version shown

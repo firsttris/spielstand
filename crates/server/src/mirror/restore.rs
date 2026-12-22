@@ -15,6 +15,7 @@ use crate::{
     app::AppState,
     blobs, db,
     importer::IMPORT_DEVICE,
+    leftovers,
     versions::{self, NewVersion, is_version_id},
 };
 
@@ -97,6 +98,7 @@ async fn restore_one(
         record.meta.id
     );
     let (blobs_dir, sha) = (state.settings.blobs_dir(), &record.meta.blob_sha256);
+    leftovers::claim(&state.db, sha).await?;
     if !blobs::holds(&blobs_dir, sha).await? {
         let package = tmp.join("package");
         remote.get(&state::package_of(record_rel), &package).await?;

@@ -100,6 +100,11 @@ impl Settings {
         self.data_dir.join("tmp")
     }
 
+    /// Where a remote backup folder is copied to while it is imported.
+    pub fn import_dir(&self) -> PathBuf {
+        self.data_dir.join("import")
+    }
+
     pub fn db_path(&self) -> PathBuf {
         self.data_dir.join("spielstand.db")
     }
