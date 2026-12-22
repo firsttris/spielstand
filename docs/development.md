@@ -32,7 +32,7 @@ docker/       the image: server, agent binaries, rclone
   server makes such versions, as the device `spielstand`.
 - **History** (`server/src/known.rs`): which version holds given saves, and whether it grew from what
   a PC had. `gc.rs` leaves a row in `removed_versions` for every version it removes for good (id,
-  parents, content hash), so everything that follows parents reads both tables.
+  parents, content hash, play time), so everything that follows parents reads both tables.
 - **The decision** (`core/src/decide.rs`) is a pure function of the PC's base, the disk and the
   server's current state; everything around it only collects these and carries out the result.
 - **The plan** (`core/src/plan.rs`) turns the decision and the game's mode into what to do: adopt a

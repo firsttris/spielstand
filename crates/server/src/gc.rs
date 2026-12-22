@@ -58,8 +58,9 @@ pub async fn trash_expired(state: &AppState, policy: Policy) -> anyhow::Result<u
 async fn remove(state: &AppState, id: &str, cutoff: &str) -> anyhow::Result<bool> {
     let mut tx = state.db.begin().await?;
     let done = sqlx::query(AssertSqlSafe(format!(
-        "INSERT OR REPLACE INTO removed_versions (id, game, parent, merged_from, content_hash)
-         SELECT id, game, parent, merged_from, CASE trigger WHEN 'import' THEN NULL ELSE content_hash END
+        "INSERT OR REPLACE INTO removed_versions (id, game, parent, merged_from, content_hash, session_seconds)
+         SELECT id, game, parent, merged_from, CASE trigger WHEN 'import' THEN NULL ELSE content_hash END,
+             session_seconds
          FROM versions WHERE id = ? AND deleted_at < ? AND id NOT IN ({PROTECTED})"
     )))
     .bind(id)

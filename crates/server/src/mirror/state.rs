@@ -50,6 +50,7 @@ pub struct Removed {
     parent: Option<String>,
     merged_from: Option<String>,
     content_hash: Option<String>,
+    session_seconds: Option<i64>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -258,7 +259,7 @@ async fn marks(state: &AppState) -> anyhow::Result<Marks> {
 async fn removed(state: &AppState) -> anyhow::Result<Vec<Removed>> {
     Ok(
         sqlx::query_as(
-            "SELECT id, game, parent, merged_from, content_hash FROM removed_versions ORDER BY id",
+            "SELECT id, game, parent, merged_from, content_hash, session_seconds FROM removed_versions ORDER BY id",
         )
         .fetch_all(&state.db)
         .await?,
@@ -270,14 +271,15 @@ pub async fn restore_removed(state: &AppState, removed: &[Removed]) -> anyhow::R
     let mut tx = state.db.begin().await?;
     for r in removed {
         sqlx::query(
-            "INSERT OR IGNORE INTO removed_versions (id, game, parent, merged_from, content_hash)
-             SELECT ?1, ?2, ?3, ?4, ?5 WHERE NOT EXISTS (SELECT 1 FROM versions WHERE id = ?1)",
+            "INSERT OR IGNORE INTO removed_versions (id, game, parent, merged_from, content_hash, session_seconds)
+             SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE NOT EXISTS (SELECT 1 FROM versions WHERE id = ?1)",
         )
         .bind(&r.id)
         .bind(&r.game)
         .bind(&r.parent)
         .bind(&r.merged_from)
         .bind(&r.content_hash)
+        .bind(r.session_seconds)
         .execute(&mut *tx)
         .await?;
     }
