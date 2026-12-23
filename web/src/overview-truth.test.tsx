@@ -141,8 +141,10 @@ describe("the overview", () => {
   it("lists a game that waits for the person on a PC, and does not call it in sync", async () => {
     server.games = [summary("Hollow Knight", { stuck: ["Deck"] })];
     await open("/");
-    const title = screen.getByRole("heading", { name: /^(Braucht dich|Needs you)$/ });
-    const card = title.closest("[aria-labelledby]") as HTMLElement;
+    const card = screen.getByRole("region", { name: /^(Braucht dich|Needs you)$/ });
+    // Folded, it says how many there are.
+    expect(within(card).queryByRole("listitem")).toBeNull();
+    fireEvent.click(within(card).getByRole("button", { name: /^(Braucht dich|Needs you) 1$/ }));
     expect(card.textContent).toMatch(/Hollow Knight.*Deck/);
     expect(within(card).getByRole("link").getAttribute("href")).toBe("/games/Hollow%20Knight");
     const table = screen.getByRole("table");

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { login } from "./helpers";
+import { login, unfoldedNeeds } from "./helpers";
 
 test("a wrong password is refused", async ({ page }) => {
   await page.goto("/");
@@ -13,7 +13,7 @@ test("the overview shows the games and the open conflict", async ({ page }) => {
   await login(page);
   await expect(page.getByRole("heading", { name: "Übersicht" })).toBeVisible();
   await expect(page.getByText("2 von 3 Geräten online · 13 Versionen")).toBeVisible();
-  const needs = page.getByRole("region", { name: "Braucht dich" });
+  const needs = await unfoldedNeeds(page);
   await expect(needs.getByText(/Stardew Valley wurde auf zwei PCs gespielt/)).toBeVisible();
   await expect(needs.getByRole("link", { name: "Stand wählen" })).toHaveAttribute(
     "href",
@@ -31,6 +31,21 @@ test("the overview shows the games and the open conflict", async ({ page }) => {
     await expect(games.getByRole("link", { name: game, exact: true })).toBeVisible();
   }
   await expect(games.getByText("Läuft auf Steam Deck")).toBeVisible();
+});
+
+test("what needs you is folded with its count, and stays open once opened", async ({ page }) => {
+  await login(page);
+  const card = page.getByRole("region", { name: "Braucht dich" });
+  const toggle = card.getByRole("button", { name: /^Braucht dich \d+$/ });
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(card.getByRole("listitem")).toHaveCount(0);
+
+  await toggle.click();
+  const count = Number((await toggle.textContent())?.match(/\d+/)?.[0]);
+  await expect(card.getByRole("listitem")).toHaveCount(count);
+  await page.reload();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(card.getByRole("listitem")).toHaveCount(count);
 });
 
 test("the sidebar shows the server's version, linked to its release notes", async ({ page }) => {
@@ -198,7 +213,7 @@ test("keeping both ends the conflict, and a choice made on the old view is refus
   await expect(page.getByText(/Inzwischen hat sich der Stand geändert/)).toBeVisible();
   await expect(page.getByText("Auf zwei PCs gespielt")).toBeHidden();
   await page.goto("/");
-  const needs = page.getByRole("region", { name: "Braucht dich" });
+  const needs = await unfoldedNeeds(page);
   await expect(needs.getByText(/wurde auf zwei PCs gespielt/)).toHaveCount(0);
 });
 

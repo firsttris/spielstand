@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { login } from "./helpers";
+import { login, unfoldedNeeds } from "./helpers";
 
 const devices = (page: import("@playwright/test").Page) =>
   page.getByRole("list").filter({ has: page.getByRole("listitem", { name: "Wohnzimmer-PC" }) });
@@ -115,7 +115,7 @@ test("nothing is loaded on a PC that plays the game", async ({ page }) => {
 // Changes what the overview shows, so it runs last.
 test("an overwritten save is shown, can be brought back and dismissed", async ({ page }) => {
   await login(page);
-  const needs = page.getByRole("region", { name: "Braucht dich" });
+  const needs = await unfoldedNeeds(page);
   await expect(needs.getByText(/Bei Baldur's Gate 3 hat ein anderes Programm/)).toBeVisible();
   await page.getByRole("link", { name: "Baldur's Gate 3" }).first().click();
   const alert = page.getByRole("alert", { name: "Älterer Spielstand eingespielt" });
@@ -128,9 +128,7 @@ test("an overwritten save is shown, can be brought back and dismissed", async ({
   await alert.getByRole("button", { name: "Ausblenden" }).click();
   await expect(alert).toBeHidden();
   await page.goto("/");
-  await expect(page.getByRole("region", { name: "Braucht dich" }).getByText(/Baldur's Gate 3/)).toHaveCount(
-    0,
-  );
+  await expect((await unfoldedNeeds(page)).getByText(/Baldur's Gate 3/)).toHaveCount(0);
 });
 
 test("games show their cover from this server, others keep the tile with initials", async ({ page }) => {
