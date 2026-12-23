@@ -1,5 +1,8 @@
 {
   "$schema": "https://inlang.com/schema/inlang-message-format",
+  "absent_choose_emulator": "None of the emulators on this device knows this game; there is nothing to do. To put the save here anyway, choose the place:",
+  "absent_choose_prefix": "This game was not found on this device; there is nothing to do. If it is there after all, enter the folder of its Wine prefix (the one with drive_c):",
+  "absent_text": "This game was not found on this device; there is nothing to do.",
   "activity_empty": "Nothing happened yet.",
   "activity_subtitle": "What happened between your devices",
   "activity_title": "Recent activity",

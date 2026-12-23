@@ -298,6 +298,14 @@ async fn without_a_prefix_nothing_is_written_and_the_web_ui_can_choose_one() {
         .unwrap()
         .clone();
     assert_eq!(deck_row["report"]["problem"]["kind"], "noPrefix");
+    assert_eq!(
+        deck_row["report"]["absent"], true,
+        "as far as the deck can see, the game is not there"
+    );
+    assert!(
+        deck.agent.status.subscribe().borrow().problems.is_empty(),
+        "nor does the tray icon ask"
+    );
 
     let res = s
         .admin(reqwest::Method::PUT, &format!("/api/games/{HADES}/prefix"))
@@ -316,6 +324,30 @@ async fn without_a_prefix_nothing_is_written_and_the_web_ui_can_choose_one() {
         Some("run 1")
     );
     assert_eq!(deck.agent.problem(HADES), None);
+}
+
+#[tokio::test]
+async fn an_installed_game_without_a_prefix_waits_for_the_person() {
+    let s = server().await;
+    let (desktop, desktop_prefix) =
+        laufzeit_pc(&s, "desktop", "Games/Hades/prefix", &["steamuser"], false).await;
+    // Installed by a launcher, never started: no prefix, no saves.
+    let deck = pc_with(&s, "deck", |home| {
+        let mut disk = scanner(home);
+        disk.games.insert(HADES.to_string(), vec![]);
+        (disk, Sources::default())
+    })
+    .await;
+    write(&desktop_prefix, "steamuser", "run 1");
+    desktop.agent.after_session(HADES, 60).await.unwrap();
+
+    assert!(deck.agent.sync_game(HADES, Mode::Background).await.is_err());
+    let report = deck.agent.report().await.unwrap();
+    let hades = report.games.iter().find(|g| g.game == HADES).unwrap();
+    assert_eq!(
+        (&hades.problem, hades.absent),
+        (&Some(GameProblem::NoPrefix), false)
+    );
 }
 
 #[tokio::test]

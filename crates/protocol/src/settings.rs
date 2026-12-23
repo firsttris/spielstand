@@ -165,6 +165,9 @@ shared! {
         pub effective_mode: SaveMode,
         pub foreign_sync: Option<ForeignSync>,
         pub problem: Option<GameProblem>,
+        /// The problem is only that the game is not on this device: nobody has to act.
+        #[serde(default)]
+        pub absent: bool,
         /// A custom game this device proposed: only backed up here until it is taken over.
         #[serde(default)]
         pub proposed: bool,

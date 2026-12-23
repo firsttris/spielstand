@@ -63,7 +63,7 @@ pub struct Agent {
 }
 
 /// The games Laufzeit has with a prefix: by the manifest's titles, and by their names normalized.
-struct Library {
+pub(crate) struct Library {
     titles: BTreeSet<String>,
     names: BTreeSet<String>,
 }
@@ -285,7 +285,7 @@ impl Agent {
         self.is_here(game, installed, &self.laufzeit_library())
     }
 
-    fn is_here(&self, game: &str, installed: &BTreeSet<String>, library: &Library) -> bool {
+    pub(crate) fn is_here(&self, game: &str, installed: &BTreeSet<String>, library: &Library) -> bool {
         // A Switch game is here when an emulator is: its save goes into the profile's folder
         // even before the game was started (Ryujinx says what it needs instead).
         if let Some(place) = self.scanner.emulator_place(game) {
@@ -312,7 +312,7 @@ impl Agent {
             .collect()
     }
 
-    fn laufzeit_library(&self) -> Library {
+    pub(crate) fn laufzeit_library(&self) -> Library {
         let games = self.sources.laufzeit_games().unwrap_or_default();
         let here = || games.iter().filter(|g| prefixes::is_wine_prefix(&g.prefix));
         Library {

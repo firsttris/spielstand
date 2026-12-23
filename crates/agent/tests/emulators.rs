@@ -212,6 +212,17 @@ async fn ryujinx_needs_the_game_started_once() {
             emulator: "Ryujinx".into()
         })
     );
+    assert!(zelda.absent, "Ryujinx does not have the game");
+
+    let library = deck.home.join(".config/Ryujinx/games").join(ZELDA.to_lowercase());
+    write(
+        &library,
+        "gui/metadata.json",
+        &format!(r#"{{"title":"{ZELDA_NAME}"}}"#),
+    );
+    let report = deck.agent.report().await.unwrap();
+    let zelda = report.games.iter().find(|g| g.game == game).unwrap();
+    assert!(!zelda.absent, "it is in Ryujinx's library: start it there once");
 }
 
 #[tokio::test]
@@ -235,6 +246,7 @@ async fn two_emulators_with_a_save_are_a_question_until_one_is_chosen() {
         "{:?}",
         zelda.problem
     );
+    assert!(!zelda.absent);
     pc.agent.after_session(&game, 60).await.unwrap();
     assert_eq!(
         s.version_count(&game).await,
