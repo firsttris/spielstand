@@ -202,6 +202,48 @@ async fn an_agent_that_goes_on_running_notices_it_too() {
     assert_eq!(pc.read_save().as_deref(), Some("newest"));
 }
 
+/// The power went during a load, the server lost what the PC had, and the power went again before
+/// the PC had asked it anything. The state is safe as soon as the PC reaches the server.
+#[tokio::test]
+async fn a_lost_state_survives_two_power_cuts_in_a_row() {
+    let s = server().await;
+    let (desktop, deck) = (pc(&s, "desktop", false).await, pc(&s, "deck", false).await);
+    desktop.write_save("old");
+    sync(&desktop.agent, Mode::Background).await;
+    let old = s.game(GAME).await["head"].clone();
+    desktop.write_save("newest");
+    sync(&desktop.agent, Mode::Background).await;
+    sync(&deck.agent, Mode::Background).await;
+    deck.write_save("from the deck");
+    sync(&deck.agent, Mode::Background).await;
+
+    let power_cut = async || {
+        let died = desktop.cut_power_at(STAGED);
+        assert!(desktop.agent.sync_game(GAME, Mode::Background).await.is_err());
+        assert!(died.load(std::sync::atomic::Ordering::SeqCst));
+        desktop.power_is_back();
+    };
+    power_cut().await;
+    for query in [
+        "DELETE FROM device_bases",
+        "UPDATE games SET head = ?1",
+        "DELETE FROM versions WHERE id != ?1",
+    ] {
+        sqlx::query(query)
+            .bind(old.as_str())
+            .execute(&s.state.db)
+            .await
+            .unwrap();
+    }
+    power_cut().await;
+    assert_eq!(server_contents(&s, GAME).await, ["old"], "nothing was asked yet");
+
+    let outcome = sync(&desktop.agent, Mode::Background).await;
+    assert!(matches!(outcome, Outcome::Conflict { .. }), "{outcome:?}");
+    assert_eq!(desktop.read_save().as_deref(), Some("newest"));
+    assert!(server_contents(&s, GAME).await.contains(&"newest".to_string()));
+}
+
 #[tokio::test]
 async fn the_server_tells_a_removed_version_from_one_it_never_had() {
     let s = server().await;

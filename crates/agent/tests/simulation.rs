@@ -35,10 +35,13 @@ use proptest::prelude::*;
 use spielstand_core::{pack::sha256_hex, retention::Policy};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    sync::{Arc, atomic::Ordering},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
-use spielstand_agent::{Agent, Choice, Mode, pass::Pass, running};
+use spielstand_agent::{Agent, Choice, Mode, journal, pass::Pass, running};
 use spielstand_protocol::{FileEntry, SeenState, paths};
 use spielstand_server::{gc, known, versions};
 
@@ -197,6 +200,9 @@ struct World {
     /// The saves the loads that were cut off found, per PC: an agent may put them back. Several when
     /// the power went again before the first one was settled.
     cut_off: Vec<Vec<BTreeMap<String, String>>>,
+    /// Says whether the agent of the next step died while it settled the load cut off before, which
+    /// is the first thing it does: it had not asked the server anything.
+    died_settling: Option<Arc<AtomicBool>>,
     /// What the last of them left on the disk, if that is neither state.
     halfway: Vec<Option<Slots>>,
     /// Every mixture such a load left, which must never be a version.
@@ -310,7 +316,9 @@ impl World {
         // What half a load brought is in the version it came from, for as long as that is kept.
         let halfway = self.halfway[p].as_ref() == Some(&before);
         // Without the server the agent cannot know that a state it had sent is gone there.
-        let unaware = !self.online[p] && self.only_here[p].as_ref() == Some(&before);
+        let died_settling = self.died_settling.take();
+        let asked = self.online[p] && !died_settling.is_some_and(|died| died.load(Ordering::SeqCst));
+        let unaware = !asked && self.only_here[p].as_ref() == Some(&before);
         // Nor what retention took; and in sync mode a PC that is behind only leaves it.
         let left = (!self.online[p] || self.run == Run::Sync) && self.let_go[p].as_ref() == Some(&before);
         for content in before.values().filter(|_| !halfway && !unaware && !left) {
@@ -469,7 +477,9 @@ async fn power_cut(
 ) -> Result<(), String> {
     let unsettled = w.cut_off[p].clone();
     let found = w.pcs[p].read_slots();
+    let settles_first = !journal::games(&w.pcs[p].agent.dirs).is_empty();
     let died = w.pcs[p].cut_power_at(if old.is_some() { WRITTEN } else { STAGED });
+    w.died_settling = (settles_first && old.is_none()).then(|| died.clone());
     let synced = died.clone();
     w.agent_step((p, process), label, |a| async move {
         match process {
@@ -586,6 +596,7 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), Stri
         states: vec![],
         set_aside: BTreeSet::new(),
         cut_off: vec![vec![]; n],
+        died_settling: None,
         halfway: vec![None; n],
         mixtures: vec![],
         shown: None,
