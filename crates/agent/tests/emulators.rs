@@ -470,3 +470,35 @@ async fn a_recognised_save_is_not_swapped_for_another_profiles() {
     let _ = pc.agent.sync_game(&game, Mode::Background).await;
     assert_eq!(s.game(&game).await["head"], head, "the other person's save");
 }
+
+/// docs/emulators.md, "Profiles": after a switch of the profile the game's page asks which save it
+/// is. "One game per title": the yuzu family does not know the name of a game in a games folder.
+#[tokio::test]
+async fn a_switched_profile_is_a_question_also_for_a_game_the_emulator_cannot_name() {
+    let _turn = EMULATOR.read().await;
+    let s = server().await;
+    let mut mine = PathBuf::new();
+    let pc = switch_pc(&s, "desktop", |home| {
+        mine = eden(home, [7; 16]);
+        std::fs::remove_dir_all(home.join(".cache/eden")).unwrap();
+    })
+    .await;
+    let game = key(ZELDA);
+    write(&mine, "progress.sav", "mine");
+    pc.agent.after_session(&game, 60).await.unwrap();
+
+    eden(&pc.home, [9; 16]);
+    std::fs::remove_dir_all(pc.home.join(".cache/eden")).unwrap();
+    assert!(pc.agent.sync_game(&game, Mode::Background).await.is_err());
+    let report = pc.agent.report().await.unwrap();
+    let zelda = report.games.iter().find(|g| g.game == game).unwrap();
+    assert!(
+        matches!(&zelda.problem, Some(GameProblem::SeveralEmulators { candidates }) if candidates.len() == 2),
+        "{:?}",
+        zelda.problem
+    );
+    assert!(
+        !zelda.absent,
+        "its save is in the other profile: which one is a question"
+    );
+}

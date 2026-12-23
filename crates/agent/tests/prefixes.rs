@@ -566,3 +566,86 @@ async fn a_save_the_version_lacks_leaves_both_profiles_but_not_the_pc() {
     trashed.sort();
     assert_eq!(trashed, ["plain Wine, long ago", "played on the deck"]);
 }
+
+/// The deck kept the game in step; then its drive with the game folder is not there.
+#[tokio::test]
+async fn a_game_whose_drive_is_gone_is_not_absent() {
+    let s = server().await;
+    let (desktop, _) = laufzeit_pc(&s, "desktop", "Games/Hades/prefix", &["steamuser"], false).await;
+    let deck = pc_with(&s, "deck", |home| {
+        make_prefix(&home.join("sd/Hades/pfx"), &["steamuser"]);
+        (scanner(home), Sources::default())
+    })
+    .await;
+    let devices: serde_json::Value = s
+        .admin(reqwest::Method::GET, "/api/devices")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let devices = devices.as_array().unwrap();
+    let id = devices.iter().find(|d| d["name"] == "deck").unwrap()["id"]
+        .as_str()
+        .unwrap();
+    let res = s
+        .admin(reqwest::Method::PUT, &format!("/api/devices/{id}/settings"))
+        .json(&serde_json::json!({ "gameFolders": ["~/sd"] }))
+        .send()
+        .await
+        .unwrap();
+    assert!(res.status().is_success());
+    deck.agent.refresh_settings().await;
+    write(&deck.home.join("sd/Hades/pfx"), "steamuser", "run 1");
+    deck.agent.after_session(HADES, 60).await.unwrap();
+    desktop.agent.sync_game(HADES, Mode::Background).await.unwrap();
+    write(&desktop.home.join("Games/Hades/prefix"), "steamuser", "run 2");
+    desktop.agent.after_session(HADES, 60).await.unwrap();
+
+    std::fs::rename(deck.home.join("sd"), deck.home.join("ejected")).unwrap();
+    deck.agent.configure_scanner();
+    assert!(deck.agent.sync_game(HADES, Mode::Background).await.is_err());
+    let report = deck.agent.report().await.unwrap();
+    let hades = report.games.iter().find(|g| g.game == HADES).unwrap();
+    assert_eq!(hades.problem, Some(GameProblem::NoPrefix));
+    assert!(
+        !hades.absent,
+        "the deck had it a moment ago: its drive is not there"
+    );
+}
+
+/// Laufzeit gets the game after the first try to load it; its prefix is not there (yet).
+#[tokio::test]
+async fn a_game_laufzeit_knows_is_not_absent() {
+    let s = server().await;
+    let (desktop, desktop_prefix) =
+        laufzeit_pc(&s, "desktop", "Games/Hades/prefix", &["steamuser"], false).await;
+    let deck = pc_with(&s, "deck", |home| {
+        let config = laufzeit_config(home, &[]);
+        let sources = Sources {
+            laufzeit_configs: vec![config],
+            stellwerk_dir: None,
+        };
+        (scanner(home), sources)
+    })
+    .await;
+    write(&desktop_prefix, "steamuser", "run 1");
+    desktop.agent.after_session(HADES, 60).await.unwrap();
+    assert!(deck.agent.sync_game(HADES, Mode::Background).await.is_err());
+
+    laufzeit_config(&deck.home, &[(HADES, deck.home.join("sd/Hades/prefix"))]);
+    deck.agent.configure_scanner();
+    // What the next catch-up looks at.
+    for game in deck.agent.games_to_follow().await {
+        let _ = deck.agent.sync_game(&game, Mode::Background).await;
+    }
+    let report = deck.agent.report().await.unwrap();
+    let hades = report.games.iter().find(|g| g.game == HADES).unwrap();
+    assert!(hades.problem.is_some());
+    assert!(
+        !hades.absent,
+        "Laufzeit has it in its library: {:?}",
+        hades.problem
+    );
+}
