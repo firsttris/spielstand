@@ -133,6 +133,10 @@ impl Scanner for WithEmulators {
         self.inner.set_custom_games(games);
     }
 
+    fn is_shortcut(&self, game: &str) -> bool {
+        self.inner.is_shortcut(game)
+    }
+
     fn in_manifest(&self, game: &str) -> bool {
         title_id(game).is_some() || self.inner.in_manifest(game)
     }

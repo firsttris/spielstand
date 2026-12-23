@@ -111,9 +111,10 @@ impl Agent {
     pub async fn report(&self) -> anyhow::Result<DeviceReport> {
         let games = self.games_here().await;
         let agent = self.clone();
+        let tracked = self.store.tracked_games().await?;
         let report = tokio::task::spawn_blocking(move || {
             let mut games: Vec<GameReport> = games.iter().map(|g| agent.game_report(g)).collect();
-            agent.mark_absent(&mut games);
+            agent.mark_absent(&mut games, &tracked);
             DeviceReport {
                 stellwerk_agent: agent.sources.stellwerk_installed(),
                 laufzeit: agent.sources.laufzeit_games().is_some(),

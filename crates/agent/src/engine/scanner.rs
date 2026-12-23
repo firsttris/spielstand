@@ -60,6 +60,10 @@ pub trait Scanner: Send + Sync {
     fn title(&self, _game: &str) -> Option<String> {
         None
     }
+    /// Steam has the game in its library as a non-Steam game.
+    fn is_shortcut(&self, _game: &str) -> bool {
+        false
+    }
     /// For a Switch game: where its save is on this device, or why that is unclear.
     fn emulator_place(
         &self,

@@ -547,6 +547,10 @@ impl Scanner for Ludusavi {
         self.learn(&self.base.write().unwrap(), games);
     }
 
+    fn is_shortcut(&self, game: &str) -> bool {
+        self.steam_shortcuts.get(game).is_some()
+    }
+
     fn in_manifest(&self, game: &str) -> bool {
         self.base.read().unwrap().0.contains_key(game)
     }
