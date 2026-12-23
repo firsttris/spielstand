@@ -26,6 +26,10 @@ source: string | null,
  */
 effectiveMode: SaveMode, foreignSync: ForeignSync | null, problem: GameProblem | null, 
 /**
+ * The problem is only that the game is not on this device: nobody has to act.
+ */
+absent: boolean, 
+/**
  * A custom game this device proposed: only backed up here until it is taken over.
  */
 proposed: boolean, };

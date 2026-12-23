@@ -1,5 +1,8 @@
 {
   "$schema": "https://inlang.com/schema/inlang-message-format",
+  "absent_choose_emulator": "Keiner der Emulatoren auf diesem Gerät kennt dieses Spiel; du musst nichts tun. Soll der Spielstand trotzdem hierher, wähle den Ort:",
+  "absent_choose_prefix": "Dieses Spiel wurde auf diesem Gerät nicht gefunden; du musst nichts tun. Ist es doch da, gib den Ordner seines Wine-Prefix an (der Ordner mit drive_c):",
+  "absent_text": "Dieses Spiel wurde auf diesem Gerät nicht gefunden; du musst nichts tun.",
   "activity_empty": "Noch nichts passiert.",
   "activity_subtitle": "Was zwischen den Geräten passiert ist",
   "activity_title": "Letzte Aktivität",

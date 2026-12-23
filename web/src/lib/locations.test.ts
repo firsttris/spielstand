@@ -11,6 +11,7 @@ const report = (r: Partial<GameReport> = {}): GameReport => ({
   effectiveMode: "sync",
   foreignSync: null,
   problem: null,
+  absent: false,
   proposed: false,
   ...r,
 });
@@ -44,6 +45,19 @@ describe("viewLocation", () => {
       kind: "choosePrefix",
       candidates: ["/a", "/b"],
     });
+  });
+
+  it("asks nothing for a game that is not on the device, but still takes its place", () => {
+    const need = (problem: GameReport["problem"]) =>
+      viewLocation(at({ report: report({ problem, absent: true }) })).need;
+    expect(need({ kind: "noPrefix" })).toEqual({ kind: "absent", choose: "prefix", candidates: [] });
+    expect(need({ kind: "severalEmulators", candidates: ["/eden/X", "/ryu/0"] })).toEqual({
+      kind: "absent",
+      choose: "emulator",
+      candidates: ["/eden/X", "/ryu/0"],
+    });
+    expect(need({ kind: "startInEmulator", emulator: "Ryujinx" })).toMatchObject({ choose: null });
+    expect(need({ kind: "placeMissing", place: "steamapps/common/Hades" })).toMatchObject({ choose: null });
   });
 
   it("says what keeps a game from being backed up", () => {

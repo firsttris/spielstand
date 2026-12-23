@@ -179,7 +179,9 @@ in the emulator, or look at why loading failed, a failing offsite copy and agent
 The card starts folded and shows how many there are; click it to unfold the rows, and the browser
 remembers that.
 A PC that merely holds another state than the current one is not listed: it catches up on its own,
-or is meant to differ (*Back up only*). The overview then says how many games are not at the
+or is meant to differ (*Back up only*). Nor is a PC that does not have the game: no launcher, Laufzeit
+or emulator there knows it and it never had saves of it, so a state from another PC has no place there.
+The game's page says so, and still takes a prefix if the game is there after all. The overview then says how many games are not at the
 current state on every PC instead of *Everything in sync*.
 
 ## When a place is missing or unclear
@@ -192,7 +194,8 @@ why:
   not mounted. A save in another prefix does not stand in for it. If the prefix is gone for good,
   the game's page takes a new one.
 - A save belongs into the game's folder in a Steam library, but the game is in none of the libraries
-  here. With several libraries the save goes where the game is, also when a folder of the
+  here. If the PC never had saves of it either, the game counts as not on that PC, and nothing
+  is asked. With several libraries the save goes where the game is, also when a folder of the
   game was left behind in another one, whose save stays where it is.
 - The same save lies in two libraries with different contents, and Steam's records do not say
   which one the game is in.

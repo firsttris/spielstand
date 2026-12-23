@@ -1,6 +1,7 @@
 //! The Spielstand agent: one per PC. Finds saves with Ludusavi, snapshots before every write,
 //! uploads to the server and, for games it synchronises, loads newer states from other PCs.
 
+mod absent;
 pub mod agent;
 pub mod anchored;
 pub mod choices;

@@ -71,6 +71,12 @@ pub fn steam_deck() -> Value {
     zelda["location"] = Value::Null;
     zelda["source"] = Value::Null;
     zelda["problem"] = json!({ "kind": "startInEmulator", "emulator": "Ryujinx" });
+    // Not on the Deck: its page says so, and nothing asks for it.
+    let mut baldur = game("Baldur's Gate 3", "", None, "steam");
+    baldur["location"] = Value::Null;
+    baldur["source"] = Value::Null;
+    baldur["problem"] = json!({ "kind": "noPrefix" });
+    baldur["absent"] = json!(true);
     let mut pixel = game(
         super::PIXEL_QUEST,
         "/home/deck/.local/share/PixelQuest/saves",
@@ -85,6 +91,7 @@ pub fn steam_deck() -> Value {
         "laufzeit": true,
         "games": [
             zelda,
+            baldur,
             game(
                 "ELDEN RING",
                 &format!("{deck_steam}/1245620/pfx/drive_c/users/steamuser/AppData/Roaming/EldenRing/76561198000000000"),

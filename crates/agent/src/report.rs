@@ -102,6 +102,7 @@ impl Agent {
             effective_mode,
             foreign_sync,
             problem: self.problem(game).or(emulator_problem).or(unclear),
+            absent: false, // see `Agent::mark_absent`
             proposed: settings::is_proposed(&settings, game),
         }
     }
@@ -110,16 +111,22 @@ impl Agent {
     pub async fn report(&self) -> anyhow::Result<DeviceReport> {
         let games = self.games_here().await;
         let agent = self.clone();
-        let report = tokio::task::spawn_blocking(move || DeviceReport {
-            stellwerk_agent: agent.sources.stellwerk_installed(),
-            laufzeit: agent.sources.laufzeit_games().is_some(),
-            can_update: true,
-            games: games.iter().map(|g| agent.game_report(g)).collect(),
+        let tracked = self.store.tracked_games().await?;
+        let report = tokio::task::spawn_blocking(move || {
+            let mut games: Vec<GameReport> = games.iter().map(|g| agent.game_report(g)).collect();
+            agent.mark_absent(&mut games, &tracked);
+            DeviceReport {
+                stellwerk_agent: agent.sources.stellwerk_installed(),
+                laufzeit: agent.sources.laufzeit_games().is_some(),
+                can_update: true,
+                games,
+            }
         })
         .await?;
         let problems = report
             .games
             .iter()
+            .filter(|g| !g.absent)
             .filter_map(|g| Some((g.game.clone(), g.problem.clone()?)))
             .collect();
         self.status.update(|s| s.problems = problems);

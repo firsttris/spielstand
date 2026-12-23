@@ -113,6 +113,18 @@ function NeedNote({ game, location, need }: { game: string; location: GameLocati
   switch (need.kind) {
     case "nothing":
       return null;
+    case "absent":
+      return need.choose ? (
+        <ChoosePrefix
+          game={game}
+          location={location}
+          candidates={need.candidates}
+          emulator={need.choose === "emulator"}
+          label={need.choose === "emulator" ? m.absent_choose_emulator() : m.absent_choose_prefix()}
+        />
+      ) : (
+        <p className="text-[13px] text-muted-foreground">{m.absent_text()}</p>
+      );
     case "choosePrefix":
       return <ChoosePrefix game={game} location={location} candidates={need.candidates} />;
     case "chooseEmulator":

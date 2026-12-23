@@ -7,6 +7,8 @@ export type Standing = "current" | "behind" | "diverged" | "none" | "unknown";
 /** What the web UI asks of the person for one device, if anything. */
 export type Need =
   | { kind: "nothing" }
+  /** The game is not there: nothing to do, but its prefix or emulator can be named if it is. */
+  | { kind: "absent"; choose: "prefix" | "emulator" | null; candidates: string[] }
   /** A custom game this device proposed: only backed up there until it is taken over. */
   | { kind: "proposed" }
   /** Another program still syncs the saves: Spielstand only backs up there for now. */
@@ -46,6 +48,18 @@ function needOf(problem: GameProblem): Need {
   }
 }
 
+/** What can be named for a game the device did not find. */
+function absentNeed(problem: GameProblem): Need {
+  switch (problem.kind) {
+    case "noPrefix":
+      return { kind: "absent", choose: "prefix", candidates: [] };
+    case "severalEmulators":
+      return { kind: "absent", choose: "emulator", candidates: problem.candidates };
+    default:
+      return { kind: "absent", choose: null, candidates: [] };
+  }
+}
+
 /** Pure: everything the device row shows, from what the server knows about the device.
  * `branches` are the game's versions kept as a second state next to the current one. */
 export function viewLocation(
@@ -65,7 +79,9 @@ export function viewLocation(
   const problem = report?.problem;
   const foreign = report?.foreignSync;
   const need: Need = problem
-    ? needOf(problem)
+    ? report?.absent
+      ? absentNeed(problem)
+      : needOf(problem)
     : report?.proposed
       ? { kind: "proposed" }
       : foreign && !foreign.excluded

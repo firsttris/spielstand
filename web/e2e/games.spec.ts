@@ -35,6 +35,16 @@ test("several possible prefixes are a question with a choice", async ({ page }) 
   expect((await saved).ok()).toBeTruthy();
 });
 
+test("a game that is not on a device asks for nothing", async ({ page }) => {
+  await login(page, "/");
+  const needs = await unfoldedNeeds(page);
+  await expect(needs.getByText(/Baldur's Gate 3 wird auf .* erst synchronisiert/)).toHaveCount(0);
+  await page.goto("/games/Baldur's%20Gate%203");
+  const deck = devices(page).getByRole("listitem", { name: "Steam Deck" });
+  await expect(deck.getByText("Nicht auf diesem Gerät")).toBeVisible();
+  await expect(deck.getByText(/du musst nichts tun/)).toBeVisible();
+});
+
 test("a Switch game shows its name and what Ryujinx needs first", async ({ page }) => {
   await login(page, "/games");
   await page.getByRole("link", { name: "The Legend of Zelda: Tears of the Kingdom" }).click();

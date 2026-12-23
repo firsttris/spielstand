@@ -26,7 +26,8 @@ pub async fn of_device(state: &AppState, device: &str) -> anyhow::Result<Option<
         .and_then(|json| serde_json::from_str(&json).ok()))
 }
 
-/// By game, the names of the active devices that reported a problem with it.
+/// By game, the names of the active devices that reported a problem with it. That a
+/// game is not on a device is none.
 pub async fn stuck(state: &AppState) -> anyhow::Result<BTreeMap<String, Vec<String>>> {
     let rows: Vec<(String, String)> = sqlx::query_as(
         "SELECT name, report FROM devices
@@ -37,7 +38,7 @@ pub async fn stuck(state: &AppState) -> anyhow::Result<BTreeMap<String, Vec<Stri
     let mut by_game = BTreeMap::<String, Vec<String>>::new();
     for (name, json) in rows {
         let games = serde_json::from_str::<DeviceReport>(&json).map_or_else(|_| Vec::new(), |r| r.games);
-        for report in games.into_iter().filter(|g| g.problem.is_some()) {
+        for report in games.into_iter().filter(|g| g.problem.is_some() && !g.absent) {
             by_game.entry(report.game).or_default().push(name.clone());
         }
     }
