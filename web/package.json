@@ -1,7 +1,7 @@
 {
   "name": "spielstand-web",
   "private": true,
-  "version": "0.3.20",
+  "version": "0.3.21",
   "type": "module",
   "packageManager": "bun@1.5.0",
   "license": "AGPL-3.0-only",
