@@ -59,7 +59,7 @@ export function FileChanges({
       {changed.length > 0 && <FileList changes={changed} />}
       {same.length > 0 && (
         <details className="text-[13px]" open={sameOpen} onToggle={(e) => onSameOpen(e.currentTarget.open)}>
-          <summary className="w-fit cursor-pointer rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
+          <summary className="w-fit cursor-pointer rounded-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring">
             {m.files_same({ n: same.length })}
           </summary>
           <div className="pt-2">

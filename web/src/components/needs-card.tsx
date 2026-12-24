@@ -143,7 +143,7 @@ function OpenNeeds({ needs, serverVersion }: { needs: Need[]; serverVersion: str
           aria-expanded={open}
           aria-controls="needs-list"
           onClick={toggle}
-          className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-6 py-4 text-left hover:bg-raised focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          className="flex w-full cursor-pointer items-center gap-2 rounded-xl px-6 py-4 text-left hover:bg-raised focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
         >
           <span id="needs-title">{m.needs_title()}</span>{" "}
           <Badge variant="warning" className="tabular-nums">

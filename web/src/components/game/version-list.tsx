@@ -120,7 +120,7 @@ function Row({
         onClick={onSelect}
         style={{ paddingLeft: rem(indent) }}
         className={cn(
-          "flex h-full w-full items-center gap-3 rounded-lg border pr-3 text-left text-sm focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+          "flex h-full w-full items-center gap-3 rounded-lg border pr-3 text-left text-sm focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring",
           selected ? "border-border-strong bg-accent" : "border-transparent hover:bg-accent/60",
         )}
       >

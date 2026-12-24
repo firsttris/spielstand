@@ -52,7 +52,9 @@ test.describe("on a phone", () => {
 });
 
 for (const percent of [150, 200]) {
-  test(`at ${percent} % font size the versions do not overlap and the lines meet the dots`, async ({ page }) => {
+  test(`at ${percent} % font size the versions do not overlap and the lines meet the dots`, async ({
+    page,
+  }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await login(page, "/games/Stardew%20Valley");
     const list = page.getByRole("list", { name: "Versionen" });

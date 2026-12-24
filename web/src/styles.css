@@ -73,7 +73,7 @@
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border outline-ring;
   }
   /* Keeps room for the scrollbar on every page, so the layout doesn't shift sideways when moving
      between a short page and one that scrolls. */

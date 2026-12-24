@@ -6,7 +6,7 @@ export function Separator({ className }: { className?: string }) {
 }
 
 export function Skeleton({ className }: { className?: string }) {
-  return <div className={cn("animate-pulse rounded-md bg-muted", className)} />;
+  return <div className={cn("motion-safe:animate-pulse rounded-md bg-muted", className)} />;
 }
 
 export function Dot({ className }: { className?: string }) {

@@ -68,7 +68,9 @@ export function AgentUpdate({ device }: { device: Device }) {
           >
             {m.update_button()}
           </Button>
-          <span className="text-muted-foreground">{status()}</span>
+          <span role="status" className="text-muted-foreground">
+            {status()}
+          </span>
         </div>
       ) : (
         <div className="flex flex-col gap-1.5">
@@ -78,7 +80,7 @@ export function AgentUpdate({ device }: { device: Device }) {
               // The command scrolls sideways on a narrow screen; the keyboard reaches it only with a tab stop
               // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must be focusable
               tabIndex={0}
-              className="min-w-0 flex-1 overflow-x-auto rounded-md border bg-background px-2 py-1.5 font-mono whitespace-nowrap"
+              className="min-w-0 flex-1 overflow-x-auto rounded-md border bg-background px-2 py-1.5 font-mono whitespace-nowrap focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
             >
               {command}
             </code>

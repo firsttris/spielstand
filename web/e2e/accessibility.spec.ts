@@ -17,11 +17,33 @@ test("the login page has no accessibility violations", async ({ page }) => {
   expect(await violations(page)).toEqual([]);
 });
 
-for (const path of PAGES) {
-  test(`${path} has no accessibility violations`, async ({ page }) => {
-    await login(page, path);
-    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-    expect(await violations(page)).toEqual([]);
+const LOOKS = [
+  { look: "light", colorScheme: "light", viewport: { width: 1280, height: 900 } },
+  { look: "dark", colorScheme: "dark", viewport: { width: 1280, height: 900 } },
+  { look: "light, on a phone", colorScheme: "light", viewport: { width: 375, height: 812 } },
+  { look: "dark, on a phone", colorScheme: "dark", viewport: { width: 375, height: 812 } },
+] as const;
+
+for (const { look, colorScheme, viewport } of LOOKS) {
+  test(`no page has accessibility violations (${look})`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme });
+    await page.setViewportSize(viewport);
+    await login(page);
+    for (const path of PAGES) {
+      await page.goto(path);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      expect(await violations(page), path).toEqual([]);
+    }
+    await page.goto("/devices");
+    await page.getByRole("button", { name: "Gerät hinzufügen" }).click();
+    await expect(page.getByRole("dialog").getByText(/curl/).first()).toBeVisible();
+    expect(await violations(page), "adding a device").toEqual([]);
+    const close = await page.getByRole("dialog").getByRole("button", { name: "Schließen" }).boundingBox();
+    expect(Math.min(close?.width ?? 0, close?.height ?? 0)).toBeGreaterThanOrEqual(24);
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Verwalten" }).first().click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    expect(await violations(page), "managing a device").toEqual([]);
   });
 }
 

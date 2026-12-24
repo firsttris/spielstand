@@ -38,7 +38,7 @@ function CoverOptions({
             disabled={busy}
             onClick={() => onChoose(option.id)}
             aria-label={m.cover_option({ n: i + 1 })}
-            className="block aspect-[2/3] w-full overflow-hidden rounded-md ring-1 ring-border hover:ring-2 hover:ring-primary focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-50"
+            className="block aspect-[2/3] w-full overflow-hidden rounded-md ring-1 ring-border hover:ring-2 hover:ring-primary focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50"
           >
             <img
               src={api.coverThumbUrl(option.id)}
