@@ -21,6 +21,15 @@ test("a change while playing reaches the other PC within seconds", async () => {
   await expectSave("Desktop", "deck: new weapon");
 });
 
+test("a PC backs up at a click in the web UI", async ({ page }) => {
+  await login(page, "/games/Hades");
+  await play("Desktop", "desktop: before the boss");
+  const desktop = page.getByRole("listitem", { name: "Desktop" });
+  await desktop.getByRole("button", { name: "Jetzt sichern" }).click();
+  await expect(desktop.getByText(/^An den PC geschickt/)).toBeVisible();
+  await expectSave("Steam Deck", "desktop: before the boss");
+});
+
 test("an older version is loaded from the web UI and every PC continues from it", async ({ page }) => {
   await login(page, "/games/Hades");
   // The oldest version: the desktop's first run.
@@ -55,9 +64,11 @@ test("played on both while one was off: two states, the web UI decides", async (
 
 test("backup only: an older copy from another program is reported and undone", async ({ page }) => {
   await login(page, "/games/Hades");
+  await page.getByRole("button", { name: "Spiel einstellen" }).click();
   await page.getByRole("combobox", { name: "Modus" }).click();
   await page.getByRole("option", { name: "Nur sichern" }).click();
   await expect(page.getByRole("combobox", { name: "Modus" })).toHaveText("Nur sichern");
+  await page.keyboard.press("Escape");
 
   await play("Steam Deck", "deck: final chapter");
   await page.waitForTimeout(3_000);

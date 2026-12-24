@@ -22,6 +22,13 @@ shared! {
 
     #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
     #[serde(rename_all = "camelCase")]
+    pub struct PasswordChange {
+        pub current: String,
+        pub new: String,
+    }
+
+    #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
     pub struct Device {
         pub id: String,
         pub name: String,
@@ -63,6 +70,9 @@ shared! {
         pub stuck: Vec<String>,
         /// An open alert: a newer save was replaced by an older one on some device.
         pub overwritten: bool,
+        /// Left out of the lists, on the person's word.
+        #[serde(default)]
+        pub hidden: bool,
         pub mode: SaveMode,
         /// The game's cover picture, if the server has one: a tag that changes with the picture,
         /// so `/api/games/{id}/cover?v={tag}` is cached until it does.
@@ -87,6 +97,18 @@ shared! {
         pub on_devices: Vec<String>,
     }
 
+    /// A version retention removed; its files are there until `gone_at`.
+    #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub struct TrashedVersion {
+        /// Without its `files`, like [`VersionRow::meta`].
+        pub meta: VersionMeta,
+        pub file_count: u32,
+        pub device_name: String,
+        pub label: Option<String>,
+        pub gone_at: DateTime<Utc>,
+    }
+
     #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
     #[serde(rename_all = "camelCase")]
     pub struct GameDetail {
@@ -96,6 +118,8 @@ shared! {
         pub versions: Vec<VersionRow>,
         pub conflict: bool,
         pub playing_on: Option<String>,
+        #[serde(default)]
+        pub hidden: bool,
         pub mode: SaveMode,
         /// The mode is the server's default, not set for this game.
         pub mode_is_default: bool,

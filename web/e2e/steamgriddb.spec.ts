@@ -44,9 +44,10 @@ test("a SteamGridDB key brings covers Steam lacks, and a cover can be chosen or 
   await expect(row("Pixel Quest").locator("[data-cover=initials]")).toHaveText("PQ");
 
   await page.goto("/games/Pixel%20Quest");
+  await page.getByRole("button", { name: "Spiel einstellen" }).click();
   await expect(page.getByText("Noch kein Cover")).toBeVisible();
   await page.getByRole("button", { name: "Cover wählen" }).click();
-  const dialog = page.getByRole("dialog");
+  const dialog = page.getByRole("dialog", { name: "Cover wählen" });
   await dialog.getByRole("button", { name: "Pixel Quest (2019)" }).click();
   const second = dialog.getByRole("button", { name: "Cover 2" });
   await expect(second).toBeVisible();

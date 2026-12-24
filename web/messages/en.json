@@ -13,11 +13,14 @@
   "alert_sent": "Sent to {device}.",
   "alert_text": "On {device}, the state from {when} was replaced by an older one, probably by another program. The newer one is backed up.",
   "alert_title": "Older save put back",
+  "back_up_now": "Back up now",
+  "back_up_sent": "Sent to the PC. If something changed, a new version appears in the list shortly.",
   "badge_branch": "Branch",
   "badge_choice": "State of {device}",
   "badge_head": "Current state",
   "badge_pinned": "Kept",
   "breadcrumb": "Breadcrumb",
+  "cancel": "Cancel",
   "cell_absent": "–",
   "cell_added": "new",
   "cell_changed": "changed",
@@ -116,16 +119,19 @@
   "device_idle_online": "Connected, nothing running",
   "device_last_seen": "Last seen {when}",
   "device_manage": "Manage",
-  "device_manage_text": "Game folders and removing. What the device is doing is on its card.",
+  "device_manage_text": "Name, game folders and removing. What the device is doing is on its card.",
   "device_manage_title": "Manage {device}",
   "device_meta": "Agent {version} · {os}",
+  "device_name": "Name",
   "device_offline": "Offline",
   "device_online": "Online",
   "device_playing": "Playing",
   "device_playing_since": "{game} · since {since}",
   "device_remove": "Remove device",
   "device_remove_confirm": "Remove {device}? Its history stays; the device has to be paired again.",
+  "device_remove_do": "Remove",
   "device_remove_text": "Removes the device from the server. Its versions stay; to use it again, pair it again.",
+  "device_rename": "Rename",
   "devices_add": "Add device",
   "devices_empty": "No device paired yet. “Add device” gives you the command for the first PC.",
   "devices_subtitle": "Every PC with an agent, connected to this server",
@@ -145,6 +151,7 @@
   "error_custom_switch_name": "This name is taken by Switch games.",
   "error_custom_too_broad": "{path}: the first folder after the placeholder has to be named, not a pattern.",
   "error_custom_too_many_paths": "These are too many paths for one game.",
+  "error_device_name_taken": "Another device already has this name.",
   "error_device_offline": "The device is not connected.",
   "error_device_playing": "The game is running on this device. Close it first, then load the version.",
   "error_game_folder": "A game folder starts with / or ~.",
@@ -155,6 +162,7 @@
   "error_notify_address": "Messages cannot go to this address. For ntfy the topic is part of it: https://ntfy.sh/your-topic",
   "error_notify_failed": "The test message did not arrive, so nothing was saved: {detail}",
   "error_password_too_short": "The password needs at least 8 characters.",
+  "error_password_wrong": "The current password is wrong.",
   "error_refused": "The server refuses this: {message}",
   "error_status": "The server did not answer properly (status {status}). Try again.",
   "error_too_large": "The request is too large.",
@@ -204,6 +212,8 @@
   "game_folders_text": "Folders that hold games with their own Wine prefix, one path per line. ~ is the device's home folder.",
   "game_folders_title": "Game folders",
   "game_missing": "This game does not exist (yet).",
+  "game_settings": "Game settings",
+  "game_settings_text": "For this game only, on every PC.",
   "games_empty": "No games yet. They show up as soon as an agent runs.",
   "games_view": "View",
   "games_view_list": "List",
@@ -233,6 +243,31 @@
       }
     }
   ],
+  "hidden_hide": [
+    {
+      "declarations": ["input n", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "Hide the hidden game again",
+        "nPlural=other": "Hide the hidden games again"
+      }
+    }
+  ],
+  "hidden_show": [
+    {
+      "declarations": ["input n", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "Show {n} hidden game",
+        "nPlural=other": "Show {n} hidden games"
+      }
+    }
+  ],
+  "hide_do": "Hide",
+  "hide_is": "The game is hidden. It is still backed up and synchronized.",
+  "hide_text": "Takes the game out of the lists. It is still backed up and synchronized, and a conflict still shows up.",
+  "hide_title": "In the lists",
+  "hide_undo": "Show again",
   "import_done": [
     {
       "declarations": [
@@ -372,6 +407,12 @@
   "pair_title": "Pair a new device",
   "pair_update": "Already paired? To update the agent, run the command without a code; the PC stays the same device:",
   "pair_waiting": "Waiting for the new device …",
+  "password_change": "Change password",
+  "password_change_text": "Every other browser has to log in again afterwards. The devices stay paired.",
+  "password_changed": "Password changed.",
+  "password_current": "Current password",
+  "password_new": "New password (at least 8 characters)",
+  "password_title": "Password of the web UI",
   "path_copy": "Copy path",
   "pin": "Keep",
   "prefix_placeholder": "~/Games/Game/prefix",
@@ -480,6 +521,19 @@
   "theme_light": "Light",
   "timeline_ancestor": "Common ancestor",
   "timeline_played": "played {duration}",
+  "trash_back": "Bring back and keep",
+  "trash_gone": "gone for good on {when}",
+  "trash_text": "Removed when old versions were thinned out. The files stay for 30 days; what you bring back is marked “kept” and is not removed again.",
+  "trash_title": [
+    {
+      "declarations": ["input n", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "{n} removed version",
+        "nPlural=other": "{n} removed versions"
+      }
+    }
+  ],
   "trigger_before_restore": "Saved before loading",
   "trigger_catch_up": "Caught up",
   "trigger_import": "Taken over from Ludusavi",

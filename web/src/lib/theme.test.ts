@@ -59,6 +59,16 @@ describe("theme", () => {
     expect(root.dataset.theme).toBe("auto");
   });
 
+  it("colours the browser's bar by the chosen theme, and by the system for auto", () => {
+    const root = document.createElement("html");
+    root.innerHTML = `<meta name="theme-color" data-for="light"><meta name="theme-color" data-for="dark">`;
+    const media = () => [...root.querySelectorAll("meta")].map((meta) => meta.media);
+    applyTheme(root, "dark");
+    expect(media()).toEqual(["not all", "all"]);
+    applyTheme(root, "auto");
+    expect(media()).toEqual(["(prefers-color-scheme: light)", "(prefers-color-scheme: dark)"]);
+  });
+
   it("tells every subscriber when a theme is chosen, and reads it back from the root", () => {
     const root = document.createElement("html");
     const storage = memory();

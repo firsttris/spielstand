@@ -197,6 +197,18 @@ test("the chooser compares both states from where they split", async ({ page }) 
   await expect(chooser.getByRole("region", { name: "Beide behalten" })).toBeVisible();
 });
 
+test("on a phone a conflict shows what every PC did to each file", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await login(page, "/games/Stardew%20Valley");
+  const table = page.getByRole("region", { name: "Auf zwei PCs gespielt" }).getByRole("table");
+  await expect(table).toBeVisible();
+  const cut = await table.evaluate((t) => {
+    const frame = t.parentElement ?? t;
+    return frame.scrollWidth - frame.clientWidth;
+  });
+  expect(cut).toBeLessThanOrEqual(0);
+});
+
 test("the versions call both states of a conflict the same, none the current one", async ({ page }) => {
   await login(page, "/games/Stardew%20Valley");
   const versions = page.getByRole("list", { name: "Versionen" });

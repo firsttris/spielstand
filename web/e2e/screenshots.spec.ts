@@ -96,8 +96,9 @@ test("choosing a cover from SteamGridDB", async ({ page }) => {
     headers: { "x-spielstand-csrf": "1" },
   });
   await page.goto("/games/Pixel%20Quest");
+  await page.getByRole("button", { name: "Game settings" }).click();
   await page.getByRole("button", { name: "Choose cover" }).click();
-  const dialog = page.getByRole("dialog");
+  const dialog = page.getByRole("dialog", { name: "Choose cover" });
   await dialog.getByRole("button", { name: "Pixel Quest (2019)" }).click();
   const thumbs = dialog.getByRole("button", { name: /^Cover \d$/ }).locator("img");
   await expect(thumbs).toHaveCount(3);

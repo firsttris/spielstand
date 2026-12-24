@@ -7,7 +7,7 @@ use common::{mirror::*, *};
 use reqwest::Method;
 use serde_json::json;
 use spielstand_protocol::{AgentSettings, CustomGame, PreviousPairing, SaveMode, paths};
-use spielstand_server::{custom_games, importer::IMPORT_DEVICE, keep_both, mirror, modes};
+use spielstand_server::{custom_games, hidden, importer::IMPORT_DEVICE, keep_both, mirror, modes};
 
 const OTHER: &str = "Celeste";
 const SETTINGS: &str = "_state/settings.json";
@@ -20,6 +20,7 @@ fn previous(a: &TestAgent) -> Option<PreviousPairing> {
     Some(PreviousPairing {
         device_id: a.device_id.clone(),
         token: a.token.clone(),
+        keep_name: true,
     })
 }
 
@@ -46,6 +47,7 @@ async fn chosen() -> (TestServer, TestAgent, Mirror) {
     let put = async |by, name| assert!(custom_games::put(st, by, &custom(name)).await.is_ok());
     put(custom_games::By::Admin, "Everywhere").await;
     put(custom_games::By::Device(id), "Proposed").await;
+    hidden::set(st, OTHER, true).await.unwrap();
     m.sync(&s).await.unwrap();
     (s, a, m)
 }
@@ -63,6 +65,8 @@ async fn a_pc_that_pairs_with_the_rebuilt_server_gets_the_settings_it_had() {
     assert_eq!(again.device_id, a.device_id, "the same PC as in the history");
     assert_ne!(again.token, a.token);
     assert_eq!(settings(&fresh, &again).await, before);
+    let hidden = hidden::all(&fresh.state.db).await.unwrap();
+    assert_eq!(hidden.iter().collect::<Vec<_>>(), [OTHER]);
 }
 
 #[tokio::test]
@@ -102,6 +106,7 @@ async fn only_a_restored_pc_is_taken_up_again_and_only_once() {
     let import = PreviousPairing {
         device_id: IMPORT_DEVICE.into(),
         token: "x".into(),
+        keep_name: true,
     };
     let stranger = fresh.pair_again("deck", Some(import)).await;
     assert_ne!(stranger.device_id, IMPORT_DEVICE, "an import is no PC");
@@ -279,6 +284,7 @@ async fn a_removed_pc_stays_removed_when_the_settings_come_with_the_second_resto
     let previous = PreviousPairing {
         device_id: a.device_id.clone(),
         token: a.token.clone(),
+        keep_name: true,
     };
     let again = fresh.pair_again("desktop", Some(previous)).await;
     assert_ne!(again.device_id, a.device_id);
@@ -334,6 +340,7 @@ async fn no_pc_becomes_the_servers_own_device() {
     let own = PreviousPairing {
         device_id: keep_both::DEVICE.into(),
         token: "x".into(),
+        keep_name: true,
     };
     let pc = s.pair_again("deck", Some(own)).await;
     assert_ne!(pc.device_id, keep_both::DEVICE);

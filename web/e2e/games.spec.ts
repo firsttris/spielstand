@@ -15,6 +15,19 @@ test("the game page says where each device keeps the save", async ({ page }) => 
   await expect(deck.getByText("/run/media/deck/SD/Games/Hades II/prefix", { exact: false })).toBeVisible();
 });
 
+test("a PC that is there backs up at a click", async ({ page }) => {
+  await login(page, "/games/ELDEN%20RING");
+  const deck = devices(page).getByRole("listitem", { name: "Steam Deck" });
+  await deck.getByRole("button", { name: "Jetzt sichern" }).click();
+  await expect(deck.getByText(/^An den PC geschickt/)).toBeVisible();
+  // The Arbeitszimmer is offline and does not have the game.
+  await expect(
+    devices(page)
+      .getByRole("listitem", { name: "Arbeitszimmer" })
+      .getByRole("button", { name: "Jetzt sichern" }),
+  ).toHaveCount(0);
+});
+
 test("a save another program still syncs is explained", async ({ page }) => {
   await login(page, "/games/Stardew%20Valley");
   const office = devices(page).getByRole("listitem", { name: "Arbeitszimmer" });
@@ -59,12 +72,14 @@ test("a Switch game shows its name and what Ryujinx needs first", async ({ page 
 
 test("a game's mode is chosen on its page", async ({ page }) => {
   await login(page, "/games/Hollow%20Knight");
+  await page.getByRole("button", { name: "Spiel einstellen" }).click();
   const mode = page.getByRole("combobox", { name: "Modus" });
   await expect(mode).toHaveText("Nur sichern");
   await mode.click();
   await page.getByRole("option", { name: "Standard: Synchronisieren" }).click();
   await expect(mode).toHaveText("Standard: Synchronisieren");
   await page.reload();
+  await page.getByRole("button", { name: "Spiel einstellen" }).click();
   await expect(page.getByRole("combobox", { name: "Modus" })).toHaveText("Standard: Synchronisieren");
 });
 
@@ -186,12 +201,11 @@ test("a device is removed only from its dialog and after a question", async ({ p
   await expect(office.getByRole("button", { name: "Gerät entfernen" })).toHaveCount(0);
   await office.getByRole("button", { name: "Verwalten" }).click();
   const dialog = page.getByRole("dialog", { name: "Arbeitszimmer verwalten" });
-  page.once("dialog", (d) => {
-    expect(d.message()).toContain("Arbeitszimmer entfernen?");
-    d.dismiss();
-  });
   await dialog.getByRole("button", { name: "Gerät entfernen" }).click();
-  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText(/^Arbeitszimmer entfernen\?/)).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Abbrechen" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("button", { name: "Gerät entfernen" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("region", { name: "Arbeitszimmer" })).toBeVisible();
 });
@@ -297,4 +311,40 @@ test("the games sort by a column, also in the grid, and the order survives a rel
 
   await page.goto("/games");
   await expect(page.getByRole("button", { name: "Absteigend sortieren" })).toBeVisible();
+});
+
+test("a device is renamed, and back", async ({ page }) => {
+  await login(page, "/devices");
+  const rename = async (from: string, to: string) => {
+    await page.getByRole("region", { name: from }).getByRole("button", { name: "Verwalten" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Name", { exact: true }).fill(to);
+    await dialog.getByRole("button", { name: "Umbenennen" }).click();
+    await expect(page.getByRole("dialog", { name: `${to} verwalten` })).toBeVisible();
+    await page.keyboard.press("Escape");
+  };
+  await rename("Arbeitszimmer", "Büro");
+  await expect(page.getByRole("heading", { name: "Büro" })).toBeVisible();
+  await rename("Büro", "Arbeitszimmer");
+});
+
+test("a hidden game leaves the list and comes back", async ({ page }) => {
+  const change = async (name: string) => {
+    await page.goto("/games/Hollow%20Knight");
+    await page.getByRole("button", { name: "Spiel einstellen" }).click();
+    await page.getByRole("dialog").getByRole("button", { name }).click();
+    await expect(page.getByRole("dialog").getByRole("button", { name })).toHaveCount(0);
+  };
+  await login(page, "/games");
+  const row = page.getByRole("link", { name: "Hollow Knight" });
+  await expect(row).toBeVisible();
+  await change("Ausblenden");
+  await page.goto("/games");
+  await expect(page.getByRole("link", { name: "ELDEN RING" })).toBeVisible();
+  await expect(row).toHaveCount(0);
+  await page.getByRole("button", { name: "1 ausgeblendetes Spiel zeigen" }).click();
+  await expect(row).toBeVisible();
+  await change("Wieder zeigen");
+  await page.goto("/games");
+  await expect(row).toBeVisible();
 });

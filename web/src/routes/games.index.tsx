@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { GameGrid } from "@/components/game-grid";
 import { GridSort } from "@/components/game-sort";
 import { GameTable } from "@/components/game-table";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input, Label } from "@/components/ui/input";
 import { PageHeader, Skeleton } from "@/components/ui/misc";
@@ -20,6 +21,8 @@ import {
   sortFromSearch,
   sortGames,
 } from "@/lib/game-sort";
+import { live } from "@/lib/live";
+import { listed } from "@/lib/needs";
 import { m } from "@/paraglide/messages";
 
 type GamesSearch = { view?: GamesView; sort?: SortKey; dir?: SortDir };
@@ -57,11 +60,16 @@ function useGamesSearch() {
 export const Route = createFileRoute("/games/")({ component: Games, validateSearch });
 
 function Games() {
-  const games = useQuery({ queryKey: ["games"], queryFn: api.games, refetchInterval: 5_000 });
+  const games = useQuery({ queryKey: ["games"], queryFn: api.games, ...live() });
   const [query, setQuery] = useState("");
   const { view, sort, setView, setSort } = useGamesSearch();
+  const [withHidden, setWithHidden] = useState(false);
+  const all = games.data ?? [];
+  const hidden = all.length - listed(all).length;
   const shown = sortGames(
-    (games.data ?? []).filter((g) => gameName(g).toLowerCase().includes(query.trim().toLowerCase())),
+    (withHidden ? all : listed(all)).filter((g) =>
+      gameName(g).toLowerCase().includes(query.trim().toLowerCase()),
+    ),
     sort,
   );
 
@@ -86,7 +94,7 @@ function Games() {
         <CardContent className="px-3 pt-3">
           {!games.data ? (
             <Skeleton className="h-64" />
-          ) : shown.length === 0 && games.data.length > 0 ? (
+          ) : shown.length === 0 && query.trim() ? (
             <p className="px-3 py-6 text-center text-sm text-muted-foreground">
               {m.games_no_match({ query: query.trim() })}
             </p>
@@ -97,6 +105,16 @@ function Games() {
           )}
         </CardContent>
       </Card>
+      {hidden > 0 && (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="self-start text-muted-foreground"
+          onClick={() => setWithHidden(!withHidden)}
+        >
+          {withHidden ? m.hidden_hide({ n: hidden }) : m.hidden_show({ n: hidden })}
+        </Button>
+      )}
     </>
   );
 }

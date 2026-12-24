@@ -68,12 +68,14 @@
   --color-brand: var(--brand);
   --color-on-brand: var(--on-brand);
   --color-link: var(--accent);
+  /* On the tiles without a cover, whose colours are the same in both themes (lib/utils.ts) */
+  --color-tile-foreground: #111214;
   --color-link-hover: var(--accent-hover);
 }
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border outline-ring;
   }
   /* Keeps room for the scrollbar on every page, so the layout doesn't shift sideways when moving
      between a short page and one that scrolls. */

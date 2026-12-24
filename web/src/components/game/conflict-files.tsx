@@ -16,7 +16,8 @@ const cellBadge: Record<Cell, { variant: "default" | "info" | "warning" | "succe
   missing: { variant: "warning", text: m.cell_missing },
 };
 
-/** Each file that differs, with what every side did to it since the common ancestor. */
+/** Each file that differs, with what every side did to it since the common ancestor. On a phone the
+ * file has a line of its own above its sides: next to them, the last side was cut off. */
 export function ConflictFiles({ view, sides }: { view: ConflictView; sides: VersionRow[] }) {
   if (view.files.length === 0) return null;
   const short = shortPaths(view.files.map((f) => f.path));
@@ -24,23 +25,26 @@ export function ConflictFiles({ view, sides }: { view: ConflictView; sides: Vers
     <div className="flex flex-col gap-2">
       <h3 className="text-sm font-medium">{m.conflict_files_title()}</h3>
       <div className="overflow-x-auto rounded-lg border">
-        <table className="w-full text-[13px]">
-          <thead className="text-left text-xs text-muted-foreground">
-            <tr className="border-b">
-              <th className="px-3 py-2 font-medium">{m.conflict_file()}</th>
+        <table className="w-full text-[13px] max-sm:block">
+          <thead className="text-left text-xs text-muted-foreground max-sm:block">
+            <tr className="border-b max-sm:flex">
+              <th className="px-3 py-2 font-medium max-sm:hidden">{m.conflict_file()}</th>
               {sides.map((s) => (
-                <th key={s.meta.id} className="px-3 py-2 font-medium">
+                <th key={s.meta.id} className="px-3 py-2 font-medium max-sm:min-w-0 max-sm:flex-1">
                   {s.deviceName}
                 </th>
               ))}
             </tr>
           </thead>
-          <tbody>
+          <tbody className="max-sm:block">
             {view.files.map((f) => (
-              <tr key={f.path} className="border-b border-border/50 last:border-0">
-                <td className="px-3 py-2 align-top" title={f.path}>
+              <tr
+                key={f.path}
+                className="border-b border-border/50 last:border-0 max-sm:flex max-sm:flex-wrap"
+              >
+                <td className="px-3 py-2 align-top max-sm:basis-full max-sm:pb-0" title={f.path}>
                   <div className="flex flex-col gap-1">
-                    <span className="font-mono text-xs">{short.get(f.path) ?? f.path}</span>
+                    <span className="font-mono text-xs break-all">{short.get(f.path) ?? f.path}</span>
                     {f.clash && (
                       <Badge variant="warning" className="h-5 w-fit px-1.5 text-[11px]">
                         {m.conflict_clash()}
@@ -54,7 +58,10 @@ export function ConflictFiles({ view, sides }: { view: ConflictView; sides: Vers
                 {f.sides.map((side, i) => {
                   const c = cell(side);
                   return (
-                    <td key={sides[i]?.meta.id ?? i} className="px-3 py-2 align-top">
+                    <td
+                      key={sides[i]?.meta.id ?? i}
+                      className="px-3 py-2 align-top max-sm:min-w-0 max-sm:flex-1"
+                    >
                       <span className="flex flex-wrap items-center gap-1.5">
                         <Badge variant={cellBadge[c].variant} className="h-5 px-1.5 text-[11px]">
                           {cellBadge[c].text()}

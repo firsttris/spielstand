@@ -1,11 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import type { CoverChoice } from "@/bindings/CoverChoice";
+import type { CoverChoice as Choice } from "@/bindings/CoverChoice";
 import type { CoverOrigin } from "@/bindings/CoverOrigin";
 import type { GameDetail } from "@/bindings/GameDetail";
 import { CoverPicker } from "@/components/game/cover-picker";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { ErrorNote } from "@/components/ui/error-note";
 import { api } from "@/lib/api";
@@ -22,7 +21,7 @@ const origins: Record<CoverOrigin, () => string> = {
 };
 
 /** Where the game's cover comes from, and the way to choose another one or none. */
-export function CoverCard({ game }: { game: GameDetail }) {
+export function CoverChoice({ game }: { game: GameDetail }) {
   const client = useQueryClient();
   const status = useQuery({ queryKey: ["steamgriddb"], queryFn: api.steamGridDb });
   const [open, setOpen] = useState(false);
@@ -32,15 +31,15 @@ export function CoverCard({ game }: { game: GameDetail }) {
       client.invalidateQueries({ queryKey: ["games"] }),
     ]);
   const set = useMutation({
-    mutationFn: (choice: CoverChoice) => api.setCover(game.id, choice),
+    mutationFn: (choice: Choice) => api.setCover(game.id, choice),
     onSuccess: refresh,
   });
   const actions = coverActions(game.coverOrigin, game.cover !== null, status.data);
 
   return (
-    <Card className="flex flex-wrap items-center gap-3 p-5">
+    <section className="flex flex-wrap items-center gap-3">
       <div className="flex min-w-64 flex-1 flex-col gap-0.5">
-        <h2 className="text-base font-semibold">{m.cover_title()}</h2>
+        <h3 className="text-sm font-semibold">{m.cover_title()}</h3>
         <p className="text-[13px] text-muted-foreground">
           {origins[game.coverOrigin]()} {!actions.choose && status.data && m.cover_need_key()}
         </p>
@@ -89,6 +88,6 @@ export function CoverCard({ game }: { game: GameDetail }) {
           )}
         </DialogContent>
       </Dialog>
-    </Card>
+    </section>
   );
 }

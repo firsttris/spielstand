@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardTitle } from "@/components/ui/card";
 import { PageHeader, Skeleton } from "@/components/ui/misc";
 import { api } from "@/lib/api";
+import { live } from "@/lib/live";
 import { copyLabel, useCopy } from "@/lib/use-copy";
 import { m } from "@/paraglide/messages";
 
@@ -16,11 +17,11 @@ export const Route = createFileRoute("/devices")({ component: Devices });
 const LAUNCH_OPTION = "spielstand-agent launch %command%";
 
 function Devices() {
-  const devices = useQuery({ queryKey: ["devices"], queryFn: api.devices, refetchInterval: 5_000 });
+  const devices = useQuery({ queryKey: ["devices"], queryFn: api.devices, ...live() });
   const activity = useQuery({
     queryKey: ["activity", 8],
     queryFn: () => api.activity(8),
-    refetchInterval: 5_000,
+    ...live(),
   });
   const { state: copyState, copy } = useCopy();
 

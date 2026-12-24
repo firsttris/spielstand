@@ -4,6 +4,7 @@ import { CheckIcon, CircleAlertIcon, MonitorIcon } from "lucide-react";
 import { useState } from "react";
 import type { GameDetail } from "@/bindings/GameDetail";
 import type { GameLocation } from "@/bindings/GameLocation";
+import { BackUpNow } from "@/components/game/back-up-now";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -240,6 +241,7 @@ function LocationRow({
       {location.report?.location && (
         <PathText path={location.report.location} className="pl-6 text-muted-foreground" />
       )}
+      <BackUpNow game={game} location={location} />
       <div className="pl-6 empty:hidden">
         <NeedNote game={game} location={location} need={view.need} />
       </div>

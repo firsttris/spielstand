@@ -44,10 +44,8 @@ test("a custom game is added for every PC, and a path that catches too much is r
   await editor.getByRole("button", { name: "Für alle PCs speichern" }).click();
   await expect(farm.getByTitle("<xdgData>/TinyFarm/slots")).toBeVisible();
 
-  page.once("dialog", (d) => {
-    expect(d.message()).toContain("Tiny Farm aus den eigenen Spielen entfernen?");
-    d.accept();
-  });
+  await farm.getByRole("button", { name: "Entfernen" }).click();
+  await expect(farm.getByText(/^Tiny Farm aus den eigenen Spielen entfernen\?/)).toBeVisible();
   await farm.getByRole("button", { name: "Entfernen" }).click();
   await expect(farm).toBeHidden();
 });

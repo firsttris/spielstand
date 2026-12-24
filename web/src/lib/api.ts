@@ -21,6 +21,7 @@ import type { SeenState } from "@/bindings/SeenState";
 import type { ServerSettings } from "@/bindings/ServerSettings";
 import type { SessionInfo } from "@/bindings/SessionInfo";
 import type { SteamGridDbStatus } from "@/bindings/SteamGridDbStatus";
+import type { TrashedVersion } from "@/bindings/TrashedVersion";
 import type { VersionPatch } from "@/bindings/VersionPatch";
 
 export class ApiError extends Error {
@@ -70,12 +71,19 @@ export const api = {
   setup: (password: string) => call<SessionInfo>("POST", "/api/setup", { password }),
   login: (password: string) => call<SessionInfo>("POST", "/api/login", { password }),
   logout: () => call<void>("POST", "/api/logout"),
+  /** Ends every other session. */
+  changePassword: (current: string, next: string) =>
+    call<void>("PUT", "/api/password", { current, new: next }),
   overview: () => call<Overview>("GET", "/api/overview"),
   games: () => call<GameSummary[]>("GET", "/api/games"),
   game: (id: string) => call<GameDetail>("GET", `/api/games/${enc(id)}`),
+  /** What retention removed and can still be brought back, by marking it to be kept. */
+  trash: (id: string) => call<TrashedVersion[]>("GET", `/api/games/${enc(id)}/trash`),
   /** `seen`: the state the page showed; the server refuses if the head moved since. */
   restore: (game: string, device: string, version: string, seen: SeenState) =>
     call<void>("POST", `/api/games/${enc(game)}/restore`, { device, version, seen }),
+  /** The PC records what changed; without a change no version appears. */
+  backUp: (game: string, device: string) => call<void>("POST", `/api/games/${enc(game)}/backup`, { device }),
   resolve: (game: string, version: string, seen: SeenState) =>
     call<void>("POST", `/api/games/${enc(game)}/resolve`, { version, seen }),
   keepBoth: (game: string, seen: SeenState) =>
@@ -101,6 +109,7 @@ export const api = {
   downloadUrl: (id: string) => `/api/versions/${enc(id)}/download`,
   devices: () => call<Device[]>("GET", "/api/devices"),
   removeDevice: (id: string) => call<void>("DELETE", `/api/devices/${enc(id)}`),
+  renameDevice: (id: string, name: string) => call<void>("PUT", `/api/devices/${enc(id)}/name`, { name }),
   updateDevice: (id: string) => call<void>("POST", `/api/devices/${enc(id)}/update`),
   pairCode: () => call<PairCode>("POST", "/api/pair-codes"),
   activity: (limit = 50) => call<Activity[]>("GET", `/api/activity?limit=${limit}`),
@@ -110,6 +119,8 @@ export const api = {
   /** `null` lets the game follow the default mode again. */
   setGameMode: (game: string, mode: SaveMode | null) =>
     call<void>("PUT", `/api/games/${enc(game)}/mode`, { mode }),
+  setHidden: (game: string, hidden: boolean) =>
+    call<void>("PUT", `/api/games/${enc(game)}/hidden`, { hidden }),
   setPrefix: (game: string, device: string, prefix: string) =>
     call<void>("PUT", `/api/games/${enc(game)}/prefix`, { device, prefix }),
   setGameFolders: (device: string, gameFolders: string[]) =>

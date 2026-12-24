@@ -158,6 +158,7 @@ async fn pairing_again_keeps_the_device() {
     let previous = |a: &common::TestAgent| PreviousPairing {
         device_id: a.device_id.clone(),
         token: a.token.clone(),
+        keep_name: true,
     };
 
     let again = s.pair_again("zentrale", Some(previous(&first))).await;

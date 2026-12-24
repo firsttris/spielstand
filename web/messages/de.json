@@ -13,11 +13,14 @@
   "alert_sent": "An {device} geschickt.",
   "alert_text": "Auf {device} wurde der Stand vom {when} durch einen älteren ersetzt, vermutlich von einem anderen Programm. Der neuere ist gesichert.",
   "alert_title": "Älterer Spielstand eingespielt",
+  "back_up_now": "Jetzt sichern",
+  "back_up_sent": "An den PC geschickt. Hat sich etwas geändert, steht gleich eine neue Version in der Liste.",
   "badge_branch": "Zweig",
   "badge_choice": "Stand von {device}",
   "badge_head": "Aktueller Stand",
   "badge_pinned": "Behalten",
   "breadcrumb": "Brotkrumen",
+  "cancel": "Abbrechen",
   "cell_absent": "–",
   "cell_added": "neu",
   "cell_changed": "geändert",
@@ -116,16 +119,19 @@
   "device_idle_online": "Verbunden, spielt nichts",
   "device_last_seen": "Zuletzt gesehen {when}",
   "device_manage": "Verwalten",
-  "device_manage_text": "Spiele-Ordner und Entfernen. Was das Gerät gerade tut, steht auf der Karte.",
+  "device_manage_text": "Name, Spiele-Ordner und Entfernen. Was das Gerät gerade tut, steht auf der Karte.",
   "device_manage_title": "{device} verwalten",
   "device_meta": "Agent {version} · {os}",
+  "device_name": "Name",
   "device_offline": "Offline",
   "device_online": "Online",
   "device_playing": "Spielt",
   "device_playing_since": "{game} · seit {since}",
   "device_remove": "Gerät entfernen",
   "device_remove_confirm": "{device} entfernen? Der Verlauf bleibt, das Gerät muss neu gekoppelt werden.",
+  "device_remove_do": "Entfernen",
   "device_remove_text": "Entfernt das Gerät vom Server. Seine Versionen bleiben erhalten; um es wieder zu nutzen, wird es neu gekoppelt.",
+  "device_rename": "Umbenennen",
   "devices_add": "Gerät hinzufügen",
   "devices_empty": "Noch kein Gerät gekoppelt. Über „Gerät hinzufügen“ bekommst du den Befehl für den ersten PC.",
   "devices_subtitle": "Alle PCs mit Agent, verbunden mit diesem Server",
@@ -145,6 +151,7 @@
   "error_custom_switch_name": "Dieser Name ist für Switch-Spiele vergeben.",
   "error_custom_too_broad": "{path}: Der erste Ordner nach dem Platzhalter muss einen Namen haben, kein Muster.",
   "error_custom_too_many_paths": "Das sind zu viele Pfade für ein Spiel.",
+  "error_device_name_taken": "So heißt schon ein anderes Gerät.",
   "error_device_offline": "Das Gerät ist nicht verbunden.",
   "error_device_playing": "Das Spiel läuft gerade auf diesem Gerät. Beende es und lade den Stand dann.",
   "error_game_folder": "Ein Spiele-Ordner beginnt mit / oder ~.",
@@ -155,6 +162,7 @@
   "error_notify_address": "Das ist keine Adresse, an die Nachrichten gehen können. Bei ntfy gehört das Thema dazu: https://ntfy.sh/dein-thema",
   "error_notify_failed": "Die Testnachricht kam nicht an, darum ist nichts gespeichert: {detail}",
   "error_password_too_short": "Das Passwort braucht mindestens 8 Zeichen.",
+  "error_password_wrong": "Das aktuelle Passwort stimmt nicht.",
   "error_refused": "Der Server lehnt das ab: {message}",
   "error_status": "Der Server hat nicht richtig geantwortet (Status {status}). Versuche es noch einmal.",
   "error_too_large": "Die Anfrage ist zu groß.",
@@ -204,6 +212,8 @@
   "game_folders_text": "Ordner, in denen Spiele mit eigenem Wine-Prefix liegen, ein Pfad pro Zeile. ~ steht für das Home-Verzeichnis des Geräts.",
   "game_folders_title": "Spiele-Ordner",
   "game_missing": "Dieses Spiel gibt es (noch) nicht.",
+  "game_settings": "Spiel einstellen",
+  "game_settings_text": "Gilt nur für dieses Spiel, auf allen PCs.",
   "games_empty": "Noch keine Spiele. Sobald ein Agent läuft, erscheinen sie hier.",
   "games_view": "Ansicht",
   "games_view_list": "Liste",
@@ -233,6 +243,31 @@
       }
     }
   ],
+  "hidden_hide": [
+    {
+      "declarations": ["input n", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "Ausgeblendetes Spiel verbergen",
+        "nPlural=other": "Ausgeblendete Spiele verbergen"
+      }
+    }
+  ],
+  "hidden_show": [
+    {
+      "declarations": ["input n", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "{n} ausgeblendetes Spiel zeigen",
+        "nPlural=other": "{n} ausgeblendete Spiele zeigen"
+      }
+    }
+  ],
+  "hide_do": "Ausblenden",
+  "hide_is": "Das Spiel ist ausgeblendet. Gesichert und synchronisiert wird es weiterhin.",
+  "hide_text": "Nimmt das Spiel aus den Listen. Gesichert und synchronisiert wird es weiterhin; ein Konflikt meldet sich trotzdem.",
+  "hide_title": "In den Listen",
+  "hide_undo": "Wieder zeigen",
   "import_done": [
     {
       "declarations": [
@@ -372,6 +407,12 @@
   "pair_title": "Neues Gerät koppeln",
   "pair_update": "Schon gekoppelt? Zum Aktualisieren des Agents reicht der Befehl ohne Code, der PC bleibt dasselbe Gerät:",
   "pair_waiting": "Warte auf das neue Gerät …",
+  "password_change": "Passwort ändern",
+  "password_change_text": "Danach müssen sich alle anderen Browser neu anmelden. Die Geräte bleiben gekoppelt.",
+  "password_changed": "Passwort geändert.",
+  "password_current": "Aktuelles Passwort",
+  "password_new": "Neues Passwort (mindestens 8 Zeichen)",
+  "password_title": "Passwort der Web-UI",
   "path_copy": "Pfad kopieren",
   "pin": "Behalten",
   "prefix_placeholder": "~/Games/Spiel/prefix",
@@ -480,6 +521,19 @@
   "theme_light": "Hell",
   "timeline_ancestor": "Gemeinsamer Ursprung",
   "timeline_played": "{duration} gespielt",
+  "trash_back": "Zurückholen und behalten",
+  "trash_gone": "endgültig weg am {when}",
+  "trash_text": "Beim Ausdünnen entfernt. Die Dateien bleiben 30 Tage; was du zurückholst, wird als „Behalten“ markiert und nicht mehr entfernt.",
+  "trash_title": [
+    {
+      "declarations": ["input n", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "{n} entfernte Version",
+        "nPlural=other": "{n} entfernte Versionen"
+      }
+    }
+  ],
   "trigger_before_restore": "Vor dem Laden gesichert",
   "trigger_catch_up": "Nachgeholt",
   "trigger_import": "Aus Ludusavi übernommen",

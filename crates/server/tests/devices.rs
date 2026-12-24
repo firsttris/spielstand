@@ -87,3 +87,52 @@ async fn when_a_device_was_seen_is_written_once_a_minute() {
     let (set, now) = last_seen_after_a_request(&s, &a, chrono::Duration::days(-3)).await;
     assert!(now < set);
 }
+
+async fn rename(s: &TestServer, a: &TestAgent, name: &str) -> (u16, serde_json::Value) {
+    let res = s
+        .admin(Method::PUT, &format!("/api/devices/{}/name", a.device_id))
+        .json(&serde_json::json!({ "name": name }))
+        .send()
+        .await
+        .unwrap();
+    (res.status().as_u16(), res.json().await.unwrap_or_default())
+}
+
+async fn names(s: &TestServer) -> Vec<String> {
+    let devices = s.detail("/api/devices").await;
+    let mut names: Vec<String> = devices
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["name"].as_str().unwrap().to_string())
+        .collect();
+    names.sort();
+    names
+}
+
+#[tokio::test]
+async fn a_device_gets_a_name_of_its_own() {
+    let s = start().await;
+    let (a, b) = (s.pair("bazzite").await, s.pair("steamdeck").await);
+    assert_eq!(rename(&s, &a, "  Wohnzimmer ").await.0, 200);
+    assert_eq!(names(&s).await, ["Wohnzimmer", "steamdeck"]);
+
+    let (status, body) = rename(&s, &b, "Wohnzimmer").await;
+    assert_eq!((status, &body["code"]), (409, &"deviceNameTaken".into()));
+    assert_eq!(rename(&s, &b, "  ").await.0, 400);
+    assert_eq!(rename(&s, &b, "steamdeck").await.0, 200, "its own name is free");
+}
+
+#[tokio::test]
+async fn a_name_from_the_web_ui_survives_pairing_again() {
+    let s = start().await;
+    let a = s.pair("bazzite").await;
+    rename(&s, &a, "Wohnzimmer").await;
+    let previous = Some(spielstand_protocol::PreviousPairing {
+        device_id: a.device_id.clone(),
+        token: a.token.clone(),
+        keep_name: true,
+    });
+    s.pair_again("bazzite", previous).await;
+    assert_eq!(names(&s).await, ["Wohnzimmer"]);
+}

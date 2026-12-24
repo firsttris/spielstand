@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } 
 import { ErrorNote } from "@/components/ui/error-note";
 import { Dot } from "@/components/ui/misc";
 import { api } from "@/lib/api";
+import { live } from "@/lib/live";
 import { copyLabel, useCopy } from "@/lib/use-copy";
 import { m } from "@/paraglide/messages";
 
@@ -17,7 +18,7 @@ export function PairDialog({ children }: { children: React.ReactNode }) {
   const devices = useQuery({
     queryKey: ["devices"],
     queryFn: api.devices,
-    refetchInterval: open ? 2_000 : 10_000,
+    ...live(open ? 2_000 : 10_000),
   });
   const fresh = (devices.data ?? []).find((d) => !known.current.has(d.id));
   const { mutate } = code;
@@ -44,7 +45,7 @@ export function PairDialog({ children }: { children: React.ReactNode }) {
             // The command scrolls sideways on a narrow screen; the keyboard reaches it only with a tab stop
             // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must be focusable
             tabIndex={0}
-            className="min-w-0 flex-[1_1_420px] overflow-x-auto rounded-md border bg-background px-3 py-2.5 font-mono text-[13px] whitespace-nowrap"
+            className="min-w-0 flex-[1_1_420px] overflow-x-auto rounded-md border bg-background px-3 py-2.5 font-mono text-[13px] whitespace-nowrap focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
           >
             {code.data?.command ?? "…"}
           </code>
@@ -62,15 +63,17 @@ export function PairDialog({ children }: { children: React.ReactNode }) {
           {m.pair_update()}{" "}
           <code className="font-mono text-foreground">{code.data?.updateCommand ?? "…"}</code>
         </p>
-        {fresh ? (
-          <p className="flex items-center gap-2 text-sm text-success">
-            <Dot className="bg-success" /> {m.pair_done({ device: fresh.name })}
-          </p>
-        ) : (
-          <p className="flex items-center gap-2 text-[13px] text-muted-foreground">
-            <Dot className="animate-pulse bg-primary" /> {m.pair_waiting()}
-          </p>
-        )}
+        <div role="status">
+          {fresh ? (
+            <p className="flex items-center gap-2 text-sm text-success">
+              <Dot className="bg-success" /> {m.pair_done({ device: fresh.name })}
+            </p>
+          ) : (
+            <p className="flex items-center gap-2 text-[13px] text-muted-foreground">
+              <Dot className="motion-safe:animate-pulse bg-primary" /> {m.pair_waiting()}
+            </p>
+          )}
+        </div>
       </DialogContent>
     </Dialog>
   );

@@ -5,7 +5,7 @@ import { cn, initials, tileColor } from "@/lib/utils";
 
 /** Portrait (2:3) like Steam's library capsules; the fallback tile keeps the same shape. */
 const coverVariants = cva(
-  "relative flex shrink-0 items-center justify-center overflow-hidden rounded-md font-semibold text-[#111214] ring-1 ring-border ring-inset",
+  "relative flex shrink-0 items-center justify-center overflow-hidden rounded-md font-semibold text-tile-foreground ring-1 ring-border ring-inset",
   {
     variants: {
       size: {
@@ -23,13 +23,16 @@ const coverVariants = cva(
 type CoverGame = { id: string; cover: string | null };
 
 /** A game's cover from this server, or the coloured tile with initials when there is none or it
- * does not load. Decorative: the game's name always stands next to it. */
+ * does not load. `priority`: seen at once, so it is loaded at once. Decorative: the game's name always stands next to it. */
 export function GameCover({
   game,
   title,
   size,
   className,
-}: { game: CoverGame; title: string; className?: string } & VariantProps<typeof coverVariants>) {
+  priority = false,
+}: { game: CoverGame; title: string; className?: string; priority?: boolean } & VariantProps<
+  typeof coverVariants
+>) {
   // Remembered per picture: a new cover is tried even if the last one did not load.
   const [failed, setFailed] = useState<string | null>(null);
   const showImage = game.cover !== null && failed !== game.cover;
@@ -44,7 +47,7 @@ export function GameCover({
         <img
           src={api.coverUrl(game.id, game.cover ?? "")}
           alt=""
-          loading="lazy"
+          loading={priority ? "eager" : "lazy"}
           decoding="async"
           className="size-full object-cover"
           onError={() => setFailed(game.cover)}

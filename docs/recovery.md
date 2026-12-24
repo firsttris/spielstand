@@ -11,7 +11,7 @@ Spielstand/
     20261017T092958939Z-0a2f18349905.json      PC, time, parent, files, hashes
   _state/heads.json                            the current state of every game
   _state/server.json                           labels, kept versions, open conflicts, the history of removed versions
-  _state/settings.json                         modes, custom games, the PCs with their folders and prefixes
+  _state/settings.json                         modes, hidden and custom games, the PCs with their folders and prefixes
   _state/heads-20261017T093000000Z-….json      an earlier list of current states (rarely there)
   _state/settings-20261017T093000000Z-….json   earlier settings (rarely there)
 ```
@@ -103,6 +103,9 @@ restore refuses because the backup holds versions the mirror no longer has (rete
 restore into an empty data folder instead.
 
 ## Forgotten password
+
+To change a password you know, use **Settings → General → Password of the web UI**: it ends every other
+session. One you forgot is set again on the server:
 
 ```bash
 docker compose exec spielstand spielstand-server reset-password 'a new password'

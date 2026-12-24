@@ -187,6 +187,10 @@ shared! {
     pub struct PreviousPairing {
         pub device_id: String,
         pub token: String,
+        /// Nobody named the PC on this pairing: the name the server has stays, perhaps one from
+        /// the web UI. Older agents do not say so, and their name counts.
+        #[serde(default)]
+        pub keep_name: bool,
     }
 
     #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

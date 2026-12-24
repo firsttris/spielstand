@@ -45,7 +45,7 @@ function order<T extends Node>(versions: readonly T[]): T[] {
  * the start, so its line of descent is the straight one. Pure: the same versions give the same picture. */
 export function layout<T extends Node>(versions: readonly T[]): Timeline<T> {
   const sorted = order(versions);
-  const known = new Set(sorted.map((v) => v.id));
+  const known = new Map(sorted.map((v) => [v.id, v]));
   const children = new Map<string, number>();
   for (const v of sorted) {
     if (v.parent && known.has(v.parent)) children.set(v.parent, (children.get(v.parent) ?? 0) + 1);
@@ -55,7 +55,7 @@ export function layout<T extends Node>(versions: readonly T[]): Timeline<T> {
   const mainline = new Set<string>();
   for (let id: string | null | undefined = head?.id; id && known.has(id); ) {
     mainline.add(id);
-    id = sorted.find((v) => v.id === id)?.parent;
+    id = known.get(id)?.parent;
   }
 
   const nodes: Placed<T>[] = sorted.map((version, row) => {

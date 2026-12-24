@@ -8,8 +8,10 @@ import { cn } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
 import { versionReason } from "./version-label";
 
+// The graph's own units, 16 of them to a rem: rows and lines grow together with the font size.
 const ROW = 64;
 const LANE = 22;
+const rem = (units: number) => `${units / 16}rem`;
 const x = (lane: number) => 10 + lane * LANE;
 const y = (row: number) => row * ROW + ROW / 2;
 
@@ -27,7 +29,7 @@ function tone({ mainline, version }: Node, choices: ReadonlySet<string>): Tone {
 }
 
 const dot = { head: "fill-success", branch: "fill-warning", other: "fill-card" };
-const stroke = { head: "stroke-success", branch: "stroke-warning", other: "stroke-border-strong" };
+const stroke = { head: "stroke-success", branch: "stroke-warning", other: "stroke-muted-foreground" };
 
 function edgePath({ from, to }: Edge): string {
   const [x1, y1, x2, y2] = [x(from.lane), y(from.row), x(to.lane), y(to.row)];
@@ -48,12 +50,13 @@ function Graph({
   choices: ReadonlySet<string>;
 }) {
   const byRow = new Map(nodes.map((n) => [n.row, n]));
+  const [width, height] = [x(lanes - 1) + 10, nodes.length * ROW];
   return (
     <svg
       aria-hidden="true"
       className="pointer-events-none absolute top-0 left-0"
-      width={x(lanes - 1) + 10}
-      height={nodes.length * ROW}
+      viewBox={`0 0 ${width} ${height}`}
+      style={{ width: rem(width), height: rem(height) }}
     >
       {edges.map((e) => {
         const child = byRow.get(e.from.row);
@@ -61,7 +64,7 @@ function Graph({
           <path
             key={`${e.from.row}-${e.to.row}`}
             d={edgePath(e)}
-            className={cn("fill-none", child ? stroke[tone(child, choices)] : "stroke-border-strong")}
+            className={cn("fill-none", child ? stroke[tone(child, choices)] : stroke.other)}
             strokeWidth={2}
           />
         );
@@ -93,6 +96,15 @@ function Graph({
   );
 }
 
+/** What a version is, next to its time. Where the row is too narrow, the text ends in dots. */
+function Tag({ variant, text }: { variant: "success" | "warning" | "outline"; text: string }) {
+  return (
+    <Badge variant={variant} title={text} className="h-5 min-w-0 px-1.5 text-[11px]">
+      <span className="truncate">{text}</span>
+    </Badge>
+  );
+}
+
 function Row({
   node,
   choice,
@@ -110,50 +122,31 @@ function Row({
   const row = node.version;
   const played = row.meta.trigger === "session" && row.meta.sessionSeconds;
   return (
-    <li style={{ height: ROW }} className="py-1">
+    <li style={{ height: rem(ROW) }} className="py-1">
       <button
         type="button"
         aria-pressed={selected}
         onClick={onSelect}
-        style={{ paddingLeft: indent }}
+        style={{ paddingLeft: rem(indent) }}
         className={cn(
-          "flex h-full w-full items-center gap-3 rounded-lg border pr-3 text-left text-sm focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+          "flex h-full w-full items-center gap-3 rounded-lg border pr-3 text-left text-sm focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring",
           selected ? "border-border-strong bg-accent" : "border-transparent hover:bg-accent/60",
         )}
       >
         <span className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="flex min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap">
-            <span className="font-medium">{dateTime(row.meta.createdAt)}</span>
-            {choice && (
-              <Badge variant="warning" className="h-5 shrink-0 px-1.5 text-[11px]">
-                {m.badge_choice({ device: row.deviceName })}
-              </Badge>
-            )}
-            {row.isHead && !choice && (
-              <Badge variant="success" className="h-5 shrink-0 px-1.5 text-[11px]">
-                {m.badge_head()}
-              </Badge>
-            )}
-            {row.isBranch && !choice && (
-              <Badge variant="warning" className="h-5 shrink-0 px-1.5 text-[11px]">
-                {m.badge_branch()}
-              </Badge>
-            )}
-            {node.forkPoint && (
-              <Badge variant="outline" className="h-5 shrink-0 px-1.5 text-[11px]">
-                {m.timeline_ancestor()}
-              </Badge>
-            )}
-            {row.onDevices.map((d) => (
-              <Badge key={d} variant="outline" className="h-5 shrink-0 px-1.5 text-[11px]">
-                {m.on_devices({ devices: d })}
-              </Badge>
-            ))}
-            {row.pinned && (
-              <Badge variant="outline" className="h-5 shrink-0 px-1.5 text-[11px]">
-                {m.badge_pinned()}
-              </Badge>
-            )}
+            <span className="shrink-0 font-medium">{dateTime(row.meta.createdAt)}</span>
+            {choice && <Tag variant="warning" text={m.badge_choice({ device: row.deviceName })} />}
+            {row.isHead && !choice && <Tag variant="success" text={m.badge_head()} />}
+            {row.isBranch && !choice && <Tag variant="warning" text={m.badge_branch()} />}
+            {node.forkPoint && <Tag variant="outline" text={m.timeline_ancestor()} />}
+            {/* On a phone there is no room for them; the list of devices below says it too. */}
+            <span className="flex min-w-0 gap-2 max-sm:hidden">
+              {row.onDevices.map((d) => (
+                <Tag key={d} variant="outline" text={m.on_devices({ devices: d })} />
+              ))}
+            </span>
+            {row.pinned && <Tag variant="outline" text={m.badge_pinned()} />}
           </span>
           <span className="flex min-w-0 items-center gap-1.5 overflow-hidden text-xs whitespace-nowrap text-muted-foreground">
             <span className="flex shrink-0 items-center gap-1 font-medium text-foreground">
@@ -172,7 +165,7 @@ function Row({
             </span>
           </span>
         </span>
-        <span className="hidden shrink-0 font-mono text-xs text-muted-foreground sm:inline">
+        <span className="hidden shrink-0 text-xs tabular-nums text-muted-foreground sm:inline">
           {bytes(row.meta.blobSize)}
         </span>
       </button>

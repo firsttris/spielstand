@@ -10,6 +10,9 @@ content, with the PC, the time, the reason (after a session, before a restore, â
 was based on (its *parent*). The saves in a version are never changed. A game's history is a tree
 of versions; its **current state** (*head*) is the newest version every PC should have.
 
+A PC backs up on its own. To be sure before something risky, *Back up now* next to a PC on the game's
+page does it at once; without a change since the last backup there is no new version.
+
 ![The versions of a game, from every PC](screenshots/versions.png)
 
 ## Paths on every PC
@@ -79,7 +82,7 @@ different.
 
 ## Modes: sync or back up only
 
-Each game has a mode; new games get the default mode from the settings, a game's page can change it.
+Each game has a mode; new games get the default mode from the settings, *Game settings* on a game's page can change it.
 
 - **Synchronize**: the four cases above. Every PC follows the current state.
 - **Back up only**: every change on a PC is backed up as a version right away, but nothing is ever
@@ -90,6 +93,9 @@ A game set to *Synchronize* is backed up only on a PC whose save lies in a folde
 program keeps in step (see [Other sync programs](#other-sync-programs)), and on the PC that proposed
 a [custom game](custom-games.md#from-a-pc-proposals) until it is taken over in the web UI; the web
 UI says so on that PC's row.
+
+*Game settings â†’ Hide* takes a game you do not care about out of the lists. Nothing changes for its
+saves: it keeps its mode, and a conflict or an overwritten save still shows up under *Needs you*.
 
 ## Loading a version
 
@@ -299,7 +305,8 @@ Old versions are thinned out, never the ones that matter:
 
 Never removed: versions you marked *keep*, the current state, every PC's base, open branches and the
 newest version of every PC, and the newer state an open alert offers to bring back. Removed versions
-stay in the server's trash for 30 days. If a PC turns out to hold the saves of one of them again, it
+stay in the server's trash for 30 days: the game's page lists them under its versions, and *bring back
+and keep* returns one and marks it *keep*. If a PC turns out to hold the saves of one of them again, it
 comes back out.
 
 After that the files are gone, but the server still knows where the version stood in the history and

@@ -12,8 +12,11 @@ export type Need =
   | { kind: "update"; devices: readonly Device[] }
   | { kind: "mirror"; error: string };
 
+/** Games the lists show. */
+export const listed = (games: readonly GameSummary[]): GameSummary[] => games.filter((g) => !g.hidden);
+
 /** Conflicts first (a choice is open), then older saves put back, devices where a game is stuck, a failing offsite mirror, then
- * agents to update. */
+ * agents to update. A hidden game asks only when saves are at stake, not where it is stuck. */
 export function needs(
   games: readonly GameSummary[],
   devices: readonly Device[],
@@ -23,7 +26,9 @@ export function needs(
   return [
     ...games.filter((g) => g.conflict).map((game) => ({ kind: "conflict" as const, game })),
     ...games.filter((g) => g.overwritten).map((game) => ({ kind: "overwritten" as const, game })),
-    ...games.filter((g) => g.stuck.length > 0).map((game) => ({ kind: "stuck" as const, game })),
+    ...listed(games)
+      .filter((g) => g.stuck.length > 0)
+      .map((game) => ({ kind: "stuck" as const, game })),
     ...(mirror?.enabled && mirror.lastError ? [{ kind: "mirror" as const, error: mirror.lastError }] : []),
     ...(outdated.length > 0 ? [{ kind: "update" as const, devices: outdated }] : []),
   ];
@@ -32,4 +37,4 @@ export function needs(
 /** Games some device holds another state of than the current one. That settles itself, or is meant
  * to be so (back up only), but "everything in sync" would be wrong. */
 export const notEverywhere = (games: readonly GameSummary[]): number =>
-  games.filter((g) => g.behind.length > 0).length;
+  listed(games).filter((g) => g.behind.length > 0).length;

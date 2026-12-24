@@ -8,9 +8,11 @@ pub mod conflicts;
 pub mod covers;
 pub mod custom_games;
 pub mod db;
+pub mod devices;
 pub mod error;
 pub mod framing;
 pub mod gc;
+pub mod hidden;
 pub mod home_paths;
 pub mod hub;
 pub mod importer;
@@ -29,6 +31,7 @@ pub mod same_saves;
 pub mod settings;
 pub mod switch_titles;
 pub mod throttle;
+pub mod trash;
 mod upload_validation;
 pub mod versions;
 
@@ -52,7 +55,7 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn shutdown() {
+pub(crate) async fn shutdown() {
     let ctrl_c = tokio::signal::ctrl_c();
     #[cfg(unix)]
     {

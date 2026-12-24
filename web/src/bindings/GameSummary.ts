@@ -19,7 +19,11 @@ stuck: Array<string>,
 /**
  * An open alert: a newer save was replaced by an older one on some device.
  */
-overwritten: boolean, mode: SaveMode, 
+overwritten: boolean, 
+/**
+ * Left out of the lists, on the person's word.
+ */
+hidden: boolean, mode: SaveMode, 
 /**
  * The game's cover picture, if the server has one: a tag that changes with the picture,
  * so `/api/games/{id}/cover?v={tag}` is cached until it does.

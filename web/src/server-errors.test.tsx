@@ -51,6 +51,7 @@ const overview = {
   devicesOnline: 0,
   games: 1,
   versions: 1,
+  hidden: false,
   bytes: 1,
   version: "1.0.0",
   updateCommand: "update",
@@ -262,7 +263,14 @@ describe("a change that failed says so", () => {
     ["naming a version", "/games/G", press(/^(Speichern|Save)$/)],
     ["keeping a version", "/games/G", press(/^(Behalten|Keep)$/)],
     ["dismissing an alert", "/games/G", press(/^(Ausblenden|Dismiss)$/)],
-    ["a game's mode", "/games/G", () => choose(/^(Modus|Mode)$/, /^(Nur sichern|Back up only)$/)],
+    [
+      "a game's mode",
+      "/games/G",
+      async () => {
+        await press(/^(Spiel einstellen|Game settings)$/)();
+        await choose(/^(Modus|Mode)$/, /^(Nur sichern|Back up only)$/);
+      },
+    ],
     ["the default mode", "/settings", () => choose(/Standardmodus|Default mode/, /Nur sichern|Back up only/)],
     ["a pairing code", "/devices", press(/^(Gerät hinzufügen|Add device)$/)],
     ["logging out", "/games", logOut],

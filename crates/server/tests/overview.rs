@@ -82,3 +82,30 @@ async fn a_game_that_is_not_on_a_pc_needs_nobody() {
     );
     assert_eq!(deck_row["absent"], true);
 }
+
+#[tokio::test]
+async fn a_hidden_game_is_marked_not_counted_and_still_backed_up() {
+    let s = start().await;
+    let a = s.pair("desktop").await;
+    let (v1, blob) = version(s.dir.path(), "Benchmark", "one", None);
+    s.upload_ok(&a, &v1, &blob).await;
+    let hide = async |hidden: bool| {
+        let body = serde_json::json!({ "hidden": hidden });
+        let path = "/api/games/Benchmark/hidden";
+        let res = s.admin(reqwest::Method::PUT, path).json(&body).send().await;
+        assert!(res.unwrap().status().is_success());
+    };
+    hide(true).await;
+    assert_eq!(s.detail("/api/games").await[0]["hidden"], true);
+    assert_eq!(s.detail("/api/games/Benchmark").await["hidden"], true);
+    assert_eq!(s.detail("/api/overview").await["games"], 0);
+
+    let (v2, blob) = version(s.dir.path(), "Benchmark", "two", Some(&v1.id));
+    s.upload_ok(&a, &v2, &blob).await;
+    assert_eq!(
+        s.detail("/api/games/Benchmark").await["head"],
+        serde_json::json!(v2.id)
+    );
+    hide(false).await;
+    assert_eq!(s.detail("/api/games").await[0]["hidden"], false);
+}

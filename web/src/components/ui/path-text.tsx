@@ -26,7 +26,7 @@ export function PathText({ path, max = 56, className }: { path: string; max?: nu
         onClick={() => copy(path)}
         aria-label={label}
         title={label}
-        className="inline-flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        className="inline-flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
       >
         {state === "copied" ? (
           <CheckIcon className="size-3.5 text-success" />

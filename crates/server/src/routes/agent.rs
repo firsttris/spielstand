@@ -166,6 +166,7 @@ async fn pair(State(state): State<AppState>, Json(req): Json<PairRequest>) -> Ap
 /// A PC that pairs again while its pairing is still valid keeps its device (bases, prefix
 /// choices, history) and gets a new token, instead of showing up twice. So does one a rebuilt
 /// server knows from the mirror, which holds no tokens: the pairing code speaks for it.
+/// A name given in the web UI stays unless the person names the PC on this pairing.
 async fn rekey_previous(
     state: &AppState,
     req: &PairRequest,
@@ -176,9 +177,11 @@ async fn rekey_previous(
         return Ok(None);
     };
     let done = sqlx::query(
-        "UPDATE devices SET name = ?, hostname = ?, os = ?, agent_version = ?, token_hash = ?, last_seen = ?
+        "UPDATE devices SET name = CASE WHEN ? THEN name ELSE ? END,
+            hostname = ?, os = ?, agent_version = ?, token_hash = ?, last_seen = ?
          WHERE id = ? AND id NOT IN (?, ?) AND (token_hash = ? OR token_hash IS NULL) AND removed_at IS NULL",
     )
+    .bind(previous.keep_name)
     .bind(name)
     .bind(&req.hostname)
     .bind(&req.os)

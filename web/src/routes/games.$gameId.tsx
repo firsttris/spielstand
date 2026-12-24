@@ -4,12 +4,13 @@ import { useState } from "react";
 import type { GameDetail } from "@/bindings/GameDetail";
 import { OverwriteAlerts } from "@/components/game/alerts";
 import { ConflictChooser } from "@/components/game/conflict";
-import { CoverCard } from "@/components/game/cover-card";
+import { GameSettings } from "@/components/game/game-settings";
 import { Locations } from "@/components/game/locations";
-import { ModeSelect } from "@/components/game/mode-select";
 import { StateChanged } from "@/components/game/state-changed";
+import { Trash } from "@/components/game/trash";
 import { VersionList } from "@/components/game/version-list";
 import { VersionPanel } from "@/components/game/version-panel";
+import { modeName } from "@/components/mode-label";
 import { Badge } from "@/components/ui/badge";
 import { GameCover } from "@/components/ui/game-cover";
 import { Skeleton } from "@/components/ui/misc";
@@ -17,6 +18,7 @@ import { api } from "@/lib/api";
 import { hasCode } from "@/lib/errors";
 import { bytes } from "@/lib/format";
 import { gameName } from "@/lib/game-name";
+import { live } from "@/lib/live";
 import { useShownVersion, useTargetDevice } from "@/lib/load-choice";
 import { viewLocation } from "@/lib/locations";
 import { seenOf } from "@/lib/seen";
@@ -46,9 +48,9 @@ function Game({ gameId }: { gameId: string }) {
   const game = useQuery({
     queryKey: ["game", gameId],
     queryFn: () => gameOrNull(gameId, client.getQueryData(["game", gameId])),
-    refetchInterval: 5_000,
+    ...live(),
   });
-  const devices = useQuery({ queryKey: ["devices"], queryFn: api.devices, refetchInterval: 5_000 });
+  const devices = useQuery({ queryKey: ["devices"], queryFn: api.devices, ...live() });
   const [current, showVersion] = useShownVersion(game.data?.versions ?? []);
   const [device, chooseDevice] = useTargetDevice(
     devices.data ?? [],
@@ -80,8 +82,8 @@ function Game({ gameId }: { gameId: string }) {
       </nav>
 
       <header className="flex flex-wrap items-center gap-4">
-        <GameCover game={g} title={gameName(g)} size="lg" />
-        <div className="flex min-w-72 flex-1 flex-col gap-1.5">
+        <GameCover game={g} title={gameName(g)} size="lg" priority />
+        <div className="flex min-w-44 flex-1 flex-col gap-1.5">
           <h1 className="text-2xl font-semibold tracking-tight">{gameName(g)}</h1>
           <div className="flex flex-wrap items-center gap-1.5">
             {g.conflict ? (
@@ -98,10 +100,11 @@ function Game({ gameId }: { gameId: string }) {
               <Badge variant="outline">{m.status_imported()}</Badge>
             )}
             <span className="text-[13px] text-muted-foreground">
-              {m.versions_count({ n: g.versions.length })} · {bytes(total)}
+              {m.versions_count({ n: g.versions.length })} · {bytes(total)} · {modeName(g.mode)}
             </span>
           </div>
         </div>
+        <GameSettings game={g} />
       </header>
 
       {changed && <StateChanged onClose={() => setChanged(false)} />}
@@ -131,9 +134,8 @@ function Game({ gameId }: { gameId: string }) {
         )}
       </div>
 
+      <Trash game={g.id} />
       <Locations game={g} />
-      <ModeSelect game={g} />
-      <CoverCard game={g} />
     </>
   );
 }

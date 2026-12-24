@@ -7,16 +7,17 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader, Skeleton } from "@/components/ui/misc";
 import { api } from "@/lib/api";
-import { needs, notEverywhere } from "@/lib/needs";
+import { live } from "@/lib/live";
+import { listed, needs, notEverywhere } from "@/lib/needs";
 import { statusLine } from "@/lib/status-line";
 import { m } from "@/paraglide/messages";
 
 export const Route = createFileRoute("/")({ component: Overview });
 
 function Overview() {
-  const overview = useQuery({ queryKey: ["overview"], queryFn: api.overview, refetchInterval: 5_000 });
-  const games = useQuery({ queryKey: ["games"], queryFn: api.games, refetchInterval: 5_000 });
-  const devices = useQuery({ queryKey: ["devices"], queryFn: api.devices, refetchInterval: 5_000 });
+  const overview = useQuery({ queryKey: ["overview"], queryFn: api.overview, ...live() });
+  const games = useQuery({ queryKey: ["games"], queryFn: api.games, ...live() });
+  const devices = useQuery({ queryKey: ["devices"], queryFn: api.devices, ...live() });
   const o = overview.data;
 
   return (
@@ -50,7 +51,7 @@ function Overview() {
           </Link>
         </CardHeader>
         <CardContent className="px-3">
-          {games.data ? <GameTable games={games.data.slice(0, 8)} /> : <Skeleton className="h-48" />}
+          {games.data ? <GameTable games={listed(games.data).slice(0, 8)} /> : <Skeleton className="h-48" />}
         </CardContent>
       </Card>
     </>
