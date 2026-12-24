@@ -96,6 +96,10 @@ fn is_text(_: StatusCode, _: Version, headers: &HeaderMap, _: &Extensions) -> bo
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .unwrap_or_default();
+    // Compressed, its messages would wait for each other.
+    if kind.starts_with("text/event-stream") {
+        return false;
+    }
     [
         "application/json",
         "application/javascript",
@@ -120,6 +124,7 @@ pub fn router(state: AppState) -> Router {
         .merge(routes::ui::router())
         .merge(routes::settings::router())
         .merge(routes::password::router())
+        .merge(routes::changes::router())
         .merge(routes::custom::router())
         .merge(routes::covers::router())
         .merge(routes::assets::router())

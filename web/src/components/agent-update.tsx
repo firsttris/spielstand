@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { ErrorNote } from "@/components/ui/error-note";
 import { api } from "@/lib/api";
 import { errorText } from "@/lib/errors";
+import { live } from "@/lib/live";
 import { copyLabel, useCopy } from "@/lib/use-copy";
 import { m } from "@/paraglide/messages";
 
@@ -38,7 +39,7 @@ export function UpdateAll({ devices }: { devices: readonly Device[] }) {
 
 /** Tells that a device's agent is older than the server and updates it, or shows how to. */
 export function AgentUpdate({ device }: { device: Device }) {
-  const overview = useQuery({ queryKey: ["overview"], queryFn: api.overview, refetchInterval: 10_000 });
+  const overview = useQuery({ queryKey: ["overview"], queryFn: api.overview, ...live(10_000) });
   const update = useMutation({ mutationFn: () => api.updateDevice(device.id) });
   const { state: copyState, copy } = useCopy();
   if (!device.outdated) return null;

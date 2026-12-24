@@ -64,6 +64,13 @@ impl Hub {
         self.connections.lock().unwrap().contains_key(device)
     }
 
+    /// The connected devices, in a stable order.
+    pub fn online(&self) -> Vec<String> {
+        let mut online: Vec<String> = self.connections.lock().unwrap().keys().cloned().collect();
+        online.sort();
+        online
+    }
+
     pub fn online_count(&self) -> usize {
         self.connections.lock().unwrap().len()
     }

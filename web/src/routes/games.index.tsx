@@ -21,6 +21,7 @@ import {
   sortFromSearch,
   sortGames,
 } from "@/lib/game-sort";
+import { live } from "@/lib/live";
 import { listed } from "@/lib/needs";
 import { m } from "@/paraglide/messages";
 
@@ -59,7 +60,7 @@ function useGamesSearch() {
 export const Route = createFileRoute("/games/")({ component: Games, validateSearch });
 
 function Games() {
-  const games = useQuery({ queryKey: ["games"], queryFn: api.games, refetchInterval: 5_000 });
+  const games = useQuery({ queryKey: ["games"], queryFn: api.games, ...live() });
   const [query, setQuery] = useState("");
   const { view, sort, setView, setSort } = useGamesSearch();
   const [withHidden, setWithHidden] = useState(false);

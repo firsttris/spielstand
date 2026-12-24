@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } 
 import { ErrorNote } from "@/components/ui/error-note";
 import { Dot } from "@/components/ui/misc";
 import { api } from "@/lib/api";
+import { live } from "@/lib/live";
 import { copyLabel, useCopy } from "@/lib/use-copy";
 import { m } from "@/paraglide/messages";
 
@@ -17,7 +18,7 @@ export function PairDialog({ children }: { children: React.ReactNode }) {
   const devices = useQuery({
     queryKey: ["devices"],
     queryFn: api.devices,
-    refetchInterval: open ? 2_000 : 10_000,
+    ...live(open ? 2_000 : 10_000),
   });
   const fresh = (devices.data ?? []).find((d) => !known.current.has(d.id));
   const { mutate } = code;

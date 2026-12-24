@@ -18,6 +18,7 @@ import { api } from "@/lib/api";
 import { hasCode } from "@/lib/errors";
 import { bytes } from "@/lib/format";
 import { gameName } from "@/lib/game-name";
+import { live } from "@/lib/live";
 import { useShownVersion, useTargetDevice } from "@/lib/load-choice";
 import { viewLocation } from "@/lib/locations";
 import { seenOf } from "@/lib/seen";
@@ -47,9 +48,9 @@ function Game({ gameId }: { gameId: string }) {
   const game = useQuery({
     queryKey: ["game", gameId],
     queryFn: () => gameOrNull(gameId, client.getQueryData(["game", gameId])),
-    refetchInterval: 5_000,
+    ...live(),
   });
-  const devices = useQuery({ queryKey: ["devices"], queryFn: api.devices, refetchInterval: 5_000 });
+  const devices = useQuery({ queryKey: ["devices"], queryFn: api.devices, ...live() });
   const [current, showVersion] = useShownVersion(game.data?.versions ?? []);
   const [device, chooseDevice] = useTargetDevice(
     devices.data ?? [],

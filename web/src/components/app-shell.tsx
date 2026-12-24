@@ -9,11 +9,13 @@ import {
   SettingsIcon,
   ShieldCheckIcon,
 } from "lucide-react";
+import { useEffect } from "react";
 import { Switches } from "@/components/app-switches";
 import { ServerTrouble } from "@/components/server-trouble";
 import { ErrorNote } from "@/components/ui/error-note";
 import { Dot } from "@/components/ui/misc";
 import { api } from "@/lib/api";
+import { followChanges, live } from "@/lib/live";
 import { cn } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
 
@@ -71,7 +73,7 @@ function NavLinks({ items }: { items: NavItem[] }) {
 /** The box in the sidebar's foot: how the server is, where it is, which version, and logging out. */
 function StatusBox() {
   const client = useQueryClient();
-  const overview = useQuery({ queryKey: ["overview"], queryFn: api.overview, refetchInterval: 10_000 });
+  const overview = useQuery({ queryKey: ["overview"], queryFn: api.overview, ...live(10_000) });
   const logout = useMutation({
     mutationFn: api.logout,
     onSuccess: () => client.invalidateQueries({ queryKey: ["session"] }),
@@ -119,7 +121,9 @@ function StatusBox() {
 
 /** The page around every view but the login: the sidebar (a bar on small screens) and the content. */
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const overview = useQuery({ queryKey: ["overview"], queryFn: api.overview, refetchInterval: 10_000 });
+  const client = useQueryClient();
+  useEffect(() => followChanges(client), [client]);
+  const overview = useQuery({ queryKey: ["overview"], queryFn: api.overview, ...live(10_000) });
   const o = overview.data;
   const items: NavItem[] = [
     { to: "/", label: m.nav_overview, Icon: LayoutDashboardIcon, exact: true },

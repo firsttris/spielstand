@@ -1,5 +1,6 @@
 pub mod agent;
 pub mod assets;
+pub mod changes;
 pub mod covers;
 pub mod custom;
 mod live;

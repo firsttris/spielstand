@@ -4,6 +4,7 @@ import { ActivityList } from "@/components/activity-list";
 import { Card, CardContent } from "@/components/ui/card";
 import { PageHeader, Skeleton } from "@/components/ui/misc";
 import { api } from "@/lib/api";
+import { live } from "@/lib/live";
 import { m } from "@/paraglide/messages";
 
 export const Route = createFileRoute("/activity")({ component: ActivityPage });
@@ -12,7 +13,7 @@ function ActivityPage() {
   const activity = useQuery({
     queryKey: ["activity", 200],
     queryFn: () => api.activity(200),
-    refetchInterval: 5_000,
+    ...live(),
   });
   return (
     <>

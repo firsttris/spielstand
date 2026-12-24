@@ -101,11 +101,16 @@ docker/       the image: server, agent binaries, rclone
   (the 30 days start again) and stores the version with `versions::insert`, which refuses it when
   the package is gone. Both the check and the removal hold SQLite's write lock.
 - **What the game page loads** (`server/src/queries.rs`, `web/src/components/game/loaded-files.tsx`):
-  the page asks for the game every five seconds, so its versions come with the number of their files
+  the page asks for the game after every change, so its versions come with the number of their files
   only. The file lists are fetched from `/api/versions/{id}/files`, once each, for the version shown
   and the one it is compared with. `server/src/app.rs` compresses text answers (JSON, scripts,
   styles) for a client that asks for it; packages, the agent's binary and pictures go out as they
   are.
+- **Live pages** (`server/src/routes/changes.rs`, `web/src/lib/live.ts`): an open page holds a line
+  (server-sent events) on which the server says *something changed*, and asks the API again. The
+  server sees it by SQLite's `data_version`, who is connected and the mirror's status, so new code
+  that writes to the database need not tell anyone. Without the line (a proxy that holds it back) the
+  page asks every five seconds. A query whose answer changes on its own takes `...live()`.
 - **Errors** (`protocol/src/errors.rs`, `server/src/error.rs`, `web/src/lib/errors.ts`): a refusal is
   a text for logs and the command line plus a stable code; the web UI chooses its words by the code,
   in the person's language. A new code needs a text there, or the type check fails. An answer without
