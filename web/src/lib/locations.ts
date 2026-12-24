@@ -1,7 +1,7 @@
 import type { GameLocation } from "@/bindings/GameLocation";
 import type { GameProblem } from "@/bindings/GameProblem";
 
-/** How one device stands for a game. */
+/** How one device stands for a game. `diverged`: it holds one of the states an open conflict asks about. */
 export type Standing = "current" | "behind" | "diverged" | "none" | "unknown";
 
 /** What the web UI asks of the person for one device, if anything. */
@@ -61,14 +61,17 @@ function absentNeed(problem: GameProblem): Need {
 }
 
 /** Pure: everything the device row shows, from what the server knows about the device.
- * `branches` are the game's versions kept as a second state next to the current one. */
+ * `branches` are the open conflict's other states: as long as there are any, the current one is
+ * only one of the choices too. */
 export function viewLocation(
   location: GameLocation,
   branches: ReadonlySet<string> = new Set(),
 ): LocationView {
   const report = location.report;
   const standing: Standing = location.isCurrent
-    ? "current"
+    ? branches.size > 0
+      ? "diverged"
+      : "current"
     : location.version && branches.has(location.version)
       ? "diverged"
       : location.version

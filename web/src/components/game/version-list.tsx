@@ -15,14 +15,19 @@ const y = (row: number) => row * ROW + ROW / 2;
 
 type Node = Placed<VersionRow & { id: string; parent: string | null; createdAt: string }>;
 
-/** Open branches (a conflict) are drawn in the warning colour, the current state's line in the
- * accent, everything else neutral. */
-function tone(node: Node): "head" | "branch" | "other" {
-  if (node.mainline) return "head";
-  return node.version.isBranch ? "branch" : "other";
+type Tone = "head" | "branch" | "other";
+
+/** The current state's line is drawn in the colour that says "current" everywhere, a branch in the
+ * warning colour, everything else neutral. While a conflict is open, its states (`choices`) look
+ * alike: none of them is the right one before the person chose. */
+function tone({ mainline, version }: Node, choices: ReadonlySet<string>): Tone {
+  if (choices.size > 0) return choices.has(version.id) ? "branch" : "other";
+  if (mainline) return "head";
+  return version.isBranch ? "branch" : "other";
 }
 
-const stroke = { head: "stroke-primary", branch: "stroke-warning", other: "stroke-border-strong" };
+const dot = { head: "fill-success", branch: "fill-warning", other: "fill-card" };
+const stroke = { head: "stroke-success", branch: "stroke-warning", other: "stroke-border-strong" };
 
 function edgePath({ from, to }: Edge): string {
   const [x1, y1, x2, y2] = [x(from.lane), y(from.row), x(to.lane), y(to.row)];
@@ -31,7 +36,17 @@ function edgePath({ from, to }: Edge): string {
   return `M${x1} ${y1}V${bend}C${x1} ${bend + ROW * 0.4} ${x2} ${y2 - ROW * 0.4} ${x2} ${y2}`;
 }
 
-function Graph({ nodes, edges, lanes }: { nodes: Node[]; edges: Edge[]; lanes: number }) {
+function Graph({
+  nodes,
+  edges,
+  lanes,
+  choices,
+}: {
+  nodes: Node[];
+  edges: Edge[];
+  lanes: number;
+  choices: ReadonlySet<string>;
+}) {
   const byRow = new Map(nodes.map((n) => [n.row, n]));
   return (
     <svg
@@ -46,7 +61,7 @@ function Graph({ nodes, edges, lanes }: { nodes: Node[]; edges: Edge[]; lanes: n
           <path
             key={`${e.from.row}-${e.to.row}`}
             d={edgePath(e)}
-            className={cn("fill-none", child ? stroke[tone(child)] : "stroke-border-strong")}
+            className={cn("fill-none", child ? stroke[tone(child, choices)] : "stroke-border-strong")}
             strokeWidth={2}
           />
         );
@@ -58,7 +73,7 @@ function Graph({ nodes, edges, lanes }: { nodes: Node[]; edges: Edge[]; lanes: n
               cx={x(n.lane)}
               cy={y(n.row)}
               r={8}
-              className="fill-none stroke-primary"
+              className="fill-none stroke-muted-foreground"
               strokeWidth={1.5}
             />
           )}
@@ -67,8 +82,8 @@ function Graph({ nodes, edges, lanes }: { nodes: Node[]; edges: Edge[]; lanes: n
             cy={y(n.row)}
             r={n.version.isHead ? 5.5 : 4.5}
             className={cn(
-              n.version.isHead ? "fill-primary" : n.version.isBranch ? "fill-warning" : "fill-card",
-              stroke[tone(n)],
+              n.version.isHead || n.version.isBranch ? dot[tone(n, choices)] : dot.other,
+              stroke[tone(n, choices)],
             )}
             strokeWidth={2}
           />
@@ -80,11 +95,14 @@ function Graph({ nodes, edges, lanes }: { nodes: Node[]; edges: Edge[]; lanes: n
 
 function Row({
   node,
+  choice,
   selected,
   indent,
   onSelect,
 }: {
   node: Node;
+  /** One of the states an open conflict asks about. */
+  choice: boolean;
   selected: boolean;
   indent: number;
   onSelect: () => void;
@@ -106,12 +124,17 @@ function Row({
         <span className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="flex min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap">
             <span className="font-medium">{dateTime(row.meta.createdAt)}</span>
-            {row.isHead && (
-              <Badge variant="info" className="h-5 shrink-0 px-1.5 text-[11px]">
+            {choice && (
+              <Badge variant="warning" className="h-5 shrink-0 px-1.5 text-[11px]">
+                {m.badge_choice({ device: row.deviceName })}
+              </Badge>
+            )}
+            {row.isHead && !choice && (
+              <Badge variant="success" className="h-5 shrink-0 px-1.5 text-[11px]">
                 {m.badge_head()}
               </Badge>
             )}
-            {row.isBranch && (
+            {row.isBranch && !choice && (
               <Badge variant="warning" className="h-5 shrink-0 px-1.5 text-[11px]">
                 {m.badge_branch()}
               </Badge>
@@ -161,15 +184,23 @@ function Row({
  * ancestor, the current state's line straight on the left. */
 export function VersionList({
   versions,
+  openBranches,
   selected,
   onSelect,
 }: {
   versions: VersionRow[];
+  /** The open conflict's states next to the current one. */
+  openBranches: readonly string[];
   selected: string | undefined;
   onSelect: (id: string) => void;
 }) {
   const { nodes, edges, lanes } = layout(
     versions.map((v) => ({ ...v, id: v.meta.id, parent: v.meta.parent, createdAt: v.meta.createdAt })),
+  );
+  const choices = new Set(
+    openBranches.length > 0
+      ? [...openBranches, ...versions.filter((v) => v.isHead).map((v) => v.meta.id)]
+      : [],
   );
   const indent = x(lanes - 1) + 22;
   return (
@@ -179,12 +210,13 @@ export function VersionList({
         <CardDescription>{m.versions_text()}</CardDescription>
       </div>
       <div className="relative">
-        <Graph nodes={nodes} edges={edges} lanes={lanes} />
+        <Graph nodes={nodes} edges={edges} lanes={lanes} choices={choices} />
         <ol className="flex flex-col" aria-label={m.versions_title()}>
           {nodes.map((n) => (
             <Row
               key={n.version.id}
               node={n}
+              choice={choices.has(n.version.id)}
               indent={indent}
               selected={n.version.id === selected}
               onSelect={() => onSelect(n.version.id)}

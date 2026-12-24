@@ -185,7 +185,6 @@ test("the chooser compares both states from where they split", async ({ page }) 
     chooser.getByText(/Beide sind aus dem Stand vom .* auf Arbeitszimmer entstanden/),
   ).toBeVisible();
   const office = chooser.getByRole("region", { name: "Arbeitszimmer" });
-  await expect(office.getByText("aktuell")).toBeVisible();
   await expect(office.getByText("45 min in 1 Version")).toBeVisible();
   await expect(
     chooser.getByRole("region", { name: "Wohnzimmer-PC" }).getByText("1 h 05 min in 1 Version"),
@@ -196,6 +195,25 @@ test("the chooser compares both states from where they split", async ({ page }) 
   await expect(files.getByRole("row", { name: /Anna_287311455/ }).getByText("geändert")).toBeVisible();
   await expect(files.getByText("auf mehreren PCs geändert")).toBeHidden();
   await expect(chooser.getByRole("region", { name: "Beide behalten" })).toBeVisible();
+});
+
+test("the versions call both states of a conflict the same, none the current one", async ({ page }) => {
+  await login(page, "/games/Stardew%20Valley");
+  const versions = page.getByRole("list", { name: "Versionen" });
+  await expect(versions.getByText("Stand von Arbeitszimmer")).toBeVisible();
+  await expect(versions.getByText("Stand von Wohnzimmer-PC")).toBeVisible();
+  await expect(versions.getByText(/^(Aktueller Stand|Zweig)$/)).toHaveCount(0);
+  await expect(page.getByText("Stand zur Wahl")).toHaveCount(2);
+});
+
+test("a PC that is behind is called so in the list, on the game's page and in its head", async ({ page }) => {
+  await login(page, "/games");
+  // Other tests load versions of it, so either PC can be the one behind.
+  const status = page.getByRole("row", { name: "ELDEN RING" }).getByText(/^Hinterher: /);
+  const device = (await status.textContent())?.replace("Hinterher: ", "");
+  await page.getByRole("link", { name: "ELDEN RING" }).click();
+  await expect(page.getByText("1 Gerät hinterher")).toBeVisible();
+  await expect(page.getByRole("listitem", { name: device }).getByText("Hinterher")).toBeVisible();
 });
 
 // Changes the data the other tests look at, so it runs last.

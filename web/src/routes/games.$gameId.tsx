@@ -18,6 +18,7 @@ import { hasCode } from "@/lib/errors";
 import { bytes } from "@/lib/format";
 import { gameName } from "@/lib/game-name";
 import { useShownVersion, useTargetDevice } from "@/lib/load-choice";
+import { viewLocation } from "@/lib/locations";
 import { seenOf } from "@/lib/seen";
 import { m } from "@/paraglide/messages";
 
@@ -63,7 +64,7 @@ function Game({ gameId }: { gameId: string }) {
 
   const total = g.versions.reduce((sum, v) => sum + v.meta.blobSize, 0);
   const head = g.versions.find((v) => v.isHead);
-  const behind = head ? head.onDevices.length : 0;
+  const behind = g.locations.filter((l) => viewLocation(l).standing === "behind").length;
 
   return (
     <>
@@ -89,8 +90,10 @@ function Game({ gameId }: { gameId: string }) {
               <Badge variant="warning">{m.status_overwritten()}</Badge>
             ) : g.playingOn ? (
               <Badge variant="info">{m.status_playing({ device: g.playingOn })}</Badge>
+            ) : behind > 0 ? (
+              <Badge>{m.head_behind({ n: behind })}</Badge>
             ) : head ? (
-              <Badge variant="success">{m.head_on({ n: behind })}</Badge>
+              <Badge variant="success">{m.head_on({ n: head.onDevices.length })}</Badge>
             ) : (
               <Badge variant="outline">{m.status_imported()}</Badge>
             )}
@@ -111,7 +114,12 @@ function Game({ gameId }: { gameId: string }) {
       {g.conflict && <ConflictChooser game={g} onStateChanged={onStateChanged} />}
 
       <div className="flex flex-wrap items-start gap-5">
-        <VersionList versions={g.versions} selected={current?.meta.id} onSelect={showVersion} />
+        <VersionList
+          versions={g.versions}
+          openBranches={g.openBranches}
+          selected={current?.meta.id}
+          onSelect={showVersion}
+        />
         {current && (
           <VersionPanel
             key={current.meta.id}

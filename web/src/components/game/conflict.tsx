@@ -4,7 +4,6 @@ import type { ConflictSide } from "@/bindings/ConflictSide";
 import type { ConflictView } from "@/bindings/ConflictView";
 import type { GameDetail } from "@/bindings/GameDetail";
 import type { VersionRow } from "@/bindings/VersionRow";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ErrorNote } from "@/components/ui/error-note";
@@ -94,14 +93,7 @@ export function ConflictChooser({ game, onStateChanged }: { game: GameDetail; on
             aria-label={row.deviceName}
             className="flex flex-col gap-3 rounded-lg border p-4"
           >
-            <span className="flex items-center gap-2 font-semibold">
-              {row.deviceName}
-              {row.isHead && (
-                <Badge variant="success" className="h-5 px-1.5 text-[11px]">
-                  {m.conflict_current()}
-                </Badge>
-              )}
-            </span>
+            <span className="font-semibold">{row.deviceName}</span>
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[13px]">
               <dt className="text-muted-foreground">{m.conflict_when()}</dt>
               <dd>{dateTime(row.meta.createdAt)}</dd>

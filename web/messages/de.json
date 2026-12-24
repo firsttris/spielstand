@@ -14,6 +14,7 @@
   "alert_text": "Auf {device} wurde der Stand vom {when} durch einen älteren ersetzt, vermutlich von einem anderen Programm. Der neuere ist gesichert.",
   "alert_title": "Älterer Spielstand eingespielt",
   "badge_branch": "Zweig",
+  "badge_choice": "Stand von {device}",
   "badge_head": "Aktueller Stand",
   "badge_pinned": "Behalten",
   "breadcrumb": "Brotkrumen",
@@ -38,7 +39,6 @@
   "conflict_changed": "Geänderte Dateien",
   "conflict_choose": "Mit diesem Stand weiterspielen",
   "conflict_clash": "auf mehreren PCs geändert",
-  "conflict_current": "aktuell",
   "conflict_differing": "Abweichende Dateien",
   "conflict_file": "Datei",
   "conflict_files_title": "Was sich unterscheidet",
@@ -108,8 +108,8 @@
       "declarations": ["input n", "local nPlural = n: plural"],
       "selectors": ["nPlural"],
       "match": {
-        "nPlural=one": "{n} offener Zweig",
-        "nPlural=other": "{n} offene Zweige"
+        "nPlural=one": "{n} offener Konflikt",
+        "nPlural=other": "{n} offene Konflikte"
       }
     }
   ],
@@ -159,7 +159,7 @@
   "error_too_many_attempts": "Zu viele Fehlversuche. Warte eine Minute.",
   "error_unauthorized": "Deine Anmeldung ist abgelaufen. Melde dich neu an.",
   "error_unreachable": "Der Server ist nicht erreichbar.",
-  "event_branched": "Auf zwei PCs gespielt, als Zweig gesichert",
+  "event_branched": "Auf zwei PCs gespielt, beide Stände gesichert",
   "event_custom_game_changed": "Eigenes Spiel geändert",
   "event_imported": "Aus Ludusavi übernommen",
   "event_kept_both": "Beide Stände in der Web-Oberfläche behalten",
@@ -211,6 +211,16 @@
   "games_sort_ascending": "Aufsteigend sortieren",
   "games_sort_descending": "Absteigend sortieren",
   "games_subtitle": "Jedes Spiel mit Spielständen auf einem deiner PCs",
+  "head_behind": [
+    {
+      "declarations": ["input n", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "{n} Gerät hinterher",
+        "nPlural=other": "{n} Geräte hinterher"
+      }
+    }
+  ],
   "head_on": [
     {
       "declarations": ["input n", "local nPlural = n: plural"],
@@ -254,9 +264,9 @@
   "launch_text": "Optional: lädt den neuesten Stand direkt vor dem Start und sichert nach dem Ende. Ohne sie gleicht der Agent im Hintergrund ab.",
   "launch_title": "Steam-Startoption",
   "loc_backup_only": "Sichert nur",
-  "loc_behind": "Älterer Stand",
+  "loc_behind": "Hinterher",
   "loc_current": "Aktuell",
-  "loc_diverged": "Zweiter Stand",
+  "loc_diverged": "Stand zur Wahl",
   "loc_none": "Nicht auf diesem Gerät",
   "loc_offline": "offline",
   "loc_proposed": "Eigenes Spiel, von diesem PC vorgeschlagen: Hier wird es nur gesichert, bis es für alle PCs übernommen ist.",
@@ -367,7 +377,7 @@
   "recent_all": "Alle Spiele",
   "recent_text": "Wo zuletzt gespielt wurde und ob alle Geräte aktuell sind",
   "recent_title": "Zuletzt gespielt",
-  "resolve_this": "Mit diesem Zweig weiterspielen",
+  "resolve_this": "Mit diesem Stand weiterspielen",
   "restore_button": "Diese Version laden",
   "restore_choose_device": "PC wählen",
   "restore_continues": "Alle PCs spielen danach mit diesem Stand weiter; ihre bisherigen Stände bleiben als Versionen erhalten.",
