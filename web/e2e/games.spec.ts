@@ -201,12 +201,11 @@ test("a device is removed only from its dialog and after a question", async ({ p
   await expect(office.getByRole("button", { name: "Gerät entfernen" })).toHaveCount(0);
   await office.getByRole("button", { name: "Verwalten" }).click();
   const dialog = page.getByRole("dialog", { name: "Arbeitszimmer verwalten" });
-  page.once("dialog", (d) => {
-    expect(d.message()).toContain("Arbeitszimmer entfernen?");
-    d.dismiss();
-  });
   await dialog.getByRole("button", { name: "Gerät entfernen" }).click();
-  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText(/^Arbeitszimmer entfernen\?/)).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Abbrechen" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("button", { name: "Gerät entfernen" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("region", { name: "Arbeitszimmer" })).toBeVisible();
 });

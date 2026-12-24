@@ -29,6 +29,11 @@ export function saveTheme(storage: Storage, theme: Theme): void {
 /** The tokens of @firsttris/design pick their colours by `data-theme`; "auto" lets the browser follow the system. */
 export function applyTheme(root: HTMLElement, theme: Theme): void {
   root.dataset.theme = theme;
+  // The browser's own bar follows: it takes the first theme-color whose media query holds.
+  for (const meta of root.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) {
+    const own = meta.dataset.for;
+    meta.media = theme === "auto" ? `(prefers-color-scheme: ${own})` : own === theme ? "all" : "not all";
+  }
 }
 
 // One source of truth for every switch on the page (the shell shows one on small and one on large

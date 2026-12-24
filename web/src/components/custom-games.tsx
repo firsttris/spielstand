@@ -6,6 +6,7 @@ import { CustomGameEditor } from "@/components/custom-game-editor";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { ConfirmButton } from "@/components/ui/confirm-button";
 import { ErrorNote } from "@/components/ui/error-note";
 import { Skeleton } from "@/components/ui/misc";
 import { PathText } from "@/components/ui/path-text";
@@ -58,16 +59,15 @@ function CustomGameItem({
           <Button size="sm" variant="outline" onClick={onEdit}>
             {m.custom_edit()}
           </Button>
-          <Button
-            size="sm"
+          <ConfirmButton
             variant="ghost"
-            onClick={() =>
-              window.confirm(m.custom_remove_confirm({ game: row.game.name })) && remove.mutate()
-            }
+            question={m.custom_remove_confirm({ game: row.game.name })}
+            confirm={m.custom_remove()}
             disabled={remove.isPending}
+            onConfirm={() => remove.mutate()}
           >
             {m.custom_remove()}
-          </Button>
+          </ConfirmButton>
         </span>
       </div>
       <ul className="flex flex-col text-muted-foreground">

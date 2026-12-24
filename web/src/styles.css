@@ -68,6 +68,8 @@
   --color-brand: var(--brand);
   --color-on-brand: var(--on-brand);
   --color-link: var(--accent);
+  /* On the tiles without a cover, whose colours are the same in both themes (lib/utils.ts) */
+  --color-tile-foreground: #111214;
   --color-link-hover: var(--accent-hover);
 }
 

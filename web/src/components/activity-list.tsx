@@ -69,7 +69,7 @@ export function ActivityList({
                   <time
                     dateTime={a.at}
                     className={cn(
-                      "col-start-2 row-start-2 shrink-0 font-mono text-xs tabular-nums text-muted-foreground sm:w-12",
+                      "col-start-2 row-start-2 shrink-0 text-xs tabular-nums text-muted-foreground sm:w-12",
                       !showTime && "sm:invisible",
                     )}
                   >

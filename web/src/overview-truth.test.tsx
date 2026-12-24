@@ -262,16 +262,16 @@ describe("editing a custom game", () => {
   });
 
   it("removes a game only after a question, and ends its editing", async () => {
-    const confirm = vi.fn(() => false);
-    vi.stubGlobal("confirm", confirm);
     await open("/settings?tab=games");
     await press(item("Indie Gmae"), /Bearbeiten|Edit/);
     await press(item("Tiny Farm"), /Entfernen|Remove/);
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("Tiny Farm"));
+    expect(item("Tiny Farm").textContent).toMatch(/Tiny Farm aus den eigenen|Remove Tiny Farm from/);
+    await press(item("Tiny Farm"), /Abbrechen|Cancel/);
     expect(server.sent).toEqual([]);
-    confirm.mockReturnValue(true);
+    await press(item("Tiny Farm"), /Entfernen|Remove/);
     await press(item("Tiny Farm"), /Entfernen|Remove/);
     expect(nameInput().value).toBe("Indie Gmae");
+    await press(item("Indie Gmae"), /Entfernen|Remove/);
     await press(item("Indie Gmae"), /Entfernen|Remove/);
     expect(server.sent.map((s) => s.method)).toEqual(["DELETE", "DELETE"]);
     expect(nameInput().value).toBe("");

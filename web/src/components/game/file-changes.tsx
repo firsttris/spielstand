@@ -32,7 +32,7 @@ function FileList({ changes }: { changes: FileChange[] }) {
             {changeBadge[c.change].text()}
           </Badge>
           <PathText path={c.path} max={40} className="min-w-0 flex-1" />
-          <span className="shrink-0 font-mono text-xs text-muted-foreground">{bytes(c.size)}</span>
+          <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{bytes(c.size)}</span>
         </li>
       ))}
     </ul>

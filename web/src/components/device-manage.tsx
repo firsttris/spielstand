@@ -5,6 +5,7 @@ import type { Device } from "@/bindings/Device";
 import { DeviceName } from "@/components/device-name";
 import { GameFolders } from "@/components/game-folders";
 import { Button } from "@/components/ui/button";
+import { ConfirmButton } from "@/components/ui/confirm-button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { ErrorNote } from "@/components/ui/error-note";
 import { Separator } from "@/components/ui/misc";
@@ -40,17 +41,16 @@ export function DeviceManage({ device }: { device: Device }) {
         <Separator />
         <div className="flex flex-col gap-2">
           <p className="text-[13px] text-muted-foreground">{m.device_remove_text()}</p>
-          <Button
+          <ConfirmButton
             variant="outline"
-            size="sm"
             className="self-start border-destructive/50 text-destructive hover:bg-destructive-muted hover:text-destructive"
+            question={m.device_remove_confirm({ device: device.name })}
+            confirm={m.device_remove_do()}
             disabled={remove.isPending}
-            onClick={() =>
-              window.confirm(m.device_remove_confirm({ device: device.name })) && remove.mutate()
-            }
+            onConfirm={() => remove.mutate()}
           >
             <Trash2Icon /> {m.device_remove()}
-          </Button>
+          </ConfirmButton>
           <ErrorNote error={remove.error} />
         </div>
       </DialogContent>

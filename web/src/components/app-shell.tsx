@@ -60,7 +60,7 @@ function NavLinks({ items }: { items: NavItem[] }) {
           <Icon className="size-4 shrink-0" aria-hidden="true" />
           <span className="max-w-full hyphens-auto sm:flex-grow">{label()}</span>
           {count !== undefined && (
-            <span className="absolute top-1 right-[calc(50%-26px)] font-mono text-[11px] text-dim sm:static sm:text-xs">
+            <span className="absolute top-1 right-[calc(50%-26px)] text-[11px] tabular-nums text-dim sm:static sm:text-xs">
               {count}
             </span>
           )}
@@ -95,14 +95,14 @@ function StatusBox() {
           </span>
         </>
       )}
-      <span className="hidden font-mono text-xs text-dim lg:block">{window.location.host}</span>
+      <span className="hidden text-xs text-dim lg:block">{window.location.host}</span>
       {o && (
         <a
           href={`${RELEASES}/tag/v${o.version}`}
           target="_blank"
           rel="noreferrer"
           title={m.nav_release_notes()}
-          className="inline-flex min-h-6 items-center self-start font-mono text-xs text-dim hover:text-strong pointer-coarse:min-h-11"
+          className="inline-flex min-h-6 items-center self-start text-xs tabular-nums text-dim hover:text-strong pointer-coarse:min-h-11"
         >
           {m.nav_version({ version: o.version })}
         </a>

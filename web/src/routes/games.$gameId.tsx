@@ -82,7 +82,7 @@ function Game({ gameId }: { gameId: string }) {
       </nav>
 
       <header className="flex flex-wrap items-center gap-4">
-        <GameCover game={g} title={gameName(g)} size="lg" />
+        <GameCover game={g} title={gameName(g)} size="lg" priority />
         <div className="flex min-w-44 flex-1 flex-col gap-1.5">
           <h1 className="text-2xl font-semibold tracking-tight">{gameName(g)}</h1>
           <div className="flex flex-wrap items-center gap-1.5">
