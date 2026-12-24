@@ -3,6 +3,7 @@ import { CustomGames } from "@/components/custom-games";
 import { ImportCard, MirrorCard } from "@/components/settings/data";
 import { DefaultModeCard } from "@/components/settings/general";
 import { NotificationsCard } from "@/components/settings/notifications";
+import { PasswordCard } from "@/components/settings/password";
 import { SteamGridDbKey } from "@/components/steamgriddb-key";
 import { PageHeader } from "@/components/ui/misc";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -49,6 +50,7 @@ function Settings() {
         <TabsContent forceMount value="general">
           <DefaultModeCard />
           <NotificationsCard />
+          <PasswordCard />
         </TabsContent>
         <TabsContent forceMount value="games">
           <CustomGames />

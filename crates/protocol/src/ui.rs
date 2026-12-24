@@ -22,6 +22,13 @@ shared! {
 
     #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
     #[serde(rename_all = "camelCase")]
+    pub struct PasswordChange {
+        pub current: String,
+        pub new: String,
+    }
+
+    #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
     pub struct Device {
         pub id: String,
         pub name: String,

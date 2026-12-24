@@ -109,7 +109,7 @@ fn time_days(days: i64) -> time::Duration {
     time::Duration::days(days)
 }
 
-fn check_password(password: &str) -> ApiResult<()> {
+pub(super) fn check_password(password: &str) -> ApiResult<()> {
     if password.chars().count() < 8 {
         return Err(AppError::refused(
             ErrorCode::PasswordTooShort,
@@ -121,7 +121,7 @@ fn check_password(password: &str) -> ApiResult<()> {
 
 /// Every password checked or hashed counts from its start: each takes tens of megabytes and a
 /// while of a processor.
-fn counted_attempt(state: &AppState) -> ApiResult<Attempt> {
+pub(super) fn counted_attempt(state: &AppState) -> ApiResult<Attempt> {
     state
         .logins
         .attempt(std::time::Instant::now())

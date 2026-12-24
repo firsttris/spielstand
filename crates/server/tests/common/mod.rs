@@ -11,6 +11,9 @@ use spielstand_protocol::{
 };
 use spielstand_server::{AppState, Settings, framing, router};
 
+/// The admin's.
+pub const PASSWORD: &str = "correct horse";
+
 pub struct TestServer {
     pub url: String,
     pub state: AppState,
@@ -36,7 +39,7 @@ pub async fn start_with(configure: impl FnOnce(&mut Settings)) -> TestServer {
     let res = http
         .post(format!("{url}/api/setup"))
         .header("x-spielstand-csrf", "1")
-        .json(&serde_json::json!({ "password": "correct horse" }))
+        .json(&serde_json::json!({ "password": PASSWORD }))
         .send()
         .await
         .unwrap();

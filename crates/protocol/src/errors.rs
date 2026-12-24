@@ -30,6 +30,8 @@ shared! {
         TooLarge,
         Internal,
         PasswordTooShort,
+        /// Changing it: the current one was not given right.
+        PasswordWrong,
         AlreadySetUp,
         /// The head or the open branches changed after the web UI showed them.
         StateChanged,

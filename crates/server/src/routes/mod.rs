@@ -3,5 +3,6 @@ pub mod assets;
 pub mod covers;
 pub mod custom;
 mod live;
+pub mod password;
 pub mod settings;
 pub mod ui;

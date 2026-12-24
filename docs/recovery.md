@@ -104,6 +104,9 @@ restore into an empty data folder instead.
 
 ## Forgotten password
 
+To change a password you know, use **Settings → General → Password of the web UI**: it ends every other
+session. One you forgot is set again on the server:
+
 ```bash
 docker compose exec spielstand spielstand-server reset-password 'a new password'
 ```

@@ -71,6 +71,9 @@ export const api = {
   setup: (password: string) => call<SessionInfo>("POST", "/api/setup", { password }),
   login: (password: string) => call<SessionInfo>("POST", "/api/login", { password }),
   logout: () => call<void>("POST", "/api/logout"),
+  /** Ends every other session. */
+  changePassword: (current: string, next: string) =>
+    call<void>("PUT", "/api/password", { current, new: next }),
   overview: () => call<Overview>("GET", "/api/overview"),
   games: () => call<GameSummary[]>("GET", "/api/games"),
   game: (id: string) => call<GameDetail>("GET", `/api/games/${enc(id)}`),

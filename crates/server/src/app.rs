@@ -119,6 +119,7 @@ pub fn router(state: AppState) -> Router {
         .merge(routes::agent::router())
         .merge(routes::ui::router())
         .merge(routes::settings::router())
+        .merge(routes::password::router())
         .merge(routes::custom::router())
         .merge(routes::covers::router())
         .merge(routes::assets::router())
