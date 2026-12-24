@@ -13,6 +13,7 @@ use std::{
 
 use futures::StreamExt;
 use spielstand_agent::{
+    lang::pick,
     status::Status,
     tray::{
         self,
@@ -182,7 +183,10 @@ async fn the_icon_follows_the_panel_and_the_status() {
     assert_eq!(signal.body().deserialize::<String>().unwrap(), "NeedsAttention");
     let tip: ToolTip = icon.get_property("ToolTip").await.unwrap();
     assert!(
-        tip.3.contains("Tom &amp; Jerry: auf zwei PCs gespielt"),
+        tip.3.contains(pick(
+            "Tom &amp; Jerry: auf zwei PCs gespielt",
+            "Tom &amp; Jerry: played on two PCs"
+        )),
         "{}",
         tip.3
     );
@@ -210,12 +214,17 @@ async fn the_icon_follows_the_panel_and_the_status() {
     assert!(
         entries
             .iter()
-            .any(|(_, p)| label(p).as_deref() == Some("Konflikt: Tom & Jerry"))
+            .any(|(_, p)| label(p).as_deref() == Some(pick("Konflikt: Tom & Jerry", "Conflict: Tom & Jerry")))
     );
     let () = menu
         .call(
             "Event",
-            &(id_of("Jetzt abgleichen"), "clicked", Variant::from(0i32), 0u32),
+            &(
+                id_of(pick("Jetzt abgleichen", "Sync now")),
+                "clicked",
+                Variant::from(0i32),
+                0u32,
+            ),
         )
         .await
         .unwrap();

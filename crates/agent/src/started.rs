@@ -4,7 +4,7 @@
 
 use spielstand_protocol::{HeadsResponse, SaveMode};
 
-use crate::{agent::Agent, sync::head_device};
+use crate::{agent::Agent, say, sync::head_device};
 
 /// What to tell the person when `game` starts.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -69,21 +69,35 @@ impl Agent {
         match notice(game, &start) {
             Some(Notice::PlayingElsewhere { device }) => self.ui.warn_playing_elsewhere(game, &device).await,
             Some(Notice::OpenConflict { device }) => {
-                let body = format!(
+                let body = say!(
                     "Hier und auf {device} wurde ohne Abgleich gespielt; beide Stände sind gesichert. Was du \
                      jetzt spielst, baut auf dem Stand dieses PCs auf. Wählen lässt sich in der Web-UI oder \
-                     mit: spielstand-agent conflict \"{game}\" mine|theirs"
-                );
-                self.ui.info(&format!("{game}: Konflikt offen"), &body).await;
-            }
-            Some(Notice::NotLoaded { device }) => {
-                let body = format!(
-                    "Der neuere Stand von {device} ist hier nicht geladen, weil das Spiel ohne die Startoption \
-                     gestartet wurde. Beende es, ohne zu speichern, dann lädt Spielstand ihn. Spielst du weiter, \
-                     bleiben beide Stände erhalten und du wählst danach."
+                     mit: spielstand-agent conflict \"{game}\" mine|theirs",
+                    "The game was played here and on {device} without a sync; both states are saved. What you \
+                     play now builds on this PC's state. Choose in the web UI or with: spielstand-agent \
+                     conflict \"{game}\" mine|theirs"
                 );
                 self.ui
-                    .info(&format!("{game}: neuerer Stand nicht geladen"), &body)
+                    .info(&say!("{game}: Konflikt offen", "{game}: open conflict"), &body)
+                    .await;
+            }
+            Some(Notice::NotLoaded { device }) => {
+                let body = say!(
+                    "Der neuere Stand von {device} ist hier nicht geladen, weil das Spiel ohne die Startoption \
+                     gestartet wurde. Beende es, ohne zu speichern, dann lädt Spielstand ihn. Spielst du weiter, \
+                     bleiben beide Stände erhalten und du wählst danach.",
+                    "The newer state of {device} is not loaded here because the game was started without the \
+                     launch option. Quit without saving and Spielstand loads it. If you play on, both states \
+                     are kept and you choose afterwards."
+                );
+                self.ui
+                    .info(
+                        &say!(
+                            "{game}: neuerer Stand nicht geladen",
+                            "{game}: newer state not loaded"
+                        ),
+                        &body,
+                    )
                     .await;
             }
             None => {}

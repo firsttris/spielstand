@@ -88,6 +88,18 @@ that shows it the agent works as before, and the icon appears as soon as one sta
 panel restarts. To leave it out, set `Environment=SPIELSTAND_TRAY=0` with
 `systemctl --user edit spielstand-agent` and restart the service.
 
+## Its language
+
+The agent's answers, notifications and tray menu are in German when the PC's session is (`LC_ALL`,
+`LC_MESSAGES` or `LANG` begins with `de`), and in English otherwise; so is the install script. To
+choose it, set `SPIELSTAND_LANG=de` or `en`; for the service with
+`systemctl --user edit spielstand-agent`:
+
+```ini
+[Service]
+Environment=SPIELSTAND_LANG=en
+```
+
 ## Where it looks for saves
 
 The agent uses [Ludusavi](ludusavi.md)'s scanner and its manifest of over 10,000 games. Besides

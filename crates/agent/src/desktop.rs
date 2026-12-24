@@ -6,7 +6,11 @@ use std::time::Duration;
 use async_trait::async_trait;
 use notify_rust::{Notification, Timeout};
 
-use crate::sync::{Choice, Ui};
+use crate::{
+    lang::pick,
+    say,
+    sync::{Choice, Ui},
+};
 
 pub struct Desktop;
 
@@ -28,14 +32,19 @@ fn ask(summary: String, body: String, actions: Vec<(String, String)>, timeout: D
 #[async_trait]
 impl Ui for Desktop {
     async fn ask_conflict(&self, game: &str, other_device: &str, timeout: Duration) -> Choice {
-        let summary = format!("{game}: auf zwei PCs gespielt");
-        let body = format!(
+        let summary = say!("{game}: auf zwei PCs gespielt", "{game}: played on two PCs");
+        let body = say!(
             "Hier und auf {other_device} hat sich der Spielstand geändert. Beide sind gesichert. \
-             Ohne Wahl wird der Stand dieses PCs gespielt."
+             Ohne Wahl wird der Stand dieses PCs gespielt.",
+            "The save changed here and on {other_device}. Both are saved. Without a choice you play this \
+             PC's state."
         );
         let actions = vec![
-            ("mine".into(), "Stand dieses PCs".into()),
-            ("theirs".into(), format!("Stand von {other_device}")),
+            ("mine".into(), pick("Stand dieses PCs", "This PC's state").into()),
+            (
+                "theirs".into(),
+                say!("Stand von {other_device}", "State of {other_device}"),
+            ),
         ];
         let task = tokio::task::spawn_blocking(move || ask(summary, body, actions, timeout));
         match tokio::time::timeout(timeout + Duration::from_secs(2), task).await {
@@ -47,8 +56,14 @@ impl Ui for Desktop {
 
     async fn warn_playing_elsewhere(&self, game: &str, device: &str) {
         self.info(
-            &format!("{game} läuft gerade auf {device}"),
-            "Beende es dort zuerst, sonst entstehen zwei Stände (beide bleiben erhalten).",
+            &say!(
+                "{game} läuft gerade auf {device}",
+                "{game} is running on {device}"
+            ),
+            pick(
+                "Beende es dort zuerst, sonst entstehen zwei Stände (beide bleiben erhalten).",
+                "Quit it there first, or there will be two states (both are kept).",
+            ),
         )
         .await;
     }

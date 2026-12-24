@@ -3,7 +3,7 @@
 mod common;
 
 use common::{GAME, pc, pc_with, server, server_contents, syncthing_folder};
-use spielstand_agent::{Mode, Outcome, client::Refused, engine::FakeScanner, settings::Sources};
+use spielstand_agent::{Mode, Outcome, client::Refused, engine::FakeScanner, lang::pick, settings::Sources};
 use spielstand_core::portable::Anchors;
 use spielstand_protocol::{CustomGame, SaveMode, refusals};
 
@@ -95,7 +95,7 @@ async fn an_older_state_over_a_newer_one_raises_an_alert_and_can_be_put_back() {
             .lock()
             .unwrap()
             .iter()
-            .any(|n| n.contains("älterer Spielstand"))
+            .any(|n| n.contains(pick("älterer Spielstand", "older save")))
     );
 
     // One click in the web UI loads the lost state; the alert settles.

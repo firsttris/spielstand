@@ -3,7 +3,7 @@
 
 use spielstand_protocol::GameProblem;
 
-use crate::{status::Status, text};
+use crate::{lang::pick, say, status::Status, text};
 
 /// The icon's look, in the order of what matters most: a conflict before a problem before work.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -68,8 +68,11 @@ pub fn look(status: &Status) -> Look {
     }
 }
 
-fn plural(count: usize, one: &str, many: &str) -> String {
-    format!("{count} {}", if count == 1 { one } else { many })
+fn versions(count: usize) -> String {
+    match count {
+        1 => pick("1 Version", "1 version").into(),
+        n => say!("{n} Versionen", "{n} versions"),
+    }
 }
 
 fn waiting(status: &Status) -> usize {
@@ -91,30 +94,42 @@ fn working_line(status: &Status) -> Option<String> {
     };
     match (uploads.is_empty(), loads.is_empty()) {
         (true, true) => None,
-        (false, true) => Some(format!("Lädt hoch: {}", names(&uploads))),
-        (true, false) => Some(format!("Lädt: {}", names(&loads))),
-        (false, false) => Some(format!("Lädt hoch: {}; lädt: {}", names(&uploads), names(&loads))),
+        (false, true) => Some(say!("Lädt hoch: {}", "Uploading: {}", names(&uploads))),
+        (true, false) => Some(say!("Lädt: {}", "Loading: {}", names(&loads))),
+        (false, false) => Some(say!(
+            "Lädt hoch: {}; lädt: {}",
+            "Uploading: {}; loading: {}",
+            names(&uploads),
+            names(&loads)
+        )),
     }
 }
 
 fn description(status: &Status, context: &Context) -> String {
     let connection = if status.connected {
-        format!("Verbunden mit {}", context.server)
+        say!("Verbunden mit {}", "Connected to {}", context.server)
     } else {
-        format!("Offline, {} nicht erreichbar", context.server)
+        say!(
+            "Offline, {} nicht erreichbar",
+            "Offline, {} is not reachable",
+            context.server
+        )
     };
-    let conflicts = status
-        .conflicts
-        .iter()
-        .map(|g| format!("{g}: auf zwei PCs gespielt, in der Web-UI wählen"));
+    let conflicts = status.conflicts.iter().map(|g| {
+        say!(
+            "{g}: auf zwei PCs gespielt, in der Web-UI wählen",
+            "{g}: played on two PCs, choose in the web UI"
+        )
+    });
     let problems = status
         .problems
         .iter()
         .map(|(g, p)| format!("{g}: {}", text::problem(p)));
     let outbox = (waiting(status) > 0).then(|| {
-        format!(
+        say!(
             "{} warten auf den Upload",
-            plural(waiting(status), "Version", "Versionen")
+            "{} waiting for the upload",
+            versions(waiting(status))
         )
     });
     std::iter::once(connection)
@@ -138,13 +153,19 @@ fn attention_entries(status: &Status) -> Vec<Entry> {
     let conflicts = status
         .conflicts
         .iter()
-        .map(|g| item(format!("Konflikt: {g}"), Some(Action::OpenWebUi)));
+        .map(|g| item(say!("Konflikt: {g}", "Conflict: {g}"), Some(Action::OpenWebUi)));
     let problems = status.problems.iter().map(|(g, p)| {
         let short = match p {
-            GameProblem::Failed { .. } => "Laden fehlgeschlagen".to_string(),
-            GameProblem::BackupFailed { .. } => "Sichern fehlgeschlagen".to_string(),
-            GameProblem::PlaceMissing { .. } => "Ort der Spielstände fehlt".to_string(),
-            GameProblem::SeveralPlaces { .. } => "Spielstand an mehreren Orten".to_string(),
+            GameProblem::Failed { .. } => pick("Laden fehlgeschlagen", "loading failed").to_string(),
+            GameProblem::BackupFailed { .. } => {
+                pick("Sichern fehlgeschlagen", "backing up failed").to_string()
+            }
+            GameProblem::PlaceMissing { .. } => {
+                pick("Ort der Spielstände fehlt", "place of the saves missing").to_string()
+            }
+            GameProblem::SeveralPlaces { .. } => {
+                pick("Spielstand an mehreren Orten", "save in several places").to_string()
+            }
             other => text::problem(other),
         };
         item(format!("Problem: {g} ({short})"), Some(Action::OpenWebUi))
@@ -154,20 +175,26 @@ fn attention_entries(status: &Status) -> Vec<Entry> {
 
 fn recent_entry(status: &Status) -> Option<Entry> {
     (!status.recent.is_empty()).then(|| Entry::Submenu {
-        label: "Zuletzt abgeglichen".into(),
+        label: pick("Zuletzt abgeglichen", "Synced lately").into(),
         entries: status
             .recent
             .iter()
-            .map(|(game, at)| item(format!("{game} – {}", at.format("%d.%m. %H:%M")), None))
+            .map(|(game, at)| {
+                item(
+                    format!("{game} – {}", at.format(pick("%d.%m. %H:%M", "%b %d, %H:%M"))),
+                    None,
+                )
+            })
             .collect(),
     })
 }
 
 fn outbox_entry(status: &Status) -> Option<Entry> {
     (waiting(status) > 0).then(|| Entry::Submenu {
-        label: format!(
+        label: say!(
             "Warten auf Upload: {}",
-            plural(waiting(status), "Version", "Versionen")
+            "Waiting for upload: {}",
+            versions(waiting(status))
         ),
         entries: status
             .outbox
@@ -184,9 +211,12 @@ fn menu(status: &Status, context: &Context) -> Vec<Entry> {
         .chain(outbox_entry(status))
         .collect();
     let mut entries = vec![
-        item("Web-UI öffnen", Some(Action::OpenWebUi)),
+        item(pick("Web-UI öffnen", "Open web UI"), Some(Action::OpenWebUi)),
         // Offline a sync only records the disk; the catch-up does that on its own.
-        item("Jetzt abgleichen", status.connected.then_some(Action::SyncNow)),
+        item(
+            pick("Jetzt abgleichen", "Sync now"),
+            status.connected.then_some(Action::SyncNow),
+        ),
     ];
     for section in [attention, lists] {
         if !section.is_empty() {
@@ -195,7 +225,10 @@ fn menu(status: &Status, context: &Context) -> Vec<Entry> {
         }
     }
     entries.push(Entry::Separator);
-    entries.push(item(format!("Spielstand-Agent {}", context.version), None));
+    entries.push(item(
+        say!("Spielstand-Agent {}", "Spielstand agent {}", context.version),
+        None,
+    ));
     entries
 }
 
@@ -211,146 +244,4 @@ pub fn view(status: &Status, context: &Context) -> View {
 }
 
 #[cfg(test)]
-mod tests {
-    use chrono::NaiveDate;
-
-    use super::*;
-    use crate::status::Work;
-
-    fn context() -> Context {
-        Context {
-            server: "http://spielstand.home:8467".into(),
-            version: "1.2.3".into(),
-        }
-    }
-
-    fn connected() -> Status {
-        Status {
-            connected: true,
-            ..Status::default()
-        }
-    }
-
-    fn labels(entries: &[Entry]) -> Vec<String> {
-        entries
-            .iter()
-            .map(|e| match e {
-                Entry::Item { label, .. } | Entry::Submenu { label, .. } => label.clone(),
-                Entry::Separator => "---".into(),
-            })
-            .collect()
-    }
-
-    #[test]
-    fn connected_and_idle_is_quiet() {
-        let shown = view(&connected(), &context());
-        assert_eq!(shown.look, Look::Connected);
-        assert!(!shown.attention);
-        assert_eq!(shown.description, "Verbunden mit http://spielstand.home:8467");
-        assert_eq!(
-            labels(&shown.menu),
-            [
-                "Web-UI öffnen",
-                "Jetzt abgleichen",
-                "---",
-                "Spielstand-Agent 1.2.3"
-            ]
-        );
-        assert_eq!(shown.menu[1], item("Jetzt abgleichen", Some(Action::SyncNow)));
-    }
-
-    #[test]
-    fn offline_cannot_sync_now_and_says_what_waits() {
-        let mut status = Status::default();
-        status.outbox.insert("Hades".into(), 2);
-        status.outbox.insert("Celeste".into(), 1);
-        let shown = view(&status, &context());
-        assert_eq!(shown.look, Look::Offline);
-        assert_eq!(shown.menu[1], item("Jetzt abgleichen", None));
-        assert_eq!(
-            shown.description,
-            "Offline, http://spielstand.home:8467 nicht erreichbar\n3 Versionen warten auf den Upload"
-        );
-        let Some(Entry::Submenu { label, entries }) =
-            shown.menu.iter().find(|e| matches!(e, Entry::Submenu { .. }))
-        else {
-            panic!("no outbox submenu: {:?}", shown.menu);
-        };
-        assert_eq!(label, "Warten auf Upload: 3 Versionen");
-        assert_eq!(labels(entries), ["Celeste (1)", "Hades (2)"]);
-    }
-
-    #[test]
-    fn work_shows_what_moves() {
-        let mut status = connected();
-        status.working.insert(Work::Upload("Hades".into()), 1);
-        status.working.insert(Work::Load("Celeste".into()), 1);
-        let shown = view(&status, &context());
-        assert_eq!(shown.look, Look::Working);
-        assert!(!shown.attention);
-        assert!(shown.description.ends_with("Lädt hoch: Hades; lädt: Celeste"));
-    }
-
-    #[test]
-    fn a_conflict_outranks_everything_and_stays_in_the_menu() {
-        let mut status = Status::default();
-        status.working.insert(Work::Upload("Hades".into()), 1);
-        status.problems.insert("Celeste".into(), GameProblem::NoPrefix);
-        status.conflicts.insert("Hades".into());
-        let shown = view(&status, &context());
-        assert_eq!(shown.look, Look::Conflict);
-        assert!(shown.attention);
-        assert!(
-            shown
-                .menu
-                .contains(&item("Konflikt: Hades", Some(Action::OpenWebUi)))
-        );
-        assert!(shown.description.contains("Hades: auf zwei PCs gespielt"));
-        assert!(shown.description.contains("Celeste: kein Wine-Prefix"));
-    }
-
-    #[test]
-    fn a_problem_needs_attention_and_keeps_its_menu_entry_short() {
-        let mut status = connected();
-        status.problems.insert(
-            "Hades".into(),
-            GameProblem::Failed {
-                message: "a very long error from deep down".into(),
-            },
-        );
-        let shown = view(&status, &context());
-        assert_eq!(shown.look, Look::Problem);
-        assert!(shown.attention);
-        assert!(shown.menu.contains(&item(
-            "Problem: Hades (Laden fehlgeschlagen)",
-            Some(Action::OpenWebUi)
-        )));
-        assert!(shown.description.contains("a very long error from deep down"));
-    }
-
-    #[test]
-    fn the_games_synced_lately_are_listed_with_their_time() {
-        let mut status = connected();
-        let at = NaiveDate::from_ymd_opt(2026, 12, 18)
-            .unwrap()
-            .and_hms_opt(14, 32, 0)
-            .unwrap();
-        status.recent.push(("Hades".into(), at));
-        let shown = view(&status, &context());
-        assert_eq!(
-            labels(&shown.menu),
-            [
-                "Web-UI öffnen",
-                "Jetzt abgleichen",
-                "---",
-                "Zuletzt abgeglichen",
-                "---",
-                "Spielstand-Agent 1.2.3"
-            ]
-        );
-        let Entry::Submenu { entries, .. } = &shown.menu[3] else {
-            panic!()
-        };
-        assert_eq!(entries, &[item("Hades – 18.12. 14:32", None)]);
-    }
-}
+mod tests;

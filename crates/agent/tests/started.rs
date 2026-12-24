@@ -4,7 +4,7 @@
 mod common;
 
 use common::{GAME, pc, server};
-use spielstand_agent::Mode;
+use spielstand_agent::{Mode, lang::pick};
 
 #[tokio::test]
 async fn a_start_on_an_older_state_is_said_and_nothing_is_written() {
@@ -20,7 +20,13 @@ async fn a_start_on_an_older_state_is_said_and_nothing_is_written() {
     // The deck's service sees the game start before it loaded day 2.
     deck.agent.game_started(GAME).await;
     let notices = deck.ui.notices.lock().unwrap().clone();
-    assert_eq!(notices, [format!("{GAME}: neuerer Stand nicht geladen")]);
+    assert_eq!(
+        notices,
+        [format!(
+            "{GAME}: {}",
+            pick("neuerer Stand nicht geladen", "newer state not loaded")
+        )]
+    );
     assert_eq!(
         deck.read_save().as_deref(),
         Some("day 1"),

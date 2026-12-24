@@ -40,11 +40,15 @@ install() {
 }
 devices() { api "$URL/api/devices" | grep -o '"name":"install-test"' | wc -l; }
 
-install env SPIELSTAND_NAME="install-test"
+# The script and the agent speak the session's language.
+OUT="$(install env SPIELSTAND_NAME="install-test" LC_ALL=de_DE.UTF-8)"
+case "$OUT" in *'"install-test" ist gekoppelt.'*Fertig:*) ;; *) echo "not in German: $OUT" >&2; exit 1 ;; esac
 [ -x "$WORK/home/.local/bin/spielstand-agent" ] || { echo "agent not installed" >&2; exit 1; }
 [ "$(devices)" = 1 ] || { echo "device not paired" >&2; exit 1; }
 
 CODE=""
+OUT="$(install env LC_ALL=en_US.UTF-8)"
+case "$OUT" in *"Paired already"*Done:*) ;; *) echo "not in English: $OUT" >&2; exit 1 ;; esac
 # What the server sends does not run: the agent that is there stays.
 AGENT="$WORK/agent/spielstand-agent-$(uname -m)-linux"
 INSTALLED="$WORK/home/.local/bin/spielstand-agent"

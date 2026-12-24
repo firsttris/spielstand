@@ -1,7 +1,7 @@
 //! Telling the person about a conflict in the background: once when it opens, not at every
 //! catch-up while it waits for an answer. The tray and the web UI show it all the time.
 
-use crate::agent::Agent;
+use crate::{agent::Agent, lang::pick, say};
 
 impl Agent {
     /// Remembers whether a conflict about `game` is open; `None`: a flow could not tell.
@@ -19,8 +19,11 @@ impl Agent {
         }
         self.ui
             .info(
-                &format!("{game}: auf zwei PCs gespielt"),
-                "Beide Stände sind gesichert. Wähle in der Web-UI, wie es weitergeht.",
+                &say!("{game}: auf zwei PCs gespielt", "{game}: played on two PCs"),
+                pick(
+                    "Beide Stände sind gesichert. Wähle in der Web-UI, wie es weitergeht.",
+                    "Both states are saved. Choose in the web UI how it goes on.",
+                ),
             )
             .await;
     }

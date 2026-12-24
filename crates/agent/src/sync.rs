@@ -16,11 +16,12 @@ use crate::{
     client::Refused,
     disk,
     gate::{self, Refusal},
+    lang::pick,
     origin::{self, Here, Origins},
     outbox::LAUNCH_TRANSFER,
     pass::Pass,
     restore::Cause,
-    status,
+    say, status,
     store::Base,
     text,
 };
@@ -357,9 +358,16 @@ impl Agent {
         if planned.overwritten.is_some() {
             self.ui
                 .info(
-                    &format!("{game}: älterer Spielstand eingespielt"),
-                    "Ein anderes Programm hat einen neueren Stand ersetzt. Der neuere ist gesichert; \
-                     in der Web-UI lässt er sich mit einem Klick zurückholen.",
+                    &say!(
+                        "{game}: älterer Spielstand eingespielt",
+                        "{game}: older save put back"
+                    ),
+                    pick(
+                        "Ein anderes Programm hat einen neueren Stand ersetzt. Der neuere ist gesichert; in \
+                         der Web-UI lässt er sich mit einem Klick zurückholen.",
+                        "Another program replaced a newer state. The newer one is saved; one click in the web \
+                         UI brings it back.",
+                    ),
                 )
                 .await;
         }

@@ -243,3 +243,21 @@ async fn pairing_again_keeps_this_pc_one_device_with_its_settings() {
         .unwrap();
     assert_eq!(devices.len(), 1, "{devices:?}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_english_session_gets_english_answers() {
+    let server = common::server().await;
+    let cli = Cli::paired(&server).await;
+    let out = cli
+        .command(&["explain", "Nothing Known"])
+        .env_remove("SPIELSTAND_LANG")
+        .env("LANG", "en_US.UTF-8")
+        .output()
+        .await
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        said.contains("Neither this PC nor the server knows “Nothing Known”."),
+        "{said}"
+    );
+}
