@@ -12,6 +12,8 @@ import type { FileEntry } from "@/bindings/FileEntry";
 import type { GameDetail } from "@/bindings/GameDetail";
 import type { GameSummary } from "@/bindings/GameSummary";
 import type { ImportReport } from "@/bindings/ImportReport";
+import type { NotifyStatus } from "@/bindings/NotifyStatus";
+import type { NotifyTarget } from "@/bindings/NotifyTarget";
 import type { Overview } from "@/bindings/Overview";
 import type { PairCode } from "@/bindings/PairCode";
 import type { SaveMode } from "@/bindings/SaveMode";
@@ -91,6 +93,10 @@ export const api = {
   /** The key is sent once and never comes back; the answer says only that one is set. */
   setSteamGridDbKey: (key: string) => call<SteamGridDbStatus>("PUT", "/api/settings/steamgriddb", { key }),
   removeSteamGridDbKey: () => call<SteamGridDbStatus>("DELETE", "/api/settings/steamgriddb"),
+  notify: () => call<NotifyStatus>("GET", "/api/settings/notify"),
+  /** The server sends a first message there, and keeps the address only if it arrived. */
+  setNotify: (target: NotifyTarget) => call<NotifyStatus>("PUT", "/api/settings/notify", target),
+  removeNotify: () => call<NotifyStatus>("DELETE", "/api/settings/notify"),
   versionFiles: (id: string) => call<FileEntry[]>("GET", `/api/versions/${enc(id)}/files`),
   downloadUrl: (id: string) => `/api/versions/${enc(id)}/download`,
   devices: () => call<Device[]>("GET", "/api/devices"),

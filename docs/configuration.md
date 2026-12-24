@@ -68,6 +68,43 @@ name) and shows its covers; the one you click is kept and never replaced automat
 
 Spielstand is not affiliated with SteamGridDB.
 
+### Notifications
+
+A PC can wait for your answer while no page is open. Under **Settings → General → Notifications**
+the server gets an address to write to when
+
+- a [conflict](how-it-works.md#conflicts) waits for you,
+- another program [put an older save over a newer one](how-it-works.md#older-saves-over-newer-ones),
+- the offsite copy has failed for an hour,
+- a PC has not connected for three weeks.
+
+Each is told once, and again only when it happens again; what is new within a minute comes in one
+message. A message that does not arrive is sent again until it does. With `SPIELSTAND_PUBLIC_URL` set,
+it links to the page that settles it.
+
+**ntfy**: install the [ntfy](https://ntfy.sh) app, subscribe to a topic and enter its address, e.g.
+`https://ntfy.sh/saves-x7k2m9`. Who knows a topic's name can read it, so pick one nobody guesses, or
+use your own ntfy server. A topic with access control takes the access token as the password in the
+address: `https://:tk_…@ntfy.example.org/saves`.
+
+**Webhook**: any address that takes JSON by `POST`:
+
+```json
+{
+  "title": "Spielstand needs you",
+  "message": "Hades II was played on two PCs. Choose which state continues.",
+  "url": "https://spielstand.home/games/Hades%20II",
+  "notices": [{ "kind": "conflict", "game": "Hades II", "title": "Hades II" }]
+}
+```
+
+`kind` is `conflict`, `overwritten`, `mirrorFailing` or `deviceAbsent`; `url` can be `null`, and the
+first message, which tests the address, has no `notices`.
+
+The messages use the language the web UI had when you entered the address. They carry the names of
+your games and PCs. The address stays on the server: it is not shown again and not in the
+[offsite copy](recovery.md), so enter it again after a restore.
+
 ### Commands
 
 ```bash

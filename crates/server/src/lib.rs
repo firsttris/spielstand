@@ -19,6 +19,7 @@ pub mod known;
 pub mod leftovers;
 pub mod mirror;
 pub mod modes;
+pub mod notify;
 mod placement;
 pub mod presence;
 pub mod queries;
@@ -42,6 +43,7 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     tokio::spawn(gc::run(state.clone()));
     tokio::spawn(switch_titles::run(state.clone()));
     tokio::spawn(covers::run(state.clone()));
+    tokio::spawn(notify::run(state.clone()));
     let listener = tokio::net::TcpListener::bind(&listen).await?;
     tracing::info!("Spielstand server {} on {listen}", env!("CARGO_PKG_VERSION"));
     axum::serve(listener, router(state))

@@ -1,24 +1,30 @@
 //! The web UI's settings: the default mode, a game's mode, a device's game folders and prefix
-//! choice, and the alerts about overwritten saves.
+//! choice, notifications, and the alerts about overwritten saves.
 
 use axum::{
     Json, Router,
     extract::{Path, State},
     routing::{get, post, put},
 };
-use spielstand_protocol::{DeviceSettings, ErrorCode, GameModeRequest, PrefixChoice, ServerSettings};
+use spielstand_protocol::{
+    DeviceSettings, ErrorCode, GameModeRequest, NotifyStatus, NotifyTarget, PrefixChoice, ServerSettings,
+};
 
 use crate::{
     alerts,
     app::AppState,
     auth::Admin,
     error::{ApiResult, AppError},
-    modes,
+    modes, notify,
 };
 
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/settings", get(get_settings).put(put_settings))
+        .route(
+            "/api/settings/notify",
+            get(notify_status).put(set_notify).delete(remove_notify),
+        )
         .route("/api/games/{game}/mode", put(game_mode))
         .route("/api/games/{game}/prefix", put(prefix_choice))
         .route("/api/devices/{id}/settings", put(device_settings))
@@ -38,6 +44,24 @@ async fn put_settings(
 ) -> ApiResult<Json<ServerSettings>> {
     modes::set_default_mode(&state, req.default_mode).await?;
     Ok(Json(req))
+}
+
+async fn notify_status(State(state): State<AppState>, _admin: Admin) -> ApiResult<Json<NotifyStatus>> {
+    Ok(Json(notify::status(&state).await?))
+}
+
+async fn set_notify(
+    State(state): State<AppState>,
+    admin: Admin,
+    Json(req): Json<NotifyTarget>,
+) -> ApiResult<Json<NotifyStatus>> {
+    notify::set_up(&state, req).await?;
+    notify_status(State(state), admin).await
+}
+
+async fn remove_notify(State(state): State<AppState>, admin: Admin) -> ApiResult<Json<NotifyStatus>> {
+    notify::turn_off(&state).await?;
+    notify_status(State(state), admin).await
 }
 
 async fn game_mode(

@@ -45,6 +45,10 @@ shared! {
         CoverKeyRefused,
         CoverKeyFromEnvironment,
         CoverSourceUnreachable,
+        /// Notifications: no address they can be sent to.
+        NotifyAddressInvalid,
+        /// The first message did not arrive; the detail says why.
+        NotifyFailed,
         CustomNoName,
         CustomSwitchName,
         CustomNoPaths,

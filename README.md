@@ -78,6 +78,7 @@ In short per area; the details are on the linked page of the [documentation](htt
 | 🧩 [Custom games](https://firsttris.github.io/spielstand/custom-games.html) | Add what the manifest lacks in the web UI or on the command line, or let [Claude Code](#custom-games-with-claude-code) find the saves and propose it |
 | 🤝 [Other sync programs](https://firsttris.github.io/spielstand/how-it-works.html#other-sync-programs) | Notices saves Syncthing still syncs and backs them up only; tells [Stellwerk](https://speicherstadt.org/stellwerk/) which folders to leave out |
 | ☁️ [Backup and recovery](https://firsttris.github.io/spielstand/recovery.html) | Mirror of every version to Google Drive, any rclone remote or a folder; a lost server is rebuilt from it with one command |
+| 🔔 [Notifications](https://firsttris.github.io/spielstand/configuration.html#notifications) | A message to your phone through [ntfy](https://ntfy.sh), or to any webhook, when a conflict waits for you, an older save was put over a newer one, the offsite copy fails or a PC has been away for weeks |
 | 📦 [Coming from Ludusavi](https://firsttris.github.io/spielstand/ludusavi.html) | Takes over simple and differential backups, folders and ZIPs, also from Google Drive, with their date and comment |
 
 Also: an overview with one card for what needs you, [cover art](https://firsttris.github.io/spielstand/configuration.html#cover-art) for every

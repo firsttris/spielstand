@@ -23,12 +23,14 @@ macro_rules! shared {
 mod conflict;
 mod covers;
 mod errors;
+mod notify;
 mod settings;
 mod ui;
 mod upload;
 pub use conflict::*;
 pub use covers::*;
 pub use errors::*;
+pub use notify::*;
 pub use settings::*;
 pub use ui::*;
 pub use upload::*;
