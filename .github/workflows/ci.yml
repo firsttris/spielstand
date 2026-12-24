@@ -100,6 +100,26 @@ jobs:
             target/debug/spielstand-agent
           retention-days: 3
 
+  # The plugin for the Steam Deck's gaming mode. Its page is tested with stand-ins for Steam's
+  # components, its backend with one for the agent; no Steam Deck is involved.
+  decky:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: decky
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: decky/package.json
+      - run: bun install --frozen-lockfile
+      - run: bun run lint
+      - run: bun run typecheck
+      - run: bun run test
+      - run: shellcheck pack.sh && ./pack.sh
+
   playwright-image:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest

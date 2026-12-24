@@ -38,8 +38,26 @@ jobs:
           name: agent-${{ matrix.arch }}
           path: spielstand-agent-${{ matrix.arch }}-linux
 
+  # The plugin for the Steam Deck's gaming mode, attached to the release next to the agent
+  decky:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: decky
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # From the npm registry, not from an action: one thing less to trust in a release
+      - run: npm install --global "bun@$(node -p "require('./package.json').packageManager.split('@')[1]")"
+      - run: bun install --frozen-lockfile
+      - run: ./pack.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: agent-decky
+          path: decky/spielstand-decky.zip
+
   agents:
-    needs: agent
+    needs: [agent, decky]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

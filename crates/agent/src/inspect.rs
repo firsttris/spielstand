@@ -85,7 +85,7 @@ pub fn files(agent: &Agent, game: &str) -> Vec<FoundFile> {
 }
 
 /// This PC's open conflict about `game`: its base is a branch the server keeps open.
-fn open_conflict(heads: &HeadsResponse, game: &str, base: Option<&str>) -> Option<OpenConflict> {
+pub(crate) fn open_conflict(heads: &HeadsResponse, game: &str, base: Option<&str>) -> Option<OpenConflict> {
     let mine = base.filter(|b| heads.open_branches.iter().any(|o| o == b))?;
     Some(OpenConflict {
         mine: mine.to_string(),

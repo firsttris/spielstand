@@ -92,7 +92,7 @@ Use the game's usual name (as on Steam or its own site). Several paths: repeat `
 ## Other commands
 
 ```sh
-spielstand-agent status --json     # pairing, server, what waits for upload
+spielstand-agent status --json     # pairing, server, what waits for upload, open conflicts
 spielstand-agent sync "<game>"     # sync one game now (loads only what is safe to load)
 spielstand-agent custom remove "<game>"   # withdraw a custom game this PC proposed
 ```

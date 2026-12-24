@@ -2,6 +2,7 @@
 //! instead.
 
 mod custom;
+mod overview;
 
 use spielstand_protocol::{GameProblem, SaveMode};
 
@@ -13,6 +14,7 @@ use crate::{
     sync::{Outcome, head_device},
 };
 pub use custom::{choice_refusal, custom_games, preview, refusal, refused};
+pub use overview::overview;
 
 fn mode(mode: SaveMode) -> &'static str {
     match mode {

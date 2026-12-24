@@ -148,6 +148,11 @@ docker/       the image: server, agent binaries, rclone
   `explain` show), `custom.rs` (try out, propose), `choices.rs` (prefix, back up only), `text/` (the
   answers in words, German and English side by side; `lang.rs` picks by the session's locale); `main.rs` and `commands.rs` are the binary. `agent/skill/SKILL.md` is the skill
   for Claude Code that `skill install` writes.
+- **Gaming mode** (`decky/`): a [Decky Loader](https://decky.xyz) plugin after its
+  [template](https://github.com/SteamDeckHomebrew/decky-plugin-template). `main.py` runs the agent's
+  command line (`status --json`, `sync`, `conflict`) and holds no rules of its own; `overview.rs` is
+  what `status` says, from the store and the server only, so it is quick. `pack.sh` builds the ZIP
+  the release carries.
 - **The look** of the web UI: colours, radii and fonts come from
   [`@firsttris/design`](https://github.com/firsttris/design), its cyan palette (`cyan.css`), shared with
   Stellwerk and, with an amber accent, with Haul and Namarr. `web/src/styles.css` maps the package's
@@ -175,6 +180,7 @@ cargo test -p spielstand-protocol --features ts
 | `cd web && bun run test` | unit tests (Vitest) |
 | `cd web && bun run e2e` | Playwright against the demo server, its runner on Bun (`bun --bun playwright test`); axe checks every page for accessibility |
 | `cd web && bun run e2e:stack` | Playwright against the whole chain: a server and two real agent processes with their own homes and Wine prefixes (`cargo build -p spielstand-agent` first) |
+| `cd decky && bun install && bun run test` | the plugin for the Steam Deck's gaming mode: its page with stand-ins for Steam's components, its backend with one for the agent |
 | `install/test.sh target/debug` | the one-line install against a fresh server (as a normal user) |
 
 The simulation checks the central promise: whatever happens, every state a game's saves were ever in

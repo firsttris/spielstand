@@ -75,6 +75,7 @@ In short per area; the details are on the linked page of the [documentation](htt
 | 🗂️ [Versions](https://firsttris.github.io/spielstand/how-it-works.html#versions) | Timeline per game as a graph (a conflict is a fork from the common ancestor) with PC, play time and reason; name, keep and download versions; load any version on any PC with a preview of the files that change; bring a removed version back within 30 days; [retention](https://firsttris.github.io/spielstand/how-it-works.html#retention): all for 7 days, daily for 90, then weekly |
 | 🔍 [Finding saves](https://firsttris.github.io/spielstand/agent.html#where-it-looks-for-saves) | The Ludusavi manifest for thousands of games: Steam, Heroic, Lutris, [Wine prefixes](https://firsttris.github.io/spielstand/how-it-works.html#games-in-wine-prefixes) (one per game, also Laufzeit and `~/Games`); each game's page says where every PC keeps the save and why one is not in step |
 | 🕹️ [Switch emulators](https://firsttris.github.io/spielstand/emulators.html) | Eden, Citron, yuzu, Suyu, Sudachi and Ryujinx, one game per title across emulators and profiles: play on in Ryujinx on the Deck where Eden on the desktop stopped |
+| 🎮 [Gaming mode](https://firsttris.github.io/spielstand/gaming-mode.html) | A plugin for [Decky Loader](https://decky.xyz) on the Steam Deck: what waits for its upload, sync now, and answering a conflict without leaving gaming mode (new, not yet tried on a real Deck) |
 | 🧩 [Custom games](https://firsttris.github.io/spielstand/custom-games.html) | Add what the manifest lacks in the web UI or on the command line, or let [Claude Code](#custom-games-with-claude-code) find the saves and propose it |
 | 🤝 [Other sync programs](https://firsttris.github.io/spielstand/how-it-works.html#other-sync-programs) | Notices saves Syncthing still syncs and backs them up only; tells [Stellwerk](https://speicherstadt.org/stellwerk/) which folders to leave out |
 | ☁️ [Backup and recovery](https://firsttris.github.io/spielstand/recovery.html) | Mirror of every version to Google Drive, any rclone remote or a folder; a lost server is rebuilt from it with one command |
@@ -272,6 +273,7 @@ Architecture, tests, checks and releases are in [Development](https://firsttris.
 | `crates/core` | Pure logic: the sync decision, packing, portable paths, retention |
 | `crates/server` | axum + SQLite: API, web UI (embedded), mirror, Ludusavi import, retention |
 | `crates/agent` | The PC side: Ludusavi scanner, disk writes, sync, daemon, launch wrapper, Switch emulators |
+| `decky` | The plugin for the Steam Deck's gaming mode (Decky Loader) |
 | `web` | The web UI: React 19, TanStack Router and Query, Tailwind 4, shadcn/ui-style components, Paraglide; colours and fonts from [`@firsttris/design`](https://github.com/firsttris/design), shared with Stellwerk |
 | `install` | `install.sh`, served by the server with its own address filled in |
 | `docker` | The image: server, agent binaries, rclone |

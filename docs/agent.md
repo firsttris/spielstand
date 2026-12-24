@@ -83,7 +83,7 @@ shows the agent's version.
 
 The icon uses the StatusNotifierItem protocol over D-Bus and is part of the program. KDE Plasma
 shows it; GNOME needs the AppIndicator extension (Ubuntu has it switched on; elsewhere it is one
-extension to install). The Steam Deck shows it in desktop mode, not in gaming mode. Without a panel
+extension to install). The Steam Deck shows it in desktop mode; for gaming mode there is a [plugin](gaming-mode.md). Without a panel
 that shows it the agent works as before, and the icon appears as soon as one starts, also after the
 panel restarts. To leave it out, set `Environment=SPIELSTAND_TRAY=0` with
 `systemctl --user edit spielstand-agent` and restart the service.
@@ -126,7 +126,7 @@ what is unclear; the game's page shows it.
 
 | Command | |
 |---|---|
-| `spielstand-agent status` | pairing, server, what waits for upload |
+| `spielstand-agent status` | pairing, server, what waits for upload, open conflicts |
 | `spielstand-agent scan` | the games with saves on this PC |
 | `spielstand-agent games` | every game this PC has something to do with: where its saves are, its mode, what is unclear |
 | `spielstand-agent explain GAME` | one game: its save files, how they are stored, why it is synced or only backed up |

@@ -31,6 +31,7 @@ pub mod lookup;
 mod lost;
 pub mod origin;
 pub mod outbox;
+pub mod overview;
 pub mod pace;
 pub mod pass;
 mod place;

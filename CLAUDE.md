@@ -43,6 +43,7 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cd web && bun run lint && bun run typecheck && bun run test && bun run build && bun run e2e && bun run e2e:stack
+cd decky && bun run lint && bun run typecheck && bun run test  # when decky/ or `status --json` changed
 zensical build --strict  # when docs/, overrides/ or mkdocs.yml changed
 ```
 
