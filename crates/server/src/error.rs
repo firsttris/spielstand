@@ -84,7 +84,9 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::CoverKeyMissing
         | ErrorCode::CoverKeyFromEnvironment => StatusCode::CONFLICT,
         // A service the server asked on the person's behalf failed.
-        ErrorCode::CoverKeyRefused | ErrorCode::CoverSourceUnreachable => StatusCode::BAD_GATEWAY,
+        ErrorCode::CoverKeyRefused | ErrorCode::CoverSourceUnreachable | ErrorCode::NotifyFailed => {
+            StatusCode::BAD_GATEWAY
+        }
         _ => StatusCode::BAD_REQUEST,
     }
 }

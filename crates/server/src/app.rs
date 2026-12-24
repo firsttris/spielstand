@@ -47,6 +47,8 @@ pub struct AppState {
     /// Poked after every new version so the mirror copies it soon.
     pub mirror_wake: Arc<Notify>,
     pub mirror_status: Arc<Mutex<MirrorStatus>>,
+    /// Why the last notification did not arrive.
+    pub notify_error: Arc<Mutex<Option<String>>>,
     pub logins: Throttle,
     pub pairings: Throttle,
     pub switch_titles: SwitchTitles,
@@ -76,6 +78,7 @@ impl AppState {
             hub: Hub::default(),
             mirror_wake: Arc::new(Notify::new()),
             mirror_status: Arc::new(Mutex::new(mirror_status)),
+            notify_error: Arc::default(),
             logins: Throttle::new(10, std::time::Duration::from_secs(60)),
             pairings: Throttle::new(20, std::time::Duration::from_secs(60)),
             switch_titles: SwitchTitles::default(),

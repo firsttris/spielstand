@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { CustomGames } from "@/components/custom-games";
 import { ImportCard, MirrorCard } from "@/components/settings/data";
 import { DefaultModeCard } from "@/components/settings/general";
+import { NotificationsCard } from "@/components/settings/notifications";
 import { SteamGridDbKey } from "@/components/steamgriddb-key";
 import { PageHeader } from "@/components/ui/misc";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -47,6 +48,7 @@ function Settings() {
         </TabsList>
         <TabsContent forceMount value="general">
           <DefaultModeCard />
+          <NotificationsCard />
         </TabsContent>
         <TabsContent forceMount value="games">
           <CustomGames />
