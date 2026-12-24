@@ -147,8 +147,8 @@ docker/       the image: server, agent binaries, rclone
   [`@firsttris/design`](https://github.com/firsttris/design), its cyan palette (`cyan.css`), shared with
   Stellwerk and, with an amber accent, with Haul and Namarr. `web/src/styles.css` maps the package's
   tokens to shadcn/ui's names; the package checks their contrast. `components/app-shell.tsx` is the
-  sidebar (a bar on small screens) with language and theme (`components/app-switches.tsx`,
-  `lib/theme.ts`) and the status box, built like Haul's and Namarr's; the login card has the same head.
+  sidebar (a bar on small screens, on a phone with its foot below the content) with language and theme
+  (`components/app-switches.tsx`, `lib/theme.ts`) and the status box, built like Haul's and Namarr's; the login card has the same head.
 - **Ludusavi** is used as a library, pinned to one version (`ludusavi = "=0.31.0"`), behind the
   `Scanner` trait in `agent/src/engine.rs` with tests against the real crate; `engine/manifest.rs`
   says when its manifest is downloaded.

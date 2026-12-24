@@ -42,15 +42,16 @@ export function Brand({ size = "md" }: { size?: "md" | "lg" }) {
 type NavItem = { to: string; label: () => string; Icon: LucideIcon; exact?: boolean; count?: number };
 
 // From lg on a column at the left; below it the same entries in rows under the bar, on a phone a
-// grid of icons with their names under them (as in haul and namarr).
+// grid of icons with their names under them (as in haul and namarr). What is needed rarely (language,
+// theme, the server's state) stands below the content there, so the page starts further up.
 const navLink =
-  "relative flex min-h-[52px] flex-col items-center justify-center gap-[3px] rounded-md px-0.5 py-1.5 text-center text-[11px] leading-tight font-medium text-muted-foreground hover:bg-hover hover:text-strong sm:h-10 sm:min-h-0 sm:flex-row sm:gap-3 sm:px-3 sm:py-0 sm:text-left sm:text-sm [&.active]:bg-active [&.active]:text-strong";
+  "relative flex min-h-[52px] flex-col items-center justify-center gap-[3px] rounded-md py-1.5 text-center text-[11px] leading-tight font-medium tracking-tight text-muted-foreground hover:bg-hover hover:text-strong sm:h-10 sm:min-h-0 sm:flex-row sm:gap-3 sm:px-3 sm:py-0 sm:text-left sm:text-sm sm:tracking-normal [&.active]:bg-active [&.active]:text-strong";
 
 function NavLinks({ items }: { items: NavItem[] }) {
   return (
     <nav
       aria-label={m.nav_label()}
-      className="grid basis-full grid-cols-5 gap-1 sm:flex sm:flex-wrap sm:gap-0.5 lg:basis-auto lg:flex-col lg:flex-nowrap"
+      className="grid basis-full grid-cols-5 gap-0.5 sm:flex sm:flex-wrap sm:gap-0.5 lg:basis-auto lg:flex-col lg:flex-nowrap"
     >
       {items.map(({ to, label, Icon, exact, count }) => (
         <Link key={to} to={to} className={navLink} activeOptions={{ exact }}>
@@ -138,13 +139,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </a>
       {/* The column keeps the sidebar's colour down the whole page; its content stays in view */}
       <aside className="border-b border-line-2 bg-sidebar lg:w-[232px] lg:shrink-0 lg:border-r lg:border-b-0">
-        <div className="flex flex-wrap items-center gap-3 px-4 py-3 lg:sticky lg:top-0 lg:h-dvh lg:flex-col lg:flex-nowrap lg:items-stretch lg:gap-7 lg:overflow-y-auto lg:px-4 lg:py-6">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-2 pt-2 pb-1 sm:gap-3 sm:px-4 sm:py-3 lg:sticky lg:top-0 lg:h-dvh lg:flex-col lg:flex-nowrap lg:items-stretch lg:gap-7 lg:overflow-y-auto lg:px-4 lg:py-6">
           <Link to="/" className="px-2">
             <Brand />
           </Link>
-          <Switches className="ml-auto lg:hidden" />
+          <Switches className="ml-auto hidden sm:flex lg:hidden" />
           <NavLinks items={items} />
-          <div className="flex basis-full flex-col gap-3 lg:mt-auto lg:basis-auto">
+          <div className="hidden basis-full flex-col gap-3 sm:flex lg:mt-auto lg:basis-auto">
             <Switches className="hidden lg:flex" />
             <StatusBox />
           </div>
@@ -156,6 +157,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {children}
         </div>
       </main>
+      <footer className="flex flex-col gap-3 border-t border-line-2 bg-sidebar px-4 py-4 sm:hidden">
+        <Switches />
+        <StatusBox />
+      </footer>
     </div>
   );
 }

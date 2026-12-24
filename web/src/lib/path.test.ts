@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { middleEllipsis } from "./path";
+import { middleEllipsis, splitLast } from "./path";
 
 describe("middleEllipsis", () => {
   it("leaves short paths alone", () => {
@@ -16,5 +16,16 @@ describe("middleEllipsis", () => {
   it("cuts inside a name when there is no separator near", () => {
     const short = middleEllipsis("a".repeat(100), 20);
     expect(short).toBe(`${"a".repeat(7)}…${"a".repeat(12)}`);
+  });
+});
+
+describe("splitLast", () => {
+  it.each([
+    ["~/Games/Hades II", "~/Games", "/Hades II"],
+    ["~/Games/Hades/", "~/Games", "/Hades/"],
+    ["/saves", "", "/saves"],
+    ["save.dat", "", "save.dat"],
+  ])("%s", (path, folders, name) => {
+    expect(splitLast(path)).toEqual([folders, name]);
   });
 });

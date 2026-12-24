@@ -12,7 +12,7 @@ test("a device's proposed custom game is only backed up there until it is taken 
   const list = page.getByRole("list", { name: "Eigene Spiele" });
   const pixel = list.getByRole("listitem", { name: "Pixel Quest" });
   await expect(pixel.getByText("Vorgeschlagen von Steam Deck, gilt nur dort")).toBeVisible();
-  await expect(pixel.getByText("<xdgData>/PixelQuest/saves")).toBeVisible();
+  await expect(pixel.getByTitle("<xdgData>/PixelQuest/saves")).toBeVisible();
   const hades = list.getByRole("listitem", { name: "Hades II" });
   await expect(hades.getByText("Ergänzt ein bekanntes Spiel")).toBeVisible();
 
@@ -33,7 +33,7 @@ test("a custom game is added for every PC, and a path that catches too much is r
   await page.getByRole("button", { name: "Für alle PCs speichern" }).click();
   const farm = page.getByRole("list", { name: "Eigene Spiele" }).getByRole("listitem", { name: "Tiny Farm" });
   await expect(farm.getByText("Alle PCs")).toBeVisible();
-  await expect(farm.getByText("<winAppData>/TinyFarm")).toBeVisible();
+  await expect(farm.getByTitle("<winAppData>/TinyFarm")).toBeVisible();
 
   // Changing it keeps its name, which the versions belong to.
   await farm.getByRole("button", { name: "Bearbeiten" }).click();
@@ -42,7 +42,7 @@ test("a custom game is added for every PC, and a path that catches too much is r
   await expect(editor.getByLabel("Pfade")).toBeFocused();
   await editor.getByLabel("Pfade").fill("<xdgData>/TinyFarm/slots");
   await editor.getByRole("button", { name: "Für alle PCs speichern" }).click();
-  await expect(farm.getByText("<xdgData>/TinyFarm/slots")).toBeVisible();
+  await expect(farm.getByTitle("<xdgData>/TinyFarm/slots")).toBeVisible();
 
   page.once("dialog", (d) => {
     expect(d.message()).toContain("Tiny Farm aus den eigenen Spielen entfernen?");

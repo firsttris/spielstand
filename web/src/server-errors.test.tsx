@@ -251,6 +251,13 @@ async function choose(name: RegExp, option: RegExp) {
 
 describe("a change that failed says so", () => {
   const press = (name: RegExp) => async () => void fireEvent.click(button(name));
+  // The sidebar's; on a phone the one below the page takes its place, by the style sheet alone.
+  const logOut = async () =>
+    void fireEvent.click(
+      within(screen.getByRole("complementary")).getByRole("button", {
+        name: /^(Abmelden|Log out|Sign out)$/,
+      }),
+    );
   it.each([
     ["naming a version", "/games/G", press(/^(Speichern|Save)$/)],
     ["keeping a version", "/games/G", press(/^(Behalten|Keep)$/)],
@@ -258,7 +265,7 @@ describe("a change that failed says so", () => {
     ["a game's mode", "/games/G", () => choose(/^(Modus|Mode)$/, /^(Nur sichern|Back up only)$/)],
     ["the default mode", "/settings", () => choose(/Standardmodus|Default mode/, /Nur sichern|Back up only/)],
     ["a pairing code", "/devices", press(/^(Gerät hinzufügen|Add device)$/)],
-    ["logging out", "/games", press(/^(Abmelden|Log out|Sign out)$/)],
+    ["logging out", "/games", logOut],
   ])("%s", async (_, path, change) => {
     await open(path);
     expect(screen.queryByText(internal)).toBeNull();
