@@ -20,6 +20,7 @@ fn previous(a: &TestAgent) -> Option<PreviousPairing> {
     Some(PreviousPairing {
         device_id: a.device_id.clone(),
         token: a.token.clone(),
+        keep_name: true,
     })
 }
 
@@ -102,6 +103,7 @@ async fn only_a_restored_pc_is_taken_up_again_and_only_once() {
     let import = PreviousPairing {
         device_id: IMPORT_DEVICE.into(),
         token: "x".into(),
+        keep_name: true,
     };
     let stranger = fresh.pair_again("deck", Some(import)).await;
     assert_ne!(stranger.device_id, IMPORT_DEVICE, "an import is no PC");
@@ -279,6 +281,7 @@ async fn a_removed_pc_stays_removed_when_the_settings_come_with_the_second_resto
     let previous = PreviousPairing {
         device_id: a.device_id.clone(),
         token: a.token.clone(),
+        keep_name: true,
     };
     let again = fresh.pair_again("desktop", Some(previous)).await;
     assert_ne!(again.device_id, a.device_id);
@@ -334,6 +337,7 @@ async fn no_pc_becomes_the_servers_own_device() {
     let own = PreviousPairing {
         device_id: keep_both::DEVICE.into(),
         token: "x".into(),
+        keep_name: true,
     };
     let pc = s.pair_again("deck", Some(own)).await;
     assert_ne!(pc.device_id, keep_both::DEVICE);

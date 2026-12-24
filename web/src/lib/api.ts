@@ -106,6 +106,7 @@ export const api = {
   downloadUrl: (id: string) => `/api/versions/${enc(id)}/download`,
   devices: () => call<Device[]>("GET", "/api/devices"),
   removeDevice: (id: string) => call<void>("DELETE", `/api/devices/${enc(id)}`),
+  renameDevice: (id: string, name: string) => call<void>("PUT", `/api/devices/${enc(id)}/name`, { name }),
   updateDevice: (id: string) => call<void>("POST", `/api/devices/${enc(id)}/update`),
   pairCode: () => call<PairCode>("POST", "/api/pair-codes"),
   activity: (limit = 50) => call<Activity[]>("GET", `/api/activity?limit=${limit}`),

@@ -97,7 +97,8 @@ A download that does not run here as the agent (a proxy's error page) replaces n
     every update; nothing is signed. That is fine only in a network you trust. Everywhere else put the
     server behind HTTPS (a reverse proxy) or a VPN and use that address when you add a PC.
 
-The device shows up in the web UI right away. Its first scan finds every game with saves on that PC
+The device shows up in the web UI right away, under the PC's own name; **Devices → Manage** gives it
+another one. Its first scan finds every game with saves on that PC
 and uploads them.
 
 !!! tip "Steam launch option (optional)"

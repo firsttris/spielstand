@@ -1,4 +1,4 @@
-//! The web UI's settings: the default mode, a game's mode, a device's game folders and prefix
+//! The web UI's settings: the default mode, a game's mode, a device's name, game folders and prefix
 //! choice, notifications, and the alerts about overwritten saves.
 
 use axum::{
@@ -7,13 +7,15 @@ use axum::{
     routing::{get, post, put},
 };
 use spielstand_protocol::{
-    DeviceSettings, ErrorCode, GameModeRequest, NotifyStatus, NotifyTarget, PrefixChoice, ServerSettings,
+    DeviceNameRequest, DeviceSettings, ErrorCode, GameModeRequest, NotifyStatus, NotifyTarget, PrefixChoice,
+    ServerSettings,
 };
 
 use crate::{
     alerts,
     app::AppState,
     auth::Admin,
+    devices,
     error::{ApiResult, AppError},
     modes, notify,
 };
@@ -27,6 +29,7 @@ pub fn router() -> Router<AppState> {
         )
         .route("/api/games/{game}/mode", put(game_mode))
         .route("/api/games/{game}/prefix", put(prefix_choice))
+        .route("/api/devices/{id}/name", put(device_name))
         .route("/api/devices/{id}/settings", put(device_settings))
         .route("/api/alerts/{id}/dismiss", post(dismiss))
 }
@@ -79,6 +82,15 @@ async fn known_device(state: &AppState, id: &str) -> ApiResult<()> {
         .fetch_optional(&state.db)
         .await?;
     row.map(|_| ()).ok_or(AppError::NotFound)
+}
+
+async fn device_name(
+    State(state): State<AppState>,
+    _admin: Admin,
+    Path(id): Path<String>,
+    Json(req): Json<DeviceNameRequest>,
+) -> ApiResult<()> {
+    devices::rename(&state, &id, &req.name).await
 }
 
 async fn prefix_choice(

@@ -54,6 +54,7 @@ async fn paired_again(s: &Server, pc: &Pc) -> Agent {
         previous: Some(PreviousPairing {
             device_id: old.device_id.clone(),
             token: old.token.clone(),
+            keep_name: true,
         }),
     };
     let paired = Client::pair(&s.url, &request).await.unwrap();

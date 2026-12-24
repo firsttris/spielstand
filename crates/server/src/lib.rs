@@ -8,6 +8,7 @@ pub mod conflicts;
 pub mod covers;
 pub mod custom_games;
 pub mod db;
+pub mod devices;
 pub mod error;
 pub mod framing;
 pub mod gc;

@@ -106,8 +106,9 @@ async fn pair(dirs: &Dirs, server: String, code: String, name: Option<String>) -
     let current = AgentConfig::load(dirs)
         .ok()
         .filter(|c| same_host(&c.server, &server));
-    let name = name
-        .filter(|n| !n.trim().is_empty())
+    let named = name.filter(|n| !n.trim().is_empty());
+    let keep_name = named.is_none();
+    let name = named
         .or_else(|| current.as_ref().map(|c| c.name.clone()))
         .unwrap_or_else(|| hostname.clone());
     let req = PairRequest {
@@ -119,6 +120,7 @@ async fn pair(dirs: &Dirs, server: String, code: String, name: Option<String>) -
         previous: current.as_ref().map(|c| PreviousPairing {
             device_id: c.device_id.clone(),
             token: c.token.clone(),
+            keep_name,
         }),
     };
     let res = Client::pair(&server, &req).await?;

@@ -15,6 +15,7 @@ const texts: Record<ErrorCode, (error: { message: string; detail: string }) => s
   alreadySetUp: () => m.error_already_set_up(),
   stateChanged: () => m.state_changed(),
   deviceOffline: () => m.error_device_offline(),
+  deviceNameTaken: () => m.error_device_name_taken(),
   devicePlaying: () => m.error_device_playing(),
   keepBothImpossible: () => m.error_keep_both(),
   gameFolderNotAbsolute: () => m.error_game_folder(),

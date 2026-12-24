@@ -313,3 +313,18 @@ test("the games sort by a column, also in the grid, and the order survives a rel
   await page.goto("/games");
   await expect(page.getByRole("button", { name: "Absteigend sortieren" })).toBeVisible();
 });
+
+test("a device is renamed, and back", async ({ page }) => {
+  await login(page, "/devices");
+  const rename = async (from: string, to: string) => {
+    await page.getByRole("region", { name: from }).getByRole("button", { name: "Verwalten" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Name", { exact: true }).fill(to);
+    await dialog.getByRole("button", { name: "Umbenennen" }).click();
+    await expect(page.getByRole("dialog", { name: `${to} verwalten` })).toBeVisible();
+    await page.keyboard.press("Escape");
+  };
+  await rename("Arbeitszimmer", "Büro");
+  await expect(page.getByRole("heading", { name: "Büro" })).toBeVisible();
+  await rename("Büro", "Arbeitszimmer");
+});
