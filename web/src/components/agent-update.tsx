@@ -2,10 +2,39 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import type { Device } from "@/bindings/Device";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ErrorNote } from "@/components/ui/error-note";
 import { api } from "@/lib/api";
 import { errorText } from "@/lib/errors";
 import { copyLabel, useCopy } from "@/lib/use-copy";
 import { m } from "@/paraglide/messages";
+
+/** The devices whose agent can be updated from here right now. */
+const updatable = (devices: readonly Device[]) =>
+  devices.filter((d) => d.outdated && d.canUpdate && d.online && !d.playing);
+
+/** One click for every agent that can be updated now; from two on, one alone has its own button. */
+export function UpdateAll({ devices }: { devices: readonly Device[] }) {
+  const ready = updatable(devices);
+  const update = useMutation({
+    mutationFn: () => Promise.all(ready.map((d) => api.updateDevice(d.id))),
+  });
+  // Said until the last one is back with its new version.
+  if (update.isSuccess && ready.length > 0)
+    return (
+      <span role="status" className="self-center text-[13px] text-muted-foreground">
+        {m.update_all_sent()}
+      </span>
+    );
+  if (ready.length < 2) return null;
+  return (
+    <>
+      <Button variant="outline" onClick={() => update.mutate()} disabled={update.isPending}>
+        {m.update_all({ n: ready.length })}
+      </Button>
+      <ErrorNote error={update.error} className="w-full" />
+    </>
+  );
+}
 
 /** Tells that a device's agent is older than the server and updates it, or shows how to. */
 export function AgentUpdate({ device }: { device: Device }) {

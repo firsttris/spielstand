@@ -19,7 +19,9 @@ test("the overview shows the games and the open conflict", async ({ page }) => {
     "href",
     "/games/Stardew%20Valley",
   );
-  await expect(needs.getByText("Arbeitszimmer hat Agent 0.1.0", { exact: false })).toBeVisible();
+  // Two older agents are one row, without the warning colour, and lead to the devices.
+  await expect(needs.getByText(/^Für Wohnzimmer-PC, Arbeitszimmer gibt es Agent \d/)).toBeVisible();
+  await expect(needs.getByRole("link", { name: "Zu den Geräten" })).toHaveAttribute("href", "/devices");
   // On the Steam Deck nobody knows yet which prefix it is; its page asks.
   await expect(needs.getByText(/Hollow Knight wird auf Steam Deck erst synchronisiert/)).toBeVisible();
   await expect(needs.getByRole("link", { name: "Klären" }).first()).toHaveAttribute(

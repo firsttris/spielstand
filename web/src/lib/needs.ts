@@ -8,7 +8,8 @@ export type Need =
   | { kind: "overwritten"; game: GameSummary }
   /** Nothing is loaded on some devices until a question is answered or a failure looked at. */
   | { kind: "stuck"; game: GameSummary }
-  | { kind: "update"; device: Device }
+  /** Agents older than the server, all in one: nothing is in danger. Never empty. */
+  | { kind: "update"; devices: readonly Device[] }
   | { kind: "mirror"; error: string };
 
 /** Conflicts first (a choice is open), then older saves put back, devices where a game is stuck, a failing offsite mirror, then
@@ -18,12 +19,13 @@ export function needs(
   devices: readonly Device[],
   mirror?: MirrorStatus,
 ): Need[] {
+  const outdated = devices.filter((d) => d.outdated);
   return [
     ...games.filter((g) => g.conflict).map((game) => ({ kind: "conflict" as const, game })),
     ...games.filter((g) => g.overwritten).map((game) => ({ kind: "overwritten" as const, game })),
     ...games.filter((g) => g.stuck.length > 0).map((game) => ({ kind: "stuck" as const, game })),
     ...(mirror?.enabled && mirror.lastError ? [{ kind: "mirror" as const, error: mirror.lastError }] : []),
-    ...devices.filter((d) => d.outdated).map((device) => ({ kind: "update" as const, device })),
+    ...(outdated.length > 0 ? [{ kind: "update" as const, devices: outdated }] : []),
   ];
 }
 
