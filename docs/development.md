@@ -140,8 +140,8 @@ docker/       the image: server, agent binaries, rclone
   so its versions reach no other device. `disk.rs` and `write.rs` never read or write a file in the folders for
   keys and passwords (`custom::is_protected_file`), whatever path or version names it. The agent adds them to Ludusavi's manifest (`Scanner::set_custom_games`).
 - **The command line** for people and assistants: `agent/src/inspect.rs` (what `games` and
-  `explain` show), `custom.rs` (try out, propose), `choices.rs` (prefix, back up only), `text.rs` (the
-  German answers); `main.rs` and `commands.rs` are the binary. `agent/skill/SKILL.md` is the skill
+  `explain` show), `custom.rs` (try out, propose), `choices.rs` (prefix, back up only), `text/` (the
+  answers in words, German and English side by side; `lang.rs` picks by the session's locale); `main.rs` and `commands.rs` are the binary. `agent/skill/SKILL.md` is the skill
   for Claude Code that `skill install` writes.
 - **The look** of the web UI: colours, radii and fonts come from
   [`@firsttris/design`](https://github.com/firsttris/design), its cyan palette (`cyan.css`), shared with

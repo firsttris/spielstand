@@ -91,7 +91,8 @@ shows whether the agent is connected and keeps a conflict in sight until it is r
 [agent updates](https://firsttris.github.io/spielstand/installation.html#updating) from the web UI,
 [every setting](https://firsttris.github.io/spielstand/configuration.html) of server and agent,
 a [password reset](https://firsttris.github.io/spielstand/recovery.html#forgotten-password),
-light and dark (or like the system) and German and English, switched in the sidebar;
+light and dark (or like the system) and German and English, switched in the sidebar, and an agent that
+speaks the language of the PC's session;
 tested hard: a property-based simulation plays thousands of random histories of PCs, outages and
 restores and checks that no save state is ever lost.
 

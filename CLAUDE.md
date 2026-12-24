@@ -63,7 +63,8 @@ translations, import cycles, no `let`); `.checks/` lists what was over a limit b
 - Commands as root (`sudo`, `pkexec`) are run by the user; don't work around that.
 - The user's running processes are not stopped; use other ports for tests (the e2e demo uses 8468).
 - Language: code, comments, docs, commits and pull requests in English; the web UI in German and
-  English (Paraglide, German is the base locale); the agent's and install script's messages in German.
+  English (Paraglide, German is the base locale); the agent's and install script's messages in both too
+  (`say!`/`pick` in `agent/src/lang.rs`, chosen by the session's locale).
 
 ## Code style
 

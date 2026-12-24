@@ -19,7 +19,9 @@ use crate::{
     emulators::{self, open::OpenTitles},
     ending::{Ending, played_now},
     gate::{self, Refusal},
+    lang::pick,
     running::{self, Watcher},
+    say,
     sync::{Mode, Outcome},
     tray, update,
     watch::{self, Debounce},
@@ -108,8 +110,11 @@ async fn on_message(agent: &Agent, message: ServerMessage, playing: &Playing, lo
                 agent
                     .ui
                     .info(
-                        &format!("{game} läuft gerade"),
-                        "Der Stand wurde nicht geladen. Beende das Spiel und versuche es erneut.",
+                        &say!("{game} läuft gerade", "{game} is running"),
+                        pick(
+                            "Der Stand wurde nicht geladen. Beende das Spiel und versuche es erneut.",
+                            "The state was not loaded. Quit the game and try again.",
+                        ),
                     )
                     .await;
             }
@@ -139,8 +144,14 @@ async fn not_updated(agent: &Agent) {
     agent
         .ui
         .info(
-            "Spielstand-Agent nicht aktualisiert",
-            "Gerade läuft ein Spiel. Beende es und versuche es erneut.",
+            pick(
+                "Spielstand-Agent nicht aktualisiert",
+                "Spielstand agent not updated",
+            ),
+            pick(
+                "Gerade läuft ein Spiel. Beende es und versuche es erneut.",
+                "A game is running. Quit it and try again.",
+            ),
         )
         .await;
 }

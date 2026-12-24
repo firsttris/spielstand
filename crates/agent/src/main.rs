@@ -9,7 +9,7 @@ use spielstand_agent::{
     config::{AgentConfig, Dirs},
     daemon,
     desktop::Desktop,
-    running, stop,
+    running, say, stop,
 };
 use spielstand_protocol::{PairRequest, PreviousPairing};
 use tracing_subscriber::EnvFilter;
@@ -133,9 +133,15 @@ async fn pair(dirs: &Dirs, server: String, code: String, name: Option<String>) -
     };
     config.save(dirs)?;
     if kept {
-        println!("\"{name}\" ist erneut gekoppelt (dasselbe Gerät).");
+        println!(
+            "{}",
+            say!(
+                "\"{name}\" ist erneut gekoppelt (dasselbe Gerät).",
+                "\"{name}\" is paired again (the same device)."
+            )
+        );
     } else {
-        println!("\"{name}\" ist gekoppelt.");
+        println!("{}", say!("\"{name}\" ist gekoppelt.", "\"{name}\" is paired."));
     }
     Ok(())
 }

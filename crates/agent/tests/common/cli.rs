@@ -90,6 +90,7 @@ impl Cli {
             .env("XDG_DATA_HOME", self.home.join(".local/share"))
             .env("SPIELSTAND_AGENT_HOME", self.root.join("agent"))
             .env("SPIELSTAND_MANIFEST", self.root.join("manifest.yaml"))
+            .env("SPIELSTAND_LANG", "de")
             .env("RUST_LOG", "error");
         command
     }

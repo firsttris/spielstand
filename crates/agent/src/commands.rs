@@ -1,4 +1,4 @@
-//! The commands that look and decide, for people (German) and assistants (`--json`): part of
+//! The commands that look and decide, for people (in their language) and assistants (`--json`): part of
 //! the binary, so the library stays free of printing.
 
 use std::{path::PathBuf, sync::Arc};
@@ -12,7 +12,9 @@ use spielstand_agent::{
     desktop::Desktop,
     emulators::{Xdg, scanner::WithEmulators},
     engine::{Download, Ludusavi, Scanner},
-    gate, inspect, settings, skill, stop, text,
+    gate, inspect,
+    lang::pick,
+    say, settings, skill, stop, text,
 };
 use spielstand_protocol::CustomGame;
 
@@ -138,7 +140,10 @@ fn server_said(result: anyhow::Result<()>) -> anyhow::Result<()> {
         refuse(text::not_loaded(r));
     }
     if e.downcast_ref::<reqwest::Error>().is_some() {
-        refuse("Der Server ist nicht erreichbar; es wurde nichts geändert.");
+        refuse(pick(
+            "Der Server ist nicht erreichbar; es wurde nichts geändert.",
+            "The server is not reachable; nothing was changed.",
+        ));
     }
     Err(e)
 }
@@ -180,15 +185,26 @@ pub async fn custom_command(dirs: &Dirs, command: CustomCommand) -> anyhow::Resu
             server_said(custom::propose(&agent, &preview).await)?;
             if !json {
                 println!(
-                    "\nVorgeschlagen. Es gilt nur auf diesem PC und wird nur gesichert, bis es in der Web-UI \
-                     (Einstellungen → Eigene Spiele) für alle PCs übernommen wird."
+                    "\n{}",
+                    pick(
+                        "Vorgeschlagen. Es gilt nur auf diesem PC und wird nur gesichert, bis es in der Web-UI \
+                         (Einstellungen → Eigene Spiele) für alle PCs übernommen wird.",
+                        "Proposed. It is in effect on this PC only and only backed up until it is taken over \
+                         for every PC in the web UI (Settings → Custom games).",
+                    )
                 );
             }
             Ok(())
         }
         CustomCommand::Remove { name } => {
             server_said(custom::withdraw(&agent, &name).await)?;
-            println!("„{name}“ ist zurückgezogen; seine Versionen bleiben.");
+            println!(
+                "{}",
+                say!(
+                    "„{name}“ ist zurückgezogen; seine Versionen bleiben.",
+                    "“{name}” is withdrawn; its versions stay."
+                )
+            );
             Ok(())
         }
     }
@@ -198,7 +214,14 @@ pub async fn choose(dirs: &Dirs, game: String, path: PathBuf) -> anyhow::Result<
     let agent = inspector(dirs).await?;
     let path = choices::check(&agent, &game, &path).unwrap_or_else(|r| refuse(&text::choice_refusal(&r)));
     server_said(choices::choose(&agent, &game, &path).await)?;
-    println!("{game}: {} ist auf diesem PC gewählt.", path.display());
+    println!(
+        "{}",
+        say!(
+            "{game}: {} ist auf diesem PC gewählt.",
+            "{game}: {} is chosen on this PC.",
+            path.display()
+        )
+    );
     Ok(())
 }
 
@@ -215,10 +238,10 @@ pub async fn status(dirs: &Dirs, json: bool) -> anyhow::Result<()> {
             "pending": pending,
         }));
     }
-    println!("Gerät:      {}", config.name);
-    println!("Server:     {}", config.server);
-    println!("Spiele:     {games}");
-    println!("Ausstehend: {pending}");
+    println!("{:<12}{}", pick("Gerät:", "Device:"), config.name);
+    println!("{:<12}{}", "Server:", config.server);
+    println!("{:<12}{games}", pick("Spiele:", "Games:"));
+    println!("{:<12}{pending}", pick("Ausstehend:", "Pending:"));
     Ok(())
 }
 
@@ -236,7 +259,14 @@ pub fn skill_command(command: SkillCommand) -> anyhow::Result<()> {
     match command {
         SkillCommand::Install { dir } => {
             let file = skill::install(&dir.unwrap_or_else(|| skill::default_dir(&home())))?;
-            println!("Skill für Claude Code geschrieben: {}", file.display());
+            println!(
+                "{}",
+                say!(
+                    "Skill für Claude Code geschrieben: {}",
+                    "Skill for Claude Code written: {}",
+                    file.display()
+                )
+            );
         }
         SkillCommand::Show => print!("{}", skill::SKILL),
     }
@@ -259,9 +289,12 @@ pub async fn explain(dirs: &Dirs, game: &str, json: bool) -> anyhow::Result<()> 
         let hint = agent
             .scanner
             .find_title(game)
-            .map(|t| format!(" Gemeint ist vielleicht „{t}“."))
+            .map(|t| say!(" Gemeint ist vielleicht „{t}“.", " Perhaps you mean “{t}”."))
             .unwrap_or_default();
-        refuse(&format!("Weder dieser PC noch der Server kennt „{game}“.{hint}"));
+        refuse(&say!(
+            "Weder dieser PC noch der Server kennt „{game}“.{hint}",
+            "Neither this PC nor the server knows “{game}”.{hint}"
+        ));
     };
     output(json, &explained, text::explained)
 }
@@ -269,7 +302,13 @@ pub async fn explain(dirs: &Dirs, game: &str, json: bool) -> anyhow::Result<()> 
 pub async fn backup_only(dirs: &Dirs, game: &str) -> anyhow::Result<()> {
     let agent = inspector(dirs).await?;
     server_said(choices::backup_only(&agent, game).await)?;
-    println!("{game} wird ab jetzt auf allen PCs nur gesichert.");
+    println!(
+        "{}",
+        say!(
+            "{game} wird ab jetzt auf allen PCs nur gesichert.",
+            "{game} is only backed up on every PC from now on."
+        )
+    );
     Ok(())
 }
 
@@ -294,7 +333,10 @@ pub async fn sync(dirs: &Dirs, game: Option<String>) -> anyhow::Result<()> {
     let mut failed = 0;
     for g in games {
         if agent.is_running(&g) {
-            println!("{g}: läuft gerade, übersprungen");
+            println!(
+                "{}",
+                say!("{g}: läuft gerade, übersprungen", "{g}: is running, skipped")
+            );
             continue;
         }
         match agent.sync_game(&g, Mode::Manual).await {
@@ -309,8 +351,14 @@ pub async fn sync(dirs: &Dirs, game: Option<String>) -> anyhow::Result<()> {
     }
     match failed {
         0 => Ok(()),
-        1 => refuse("Ein Spiel ließ sich nicht abgleichen."),
-        n => refuse(&format!("{n} Spiele ließen sich nicht abgleichen.")),
+        1 => refuse(pick(
+            "Ein Spiel ließ sich nicht abgleichen.",
+            "One game could not be synced.",
+        )),
+        n => refuse(&say!(
+            "{n} Spiele ließen sich nicht abgleichen.",
+            "{n} games could not be synced."
+        )),
     }
 }
 
@@ -319,8 +367,9 @@ pub async fn conflict(dirs: &Dirs, game: &str, keep: Keep) -> anyhow::Result<()>
     stop::only_between_writes(&agent)?;
     // Loading writes the saves; a running game is never touched.
     if keep == Keep::Theirs && agent.is_running(game) {
-        refuse(&format!(
-            "{game} läuft gerade; beende es zuerst. Solange es läuft, wird nichts geladen."
+        refuse(&say!(
+            "{game} läuft gerade; beende es zuerst. Solange es läuft, wird nichts geladen.",
+            "{game} is running; quit it first. Nothing is loaded while it runs."
         ));
     }
     let choice = match keep {
@@ -331,8 +380,9 @@ pub async fn conflict(dirs: &Dirs, game: &str, keep: Keep) -> anyhow::Result<()>
     server_said(async { agent.answer_conflict(game, choice).await.map(|o| answered = o) }.await)?;
     match answered {
         Some(outcome) => println!("{}", text::answered(game, &outcome)),
-        None => refuse(&format!(
-            "Auf diesem PC gibt es zu „{game}“ keinen offenen Konflikt."
+        None => refuse(&say!(
+            "Auf diesem PC gibt es zu „{game}“ keinen offenen Konflikt.",
+            "This PC has no open conflict about “{game}”."
         )),
     }
     Ok(())
