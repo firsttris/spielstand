@@ -183,7 +183,8 @@ when nothing changed since, and "keep both" must hold each file as the side that
 Versions are loaded by hand in between: what the PC had not sent by then must never be the current
 state or a choice again. Meanwhile retention removes versions and older saves come back: only
 retention may take a state away, never one in use, and an older save becomes the current state only
-through a play session or a person's choice. CI runs 64 histories, a nightly job 3000.
+through a play session or a person's choice. CI runs 64 histories, a nightly job 3000;
+if that fails, it opens an issue with a link to the run.
 
 ## Checks
 
