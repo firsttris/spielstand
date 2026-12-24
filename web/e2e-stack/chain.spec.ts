@@ -21,6 +21,15 @@ test("a change while playing reaches the other PC within seconds", async () => {
   await expectSave("Desktop", "deck: new weapon");
 });
 
+test("a PC backs up at a click in the web UI", async ({ page }) => {
+  await login(page, "/games/Hades");
+  await play("Desktop", "desktop: before the boss");
+  const desktop = page.getByRole("listitem", { name: "Desktop" });
+  await desktop.getByRole("button", { name: "Jetzt sichern" }).click();
+  await expect(desktop.getByText(/^An den PC geschickt/)).toBeVisible();
+  await expectSave("Steam Deck", "desktop: before the boss");
+});
+
 test("an older version is loaded from the web UI and every PC continues from it", async ({ page }) => {
   await login(page, "/games/Hades");
   // The oldest version: the desktop's first run.

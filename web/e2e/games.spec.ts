@@ -15,6 +15,19 @@ test("the game page says where each device keeps the save", async ({ page }) => 
   await expect(deck.getByText("/run/media/deck/SD/Games/Hades II/prefix", { exact: false })).toBeVisible();
 });
 
+test("a PC that is there backs up at a click", async ({ page }) => {
+  await login(page, "/games/ELDEN%20RING");
+  const deck = devices(page).getByRole("listitem", { name: "Steam Deck" });
+  await deck.getByRole("button", { name: "Jetzt sichern" }).click();
+  await expect(deck.getByText(/^An den PC geschickt/)).toBeVisible();
+  // The Arbeitszimmer is offline and does not have the game.
+  await expect(
+    devices(page)
+      .getByRole("listitem", { name: "Arbeitszimmer" })
+      .getByRole("button", { name: "Jetzt sichern" }),
+  ).toHaveCount(0);
+});
+
 test("a save another program still syncs is explained", async ({ page }) => {
   await login(page, "/games/Stardew%20Valley");
   const office = devices(page).getByRole("listitem", { name: "Arbeitszimmer" });

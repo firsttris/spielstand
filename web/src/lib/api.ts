@@ -79,6 +79,8 @@ export const api = {
   /** `seen`: the state the page showed; the server refuses if the head moved since. */
   restore: (game: string, device: string, version: string, seen: SeenState) =>
     call<void>("POST", `/api/games/${enc(game)}/restore`, { device, version, seen }),
+  /** The PC records what changed; without a change no version appears. */
+  backUp: (game: string, device: string) => call<void>("POST", `/api/games/${enc(game)}/backup`, { device }),
   resolve: (game: string, version: string, seen: SeenState) =>
     call<void>("POST", `/api/games/${enc(game)}/resolve`, { version, seen }),
   keepBoth: (game: string, seen: SeenState) =>

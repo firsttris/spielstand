@@ -13,6 +13,8 @@
   "alert_sent": "An {device} geschickt.",
   "alert_text": "Auf {device} wurde der Stand vom {when} durch einen älteren ersetzt, vermutlich von einem anderen Programm. Der neuere ist gesichert.",
   "alert_title": "Älterer Spielstand eingespielt",
+  "back_up_now": "Jetzt sichern",
+  "back_up_sent": "An den PC geschickt. Hat sich etwas geändert, steht gleich eine neue Version in der Liste.",
   "badge_branch": "Zweig",
   "badge_choice": "Stand von {device}",
   "badge_head": "Aktueller Stand",

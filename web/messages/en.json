@@ -13,6 +13,8 @@
   "alert_sent": "Sent to {device}.",
   "alert_text": "On {device}, the state from {when} was replaced by an older one, probably by another program. The newer one is backed up.",
   "alert_title": "Older save put back",
+  "back_up_now": "Back up now",
+  "back_up_sent": "Sent to the PC. If something changed, a new version appears in the list shortly.",
   "badge_branch": "Branch",
   "badge_choice": "State of {device}",
   "badge_head": "Current state",

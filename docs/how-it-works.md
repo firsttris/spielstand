@@ -10,6 +10,9 @@ content, with the PC, the time, the reason (after a session, before a restore, â
 was based on (its *parent*). The saves in a version are never changed. A game's history is a tree
 of versions; its **current state** (*head*) is the newest version every PC should have.
 
+A PC backs up on its own. To be sure before something risky, *Back up now* next to a PC on the game's
+page does it at once; without a change since the last backup there is no new version.
+
 ![The versions of a game, from every PC](screenshots/versions.png)
 
 ## Paths on every PC
