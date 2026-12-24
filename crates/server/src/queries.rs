@@ -12,7 +12,7 @@ use crate::{
     alerts, app::AppState, conflicts, covers, db, modes, presence, reports, switch_titles, versions,
 };
 
-async fn device_names(state: &AppState) -> anyhow::Result<BTreeMap<String, String>> {
+pub(crate) async fn device_names(state: &AppState) -> anyhow::Result<BTreeMap<String, String>> {
     let rows: Vec<(String, String)> = sqlx::query_as("SELECT id, name FROM devices")
         .fetch_all(&state.db)
         .await?;

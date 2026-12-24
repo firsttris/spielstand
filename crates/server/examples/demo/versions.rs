@@ -77,3 +77,18 @@ pub fn version(
     };
     Ok((meta, blob))
 }
+
+/// Puts the game's oldest version into the trash, as retention did ten days ago.
+pub async fn trash_oldest(db: &Path, game: &str) -> anyhow::Result<()> {
+    let db = spielstand_server::db::open(db).await?;
+    sqlx::query(
+        "UPDATE versions SET deleted_at = ? WHERE id =
+         (SELECT id FROM versions WHERE game = ? ORDER BY created_at LIMIT 1)",
+    )
+    .bind(spielstand_server::db::ts(Utc::now() - chrono::Duration::days(10)))
+    .bind(game)
+    .execute(&db)
+    .await?;
+    db.close().await;
+    Ok(())
+}

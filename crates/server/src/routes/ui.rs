@@ -16,7 +16,7 @@ use rand::RngExt;
 use spielstand_protocol::{
     Activity, Device, FileEntry, GameDetail, GameSummary, ImportReport, ImportRequest, KeepBothRequest,
     Overview, PairCode, PasswordRequest, ResolveRequest, RestoreRequest, ServerMessage, SessionInfo,
-    VersionPatch,
+    TrashedVersion, VersionPatch,
 };
 use spielstand_protocol::{ErrorCode, EventKind};
 
@@ -27,7 +27,7 @@ use crate::{
     error::{ApiResult, AppError},
     importer, keep_both, presence, queries,
     throttle::Attempt,
-    versions,
+    trash, versions,
 };
 
 pub fn router() -> Router<AppState> {
@@ -45,6 +45,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/overview", get(overview))
         .route("/api/games", get(games))
         .route("/api/games/{game}", get(game))
+        .route("/api/games/{game}/trash", get(trashed))
         .route("/api/games/{game}/restore", post(restore))
         .route("/api/games/{game}/resolve", post(resolve))
         .route("/api/games/{game}/keep-both", post(keep_both))
@@ -226,6 +227,14 @@ async fn game(
         .ok_or(AppError::NotFound)
 }
 
+async fn trashed(
+    State(state): State<AppState>,
+    _admin: Admin,
+    Path(game): Path<String>,
+) -> ApiResult<Json<Vec<TrashedVersion>>> {
+    Ok(Json(trash::of_game(&state, &game).await?))
+}
+
 async fn restore(
     State(state): State<AppState>,
     _admin: Admin,
@@ -320,11 +329,10 @@ async fn patch_version(
     Json(req): Json<VersionPatch>,
 ) -> ApiResult<()> {
     if let Some(pinned) = req.pinned {
-        sqlx::query("UPDATE versions SET pinned = ? WHERE id = ?")
-            .bind(pinned)
-            .bind(&id)
-            .execute(&state.db)
-            .await?;
+        // Gone for good between the page and the click: said, as nothing is kept.
+        if !trash::set_pinned(&state, &id, pinned).await? {
+            return Err(AppError::NotFound);
+        }
     }
     if let Some(label) = req.label {
         let label = Some(label.trim().to_string()).filter(|l| !l.is_empty());

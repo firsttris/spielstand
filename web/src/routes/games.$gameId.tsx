@@ -8,6 +8,7 @@ import { CoverCard } from "@/components/game/cover-card";
 import { Locations } from "@/components/game/locations";
 import { ModeSelect } from "@/components/game/mode-select";
 import { StateChanged } from "@/components/game/state-changed";
+import { Trash } from "@/components/game/trash";
 import { VersionList } from "@/components/game/version-list";
 import { VersionPanel } from "@/components/game/version-panel";
 import { Badge } from "@/components/ui/badge";
@@ -131,6 +132,7 @@ function Game({ gameId }: { gameId: string }) {
         )}
       </div>
 
+      <Trash game={g.id} />
       <Locations game={g} />
       <ModeSelect game={g} />
       <CoverCard game={g} />

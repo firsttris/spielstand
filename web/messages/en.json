@@ -480,6 +480,19 @@
   "theme_light": "Light",
   "timeline_ancestor": "Common ancestor",
   "timeline_played": "played {duration}",
+  "trash_back": "Bring back and keep",
+  "trash_gone": "gone for good on {when}",
+  "trash_text": "Removed when old versions were thinned out. The files stay for 30 days; what you bring back is marked “kept” and is not removed again.",
+  "trash_title": [
+    {
+      "declarations": ["input n", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "{n} removed version",
+        "nPlural=other": "{n} removed versions"
+      }
+    }
+  ],
   "trigger_before_restore": "Saved before loading",
   "trigger_catch_up": "Caught up",
   "trigger_import": "Taken over from Ludusavi",

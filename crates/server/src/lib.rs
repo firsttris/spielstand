@@ -29,6 +29,7 @@ pub mod same_saves;
 pub mod settings;
 pub mod switch_titles;
 pub mod throttle;
+pub mod trash;
 mod upload_validation;
 pub mod versions;
 

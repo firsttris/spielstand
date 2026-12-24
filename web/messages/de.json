@@ -480,6 +480,19 @@
   "theme_light": "Hell",
   "timeline_ancestor": "Gemeinsamer Ursprung",
   "timeline_played": "{duration} gespielt",
+  "trash_back": "Zurückholen und behalten",
+  "trash_gone": "endgültig weg am {when}",
+  "trash_text": "Beim Ausdünnen entfernt. Die Dateien bleiben 30 Tage; was du zurückholst, wird als „Behalten“ markiert und nicht mehr entfernt.",
+  "trash_title": [
+    {
+      "declarations": ["input n", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "{n} entfernte Version",
+        "nPlural=other": "{n} entfernte Versionen"
+      }
+    }
+  ],
   "trigger_before_restore": "Vor dem Laden gesichert",
   "trigger_catch_up": "Nachgeholt",
   "trigger_import": "Aus Ludusavi übernommen",

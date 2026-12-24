@@ -53,6 +53,7 @@ async fn main() -> anyhow::Result<()> {
     settings.covers = true;
     settings.steam = steam;
     settings.steamgriddb = steamgriddb;
+    let db_path = settings.db_path();
     tokio::spawn(spielstand_server::serve(settings));
 
     let url = format!("http://{listen}");
@@ -82,6 +83,7 @@ async fn main() -> anyhow::Result<()> {
         dir: work,
     };
     let _connections = demo.seed().await?;
+    versions::trash_oldest(&db_path, "ELDEN RING").await?;
     println!("demo server ready on http://{listen} (password: {PASSWORD})");
     stopped().await;
     Ok(())
@@ -103,9 +105,10 @@ impl Demo {
         let now = Utc::now();
         let h = |hours: i64| now - Duration::hours(hours);
 
-        // Elden Ring: a long history, the Steam Deck is one version behind.
+        // Elden Ring: a long history, its first version removed, the Steam Deck is one version behind.
         let mut parent = None;
         for (i, (device, at, minutes)) in [
+            (&living, h(24 * 40), 25),
             (&living, h(170), 95),
             (&deck, h(120), 40),
             (&living, h(50), 180),
@@ -124,7 +127,7 @@ impl Demo {
                     *minutes,
                 )
                 .await?;
-            if i == 2 {
+            if i == 3 {
                 self.base(&deck, "ELDEN RING", &id).await?;
             }
             parent = Some(id);

@@ -21,6 +21,7 @@ import type { SeenState } from "@/bindings/SeenState";
 import type { ServerSettings } from "@/bindings/ServerSettings";
 import type { SessionInfo } from "@/bindings/SessionInfo";
 import type { SteamGridDbStatus } from "@/bindings/SteamGridDbStatus";
+import type { TrashedVersion } from "@/bindings/TrashedVersion";
 import type { VersionPatch } from "@/bindings/VersionPatch";
 
 export class ApiError extends Error {
@@ -73,6 +74,8 @@ export const api = {
   overview: () => call<Overview>("GET", "/api/overview"),
   games: () => call<GameSummary[]>("GET", "/api/games"),
   game: (id: string) => call<GameDetail>("GET", `/api/games/${enc(id)}`),
+  /** What retention removed and can still be brought back, by marking it to be kept. */
+  trash: (id: string) => call<TrashedVersion[]>("GET", `/api/games/${enc(id)}/trash`),
   /** `seen`: the state the page showed; the server refuses if the head moved since. */
   restore: (game: string, device: string, version: string, seen: SeenState) =>
     call<void>("POST", `/api/games/${enc(game)}/restore`, { device, version, seen }),

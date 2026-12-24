@@ -87,6 +87,18 @@ shared! {
         pub on_devices: Vec<String>,
     }
 
+    /// A version retention removed; its files are there until `gone_at`.
+    #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub struct TrashedVersion {
+        /// Without its `files`, like [`VersionRow::meta`].
+        pub meta: VersionMeta,
+        pub file_count: u32,
+        pub device_name: String,
+        pub label: Option<String>,
+        pub gone_at: DateTime<Utc>,
+    }
+
     #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
     #[serde(rename_all = "camelCase")]
     pub struct GameDetail {

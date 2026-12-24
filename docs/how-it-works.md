@@ -299,7 +299,8 @@ Old versions are thinned out, never the ones that matter:
 
 Never removed: versions you marked *keep*, the current state, every PC's base, open branches and the
 newest version of every PC, and the newer state an open alert offers to bring back. Removed versions
-stay in the server's trash for 30 days. If a PC turns out to hold the saves of one of them again, it
+stay in the server's trash for 30 days: the game's page lists them under its versions, and *bring back
+and keep* returns one and marks it *keep*. If a PC turns out to hold the saves of one of them again, it
 comes back out.
 
 After that the files are gone, but the server still knows where the version stood in the history and
