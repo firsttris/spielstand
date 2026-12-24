@@ -12,12 +12,12 @@ test.use({
 });
 
 test("opening a select doesn't shift the page sideways", async ({ page }) => {
-  await login(page, "/games/Stardew%20Valley");
+  await login(page, "/settings");
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   const scrollbar = await page.evaluate(() => window.innerWidth - document.documentElement.clientWidth);
   expect(scrollbar, "the test needs a real scrollbar").toBeGreaterThan(0);
   const before = await page.locator("main").boundingBox();
-  await page.getByRole("combobox", { name: /^(Modus|Mode)$/ }).click();
+  await page.getByRole("combobox", { name: "Standardmodus" }).click();
   await expect(page.getByRole("listbox")).toBeVisible();
   const after = await page.locator("main").boundingBox();
   expect(after?.width).toBe(before?.width);
@@ -42,7 +42,8 @@ test.describe("on a phone", () => {
 
   test("a path keeps its last folder", async ({ page }) => {
     await login(page, "/games/ELDEN%20RING");
-    const paths = page.locator("code[title] > [aria-hidden] > :last-child");
+    // Files that stay the same are folded, and other tests change which ones those are.
+    const paths = page.locator("code[title] > [aria-hidden] > :last-child").filter({ visible: true });
     await expect(paths.first()).toBeVisible();
     for (const name of await paths.all()) {
       expect(await name.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);

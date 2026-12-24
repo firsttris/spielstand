@@ -206,6 +206,8 @@
   "game_folders_text": "Folders that hold games with their own Wine prefix, one path per line. ~ is the device's home folder.",
   "game_folders_title": "Game folders",
   "game_missing": "This game does not exist (yet).",
+  "game_settings": "Game settings",
+  "game_settings_text": "For this game only, on every PC.",
   "games_empty": "No games yet. They show up as soon as an agent runs.",
   "games_view": "View",
   "games_view_list": "List",

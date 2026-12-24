@@ -60,7 +60,7 @@ its title, never by the title id): only a game whose name is the same, ignoring 
 punctuation, and only if exactly one game on SteamGridDB has it. Otherwise the tile stays; a wrong
 cover is worse than none.
 
-To fix one by hand, open the game: **Cover → Choose cover** searches SteamGridDB (also by another
+To fix one by hand, open the game: **Game settings → Choose cover** searches SteamGridDB (also by another
 name) and shows its covers; the one you click is kept and never replaced automatically.
 **Remove cover** brings the tile back for good; **Automatic again** undoes either.
 

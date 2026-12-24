@@ -72,12 +72,14 @@ test("a Switch game shows its name and what Ryujinx needs first", async ({ page 
 
 test("a game's mode is chosen on its page", async ({ page }) => {
   await login(page, "/games/Hollow%20Knight");
+  await page.getByRole("button", { name: "Spiel einstellen" }).click();
   const mode = page.getByRole("combobox", { name: "Modus" });
   await expect(mode).toHaveText("Nur sichern");
   await mode.click();
   await page.getByRole("option", { name: "Standard: Synchronisieren" }).click();
   await expect(mode).toHaveText("Standard: Synchronisieren");
   await page.reload();
+  await page.getByRole("button", { name: "Spiel einstellen" }).click();
   await expect(page.getByRole("combobox", { name: "Modus" })).toHaveText("Standard: Synchronisieren");
 });
 

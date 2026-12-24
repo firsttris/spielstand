@@ -82,7 +82,7 @@ different.
 
 ## Modes: sync or back up only
 
-Each game has a mode; new games get the default mode from the settings, a game's page can change it.
+Each game has a mode; new games get the default mode from the settings, *Game settings* on a game's page can change it.
 
 - **Synchronize**: the four cases above. Every PC follows the current state.
 - **Back up only**: every change on a PC is backed up as a version right away, but nothing is ever

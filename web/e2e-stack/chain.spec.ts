@@ -64,9 +64,11 @@ test("played on both while one was off: two states, the web UI decides", async (
 
 test("backup only: an older copy from another program is reported and undone", async ({ page }) => {
   await login(page, "/games/Hades");
+  await page.getByRole("button", { name: "Spiel einstellen" }).click();
   await page.getByRole("combobox", { name: "Modus" }).click();
   await page.getByRole("option", { name: "Nur sichern" }).click();
   await expect(page.getByRole("combobox", { name: "Modus" })).toHaveText("Nur sichern");
+  await page.keyboard.press("Escape");
 
   await play("Steam Deck", "deck: final chapter");
   await page.waitForTimeout(3_000);

@@ -38,6 +38,13 @@ test("the games grid has no accessibility violations", async ({ page }) => {
   expect(await violations(page)).toEqual([]);
 });
 
+test("the dialog with a game's settings has no accessibility violations", async ({ page }) => {
+  await login(page, "/games/Hades%20II");
+  await page.getByRole("button", { name: "Spiel einstellen" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  expect(await violations(page)).toEqual([]);
+});
+
 for (const tab of ["games", "data"]) {
   test(`the settings tab ${tab} has no accessibility violations`, async ({ page }) => {
     await login(page, `/settings?tab=${tab}`);

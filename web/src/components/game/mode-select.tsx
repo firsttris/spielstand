@@ -2,7 +2,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { GameDetail } from "@/bindings/GameDetail";
 import type { SaveMode } from "@/bindings/SaveMode";
 import { modeName, modeText } from "@/components/mode-label";
-import { Card } from "@/components/ui/card";
 import { ErrorNote } from "@/components/ui/error-note";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api } from "@/lib/api";
@@ -20,9 +19,9 @@ export function ModeSelect({ game }: { game: GameDetail }) {
   });
   const defaultMode = settings.data?.defaultMode ?? game.mode;
   return (
-    <Card className="flex flex-wrap items-center gap-3 p-5">
+    <section className="flex flex-wrap items-center gap-3">
       <div className="flex min-w-64 flex-1 flex-col gap-0.5">
-        <h2 className="text-base font-semibold">{m.mode_title()}</h2>
+        <h3 className="text-sm font-semibold">{m.mode_title()}</h3>
         <p className="text-[13px] text-muted-foreground">{modeText(game.mode)}</p>
       </div>
       <Select
@@ -40,6 +39,6 @@ export function ModeSelect({ game }: { game: GameDetail }) {
         </SelectContent>
       </Select>
       <ErrorNote error={change.error} className="w-full" />
-    </Card>
+    </section>
   );
 }
