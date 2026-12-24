@@ -25,14 +25,17 @@ describe("needs", () => {
   it("lists conflicts, then older saves put back, then outdated agents", () => {
     const list = needs(
       [game("A"), game("B", { overwritten: true }), game("C", { conflict: true })],
-      [device("Deck", false), device("Desktop", true)],
+      [device("Deck", false), device("Desktop", true), device("Office", true)],
     );
     expect(
-      list.map((n) => [n.kind, n.kind === "update" ? n.device.name : "game" in n ? n.game.id : n.kind]),
+      list.map((n) => [
+        n.kind,
+        n.kind === "update" ? n.devices.map((d) => d.name).join() : "game" in n ? n.game.id : n.kind,
+      ]),
     ).toEqual([
       ["conflict", "C"],
       ["overwritten", "B"],
-      ["update", "Desktop"],
+      ["update", "Desktop,Office"],
     ]);
   });
 

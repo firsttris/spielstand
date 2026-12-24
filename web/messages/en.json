@@ -326,6 +326,8 @@
   "needs_title": "Needs you",
   "needs_update": "{device} runs agent {from}, the server {to}.",
   "needs_update_action": "Go to device",
+  "needs_updates": "Agent {to} is available for {devices}.",
+  "needs_updates_action": "Go to devices",
   "on_devices": "on {devices}",
   "overview_calm": "Nothing needs you right now.",
   "overview_out_of_step": [
@@ -465,6 +467,8 @@
   "trigger_session": "After a session",
   "trigger_session_for": "After a session · {duration}",
   "unpin": "Stop keeping",
+  "update_all": "Update {n} agents",
+  "update_all_sent": "Updating agents …",
   "update_available": "Update available",
   "update_button": "Update",
   "update_hint": "Downloads the new version from the server and restarts the agent. Not while a game is running.",

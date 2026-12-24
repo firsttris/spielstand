@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { ActivityList } from "@/components/activity-list";
+import { UpdateAll } from "@/components/agent-update";
 import { DeviceCard } from "@/components/device-card";
 import { PairDialog } from "@/components/pair-dialog";
 import { Button } from "@/components/ui/button";
@@ -26,6 +27,7 @@ function Devices() {
   return (
     <>
       <PageHeader title={m.nav_devices()} description={m.devices_subtitle()}>
+        <UpdateAll devices={devices.data ?? []} />
         <PairDialog>
           <Button>{m.devices_add()}</Button>
         </PairDialog>

@@ -6,13 +6,15 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { GameCover } from "@/components/ui/game-cover";
+import { deviceAnchor } from "@/lib/device-anchor";
 import { gameName } from "@/lib/game-name";
 import type { Need } from "@/lib/needs";
 import { remember, remembered } from "@/lib/remembered";
 import { cn } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
 
-/** The warning colour sits on the button only; the row itself stays calm. */
+/** The warning colour sits on the button only; the row itself stays calm. An update has none: nothing
+ * is in danger. */
 const actionClass =
   "border-warning-border bg-warning-muted text-warning hover:bg-warning-muted/70 hover:text-warning";
 
@@ -49,17 +51,22 @@ function NeedRow({ need, serverVersion }: { need: Need; serverVersion: string })
     );
   }
   if (need.kind === "update") {
-    const d = need.device;
+    const { devices } = need;
+    const only = devices.length === 1 ? devices[0] : undefined;
     return (
       <li className="flex flex-wrap items-center gap-3 border-t py-3 first:border-0">
         <span className="flex h-12 w-8 shrink-0 items-center justify-center rounded-md bg-raised text-muted-foreground">
           <MonitorUpIcon className="size-4" />
         </span>
         <p className="min-w-48 flex-1 text-sm">
-          {m.needs_update({ device: d.name, from: d.agentVersion, to: serverVersion })}
+          {only
+            ? m.needs_update({ device: only.name, from: only.agentVersion, to: serverVersion })
+            : m.needs_updates({ devices: devices.map((d) => d.name).join(", "), to: serverVersion })}
         </p>
-        <Button size="sm" variant="outline" className={actionClass} asChild>
-          <Link to="/devices">{m.needs_update_action()}</Link>
+        <Button size="sm" variant="outline" asChild>
+          <Link to="/devices" hash={only && deviceAnchor(only.id)}>
+            {only ? m.needs_update_action() : m.needs_updates_action()}
+          </Link>
         </Button>
       </li>
     );
@@ -110,7 +117,7 @@ export function NeedsCard({
 
 const needKey = (n: Need): string => {
   if (n.kind === "mirror") return "mirror";
-  return n.kind === "update" ? `update-${n.device.id}` : `${n.kind}-${n.game.id}`;
+  return n.kind === "update" ? "update" : `${n.kind}-${n.game.id}`;
 };
 
 const rememberedOpen = (): boolean | undefined => {

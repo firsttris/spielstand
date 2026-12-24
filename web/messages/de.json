@@ -326,6 +326,8 @@
   "needs_title": "Braucht dich",
   "needs_update": "{device} hat Agent {from}, der Server {to}.",
   "needs_update_action": "Zum Gerät",
+  "needs_updates": "Für {devices} gibt es Agent {to}.",
+  "needs_updates_action": "Zu den Geräten",
   "on_devices": "auf {devices}",
   "overview_calm": "Nichts braucht dich gerade.",
   "overview_out_of_step": [
@@ -465,6 +467,8 @@
   "trigger_session": "Nach Spielsitzung",
   "trigger_session_for": "Nach Spielsitzung · {duration}",
   "unpin": "Nicht mehr behalten",
+  "update_all": "{n} Agents aktualisieren",
+  "update_all_sent": "Agents werden aktualisiert …",
   "update_available": "Update verfügbar",
   "update_button": "Aktualisieren",
   "update_hint": "Lädt die neue Version vom Server und startet den Agent neu. Nicht während ein Spiel läuft.",

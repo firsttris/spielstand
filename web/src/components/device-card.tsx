@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Dot } from "@/components/ui/misc";
 import { api } from "@/lib/api";
+import { deviceAnchor } from "@/lib/device-anchor";
 import { clockTime, relative } from "@/lib/format";
 import { namesById } from "@/lib/game-name";
 import { useNow } from "@/lib/use-now";
@@ -44,7 +45,7 @@ function doing(device: Device, name: (game: string) => string, now: Date): strin
 export function DeviceCard({ device }: { device: Device }) {
   const now = useNow();
   const games = useQuery({ queryKey: ["games"], queryFn: api.games });
-  const id = `dev-${device.id}`;
+  const id = deviceAnchor(device.id);
   return (
     <Card
       className={cn("flex flex-col gap-3 p-5", device.playing && "border-primary/50")}
@@ -55,7 +56,7 @@ export function DeviceCard({ device }: { device: Device }) {
           <MonitorIcon className="size-5" />
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <h2 id={id} className="truncate font-semibold">
+          <h2 id={id} className="scroll-mt-10 truncate font-semibold">
             {device.name}
           </h2>
           <span className="text-[13px] text-muted-foreground">
