@@ -200,6 +200,8 @@ struct World {
     /// The saves the loads that were cut off found, per PC: an agent may put them back. Several when
     /// the power went again before the first one was settled.
     cut_off: Vec<Vec<BTreeMap<String, String>>>,
+    /// What the first of these loads was bringing, per PC.
+    loading: Vec<Slots>,
     /// Says whether the agent of the next step died while it settled the load cut off before, which
     /// is the first thing it does: it had not asked the server anything.
     died_settling: Option<Arc<AtomicBool>>,
@@ -265,9 +267,21 @@ impl World {
                 std::fs::remove_file(file).unwrap();
             }
         }
-        // A state of its own now, whatever it was before.
+        // A state of its own now, whatever it was before. But the agent goes by the files alone: one
+        // that looks like the load cut off here is undone like it, and stays in its version.
         self.mixtures.retain(|m| *m != state);
-        self.halfway[p] = None;
+        self.halfway[p] = self.looks_half_loaded(p, &state).then_some(state);
+    }
+
+    /// `state` has some slots as the load cut off on `p` found them and the others as it brought them.
+    fn looks_half_loaded(&self, p: usize, state: &Slots) -> bool {
+        let loaded = &self.loading[p];
+        self.cut_off[p].first().is_some_and(|found| {
+            let mut names = found.keys().chain(loaded.keys()).chain(state.keys());
+            state != found
+                && state != loaded
+                && names.all(|n| state.get(n) == found.get(n) || state.get(n) == loaded.get(n))
+        })
     }
 
     /// [`World::agent_step`], after which no older save may be the current state: something else
@@ -498,6 +512,9 @@ async fn power_cut(
         return Ok(());
     }
     let loaded = w.pcs[p].read_slots();
+    if unsettled.is_empty() {
+        w.loading[p] = loaded.clone();
+    }
     // What the load replaced is only known here if no other one was cut off before it; then the
     // disk is left as the agent left it.
     let old = old.filter(|_| unsettled.is_empty());
@@ -596,6 +613,7 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), Stri
         states: vec![],
         set_aside: BTreeSet::new(),
         cut_off: vec![vec![]; n],
+        loading: vec![Slots::new(); n],
         died_settling: None,
         halfway: vec![None; n],
         mixtures: vec![],
