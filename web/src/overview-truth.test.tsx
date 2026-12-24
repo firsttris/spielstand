@@ -151,6 +151,22 @@ describe("the overview", () => {
     expect(table.textContent).toMatch(/Braucht dich: Deck|Needs you: Deck/);
     expect(main()).not.toMatch(/Synchron\b|In sync\b/);
   });
+
+  it("shows a conflict unfolded, also one that comes later, unless it was folded by hand", async () => {
+    localStorage.clear();
+    server.games = [summary("Hollow Knight", { stuck: ["Deck"] })];
+    await open("/");
+    const rows = () => screen.queryAllByRole("listitem").length;
+    const toggle = () => screen.getByRole("button", { name: /^(Braucht dich|Needs you) \d$/ });
+    expect(rows()).toBe(0);
+    server.games = [...server.games, summary("Hades II", { conflict: true })];
+    await wait(6_000);
+    expect(rows()).toBe(2);
+    fireEvent.click(toggle());
+    expect(rows()).toBe(0);
+    await wait(6_000);
+    expect(rows()).toBe(0);
+  });
 });
 
 describe("times keep going when nothing new comes in", () => {
