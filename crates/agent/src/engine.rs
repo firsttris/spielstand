@@ -4,7 +4,6 @@
 use std::{
     collections::{BTreeMap, HashMap},
     io,
-    ops::ControlFlow,
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, RwLock,
@@ -21,21 +20,23 @@ use ludusavi::{
     },
     scan::{Launchers, SteamShortcuts, TitleFinder},
 };
-use spielstand_core::portable::Anchors;
 use spielstand_protocol::CustomGame;
 
 mod fake;
+mod idle;
 mod manifest;
+mod scan;
 mod scanner;
 pub use fake::{Dies, FakeScanner};
 pub use manifest::Download;
 pub use scanner::{ScanPass, Scanner, normalize_title};
 
+use idle::only_when_idle;
+
 use crate::{
     installs::{self, Fingerprint},
     listings::Listings,
     lookup::{Lookup, Wine, is_bare_prefix},
-    pace::Pace,
     places::Places,
     roots::LaterRoots,
 };
@@ -122,24 +123,6 @@ const PAUSED_CHECK: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// How much of one core the service looks through the whole manifest with, whatever else runs.
 const BACKGROUND_PERCENT: u32 = 10;
-
-/// The calling thread only gets CPU time nothing else wants (Linux `SCHED_IDLE`). A game still
-/// stuttered during a scan with that alone, so the scan is paced as well (see `pace`). Only the
-/// scan thread; the rest of the agent (live connection, backing up after a game) keeps the
-/// service's priority.
-fn only_when_idle() {
-    #[cfg(target_os = "linux")]
-    {
-        let param = libc::sched_param { sched_priority: 0 };
-        // SAFETY: changes only the calling thread's policy; lowering it needs no privileges.
-        if unsafe { libc::sched_setscheduler(0, libc::SCHED_IDLE, &param) } != 0 {
-            tracing::debug!(
-                "scan threads keep their priority: {}",
-                std::io::Error::last_os_error()
-            );
-        }
-    }
-}
 
 impl Ludusavi {
     /// Loads Ludusavi's data below `dir` (kept apart from a Ludusavi the user may also run),
@@ -386,190 +369,5 @@ impl Ludusavi {
         let files = self.look(&[entry], None, shared, |lookup| lookup.files(game, entry))?;
         self.places.remember(game, &files, Instant::now());
         Ok(files)
-    }
-}
-
-impl Scanner for Ludusavi {
-    fn anchors(&self) -> Anchors {
-        let mut roots: Vec<(String, PathBuf)> = self
-            .found_roots()
-            .iter()
-            .filter_map(|r| Some((store_key(r.store()), r.path().as_std_path_buf().ok()?)))
-            .collect();
-        roots.extend(
-            self.game_folders
-                .read()
-                .unwrap()
-                .iter()
-                .map(|f| ("games".to_string(), f.clone())),
-        );
-        Anchors {
-            home: dirs::home_dir().unwrap_or_default(),
-            roots,
-        }
-    }
-
-    fn save_files(&self, game: &str) -> io::Result<Vec<PathBuf>> {
-        self.files_of(game, false)
-    }
-
-    fn save_files_for_deciding(&self, game: &str) -> io::Result<Vec<PathBuf>> {
-        self.files_of(game, true)
-    }
-
-    fn save_places(&self, game: &str) -> Vec<PathBuf> {
-        self.places
-            .recall(game, Instant::now())
-            .unwrap_or_else(|| self.save_files_for_deciding(game).unwrap_or_default())
-    }
-
-    fn begin_pass(&self) {
-        self.passes.lock().unwrap().open += 1;
-    }
-
-    fn end_pass(&self) {
-        let mut passes = self.passes.lock().unwrap();
-        passes.open = passes.open.saturating_sub(1);
-        if passes.open == 0 {
-            passes.wine = None;
-        }
-    }
-
-    fn games_with_saves(&self) -> Vec<String> {
-        // The service; a command opened it just now.
-        if self.pool.is_some() {
-            self.renew_manifest();
-        }
-        self.notice_installs();
-        let all = || {
-            let mut pace = self.pool.as_ref().map(|_| Pace::percent(BACKGROUND_PERCENT));
-            let known = self.known();
-            let games: Vec<&Game> = known.manifest.0.values().collect();
-            let mut rest = known.manifest.0.iter().peekable();
-            let mut found: Vec<String> = vec![];
-            // After a wait the rest is looked through anew: the game that ran may have made
-            // folders that the listings and the Wine prefixes' index taken before do not show.
-            while rest.peek().is_some() {
-                self.look(&games, Some(&Listings::default()), false, |lookup| {
-                    for (name, game) in rest.by_ref() {
-                        let mut any = false;
-                        lookup.visit(name, game, |file| {
-                            any = file.is_ok();
-                            match any {
-                                true => ControlFlow::Break(()),
-                                false => ControlFlow::Continue(()),
-                            }
-                        });
-                        if any {
-                            found.push(name.clone());
-                        }
-                        if let Some(pace) = &mut pace {
-                            pace.breathe();
-                        }
-                        if self.wait_while_paused() {
-                            break;
-                        }
-                    }
-                });
-            }
-            found.sort();
-            found
-        };
-        self.in_pool(all)
-    }
-
-    fn pause(&self, paused: bool) {
-        self.paused.store(paused, Ordering::Relaxed);
-    }
-
-    fn steam_cloud(&self, game: &str) -> bool {
-        self.known().manifest.0.get(game).is_some_and(|g| g.cloud.steam)
-    }
-
-    fn game_for_steam_app(&self, app_id: u32) -> Option<String> {
-        self.steam_ids.get(&app_id).cloned()
-    }
-
-    /// Asked for now and then by the service (`daemon::watch_processes`): that is when a game
-    /// installed since is noticed.
-    fn install_dirs(&self) -> Vec<(String, PathBuf)> {
-        self.notice_installs();
-        let launchers = self.launchers();
-        let roots = self.launcher_roots();
-        let mut out = BTreeMap::new();
-        for name in self.known().manifest.0.keys() {
-            for root in &roots {
-                for found in launchers.get_game(root, name) {
-                    if let Some(dir) = found.install_dir.as_ref().and_then(|d| d.as_std_path_buf().ok()) {
-                        out.insert(dir, name.clone());
-                    }
-                }
-            }
-        }
-        out.into_iter().map(|(dir, name)| (name, dir)).collect()
-    }
-
-    fn configure(
-        &self,
-        wine_prefixes: Vec<PathBuf>,
-        game_folders: Vec<PathBuf>,
-        own_prefixes: BTreeMap<String, PathBuf>,
-    ) {
-        let changed = self.later_roots.look() | (*self.wine_prefixes.read().unwrap() != wine_prefixes);
-        *self.wine_prefixes.write().unwrap() = wine_prefixes;
-        *self.game_folders.write().unwrap() = game_folders;
-        *self.own_prefixes.write().unwrap() = own_prefixes;
-        if changed {
-            self.refresh();
-        }
-    }
-
-    fn own_prefix(&self, game: &str) -> Option<PathBuf> {
-        self.own_prefixes
-            .read()
-            .unwrap()
-            .get(&normalize_title(game))
-            .cloned()
-    }
-
-    fn find_title(&self, name: &str) -> Option<String> {
-        let known = self.known();
-        known
-            .title_finder
-            .find_one_by_normalized_name(name)
-            .or_else(|| known.title_finder.find_one_by_name(name))
-    }
-
-    fn set_custom_games(&self, games: &[CustomGame]) {
-        if self.known().custom == games {
-            return;
-        }
-        self.learn(&self.base.write().unwrap(), games);
-    }
-
-    fn is_shortcut(&self, game: &str) -> bool {
-        self.steam_shortcuts.get(game).is_some()
-    }
-
-    fn in_manifest(&self, game: &str) -> bool {
-        self.base.read().unwrap().0.contains_key(game)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn the_scan_threads_only_take_idle_cpu() {
-        let policy = std::thread::spawn(|| {
-            only_when_idle();
-            // SAFETY: reads the calling thread's policy.
-            unsafe { libc::sched_getscheduler(0) }
-        })
-        .join()
-        .unwrap();
-        assert_eq!(policy, libc::SCHED_IDLE);
     }
 }

@@ -1,0 +1,117 @@
+//! Two PCs went on from the same state: asking the person, and doing what they chose.
+
+use std::time::Duration;
+
+use spielstand_protocol::Trigger;
+
+use crate::{agent::Agent, disk, origin::Origins, restore::Cause, status, store::Base};
+
+use super::{Choice, Mode, Outcome};
+
+impl Agent {
+    /// Both sides changed: keeps this PC's state as a version, then asks if there is someone to.
+    pub(super) async fn on_conflict(
+        &self,
+        game: &str,
+        mode: Mode,
+        head: &str,
+        other: &str,
+    ) -> anyhow::Result<Outcome> {
+        self.snapshot(game, Trigger::CatchUp, None).await?;
+        self.send_of(game).await;
+        if self.is_unsent(game).await? {
+            // The server cannot offer this PC's state as a choice yet.
+            return Ok(Outcome::WaitsForUpload);
+        }
+        if mode == Mode::Background {
+            self.announce_conflict(game).await;
+            return Ok(Outcome::Conflict {
+                head: head.to_string(),
+            });
+        }
+        let choice = self
+            .ui
+            .ask_conflict(game, other, Duration::from_secs(self.config.question_seconds))
+            .await;
+        self.resolve(game, mode, choice, head).await
+    }
+
+    /// The disk holds `version` already: remember it and where it lies, tell the server.
+    pub(super) async fn adopt(
+        &self,
+        game: &str,
+        version: &str,
+        hash: &str,
+        disk: &disk::DiskState,
+    ) -> anyhow::Result<()> {
+        let is_new_here = self.store.base(game).await?.is_none();
+        self.store
+            .set_base(
+                game,
+                &Base {
+                    version: version.to_string(),
+                    content_hash: hash.to_string(),
+                },
+            )
+            .await?;
+        let origins = Origins::of(game, &disk.sources, disk.prefix.as_deref());
+        self.store.set_origins(game, version, &origins).await?;
+        if is_new_here {
+            self.places_changed.notify_one();
+        }
+        self.client.report_base(game, version).await
+    }
+
+    /// Answers this PC's open conflict about `game` from outside a launch (the command line, a
+    /// tray): `Mine` keeps this PC's state as the head, `Theirs` loads the head, backing up the disk
+    /// first. `None` when this PC has no open conflict about it.
+    pub async fn answer_conflict(&self, game: &str, choice: Choice) -> anyhow::Result<Option<Outcome>> {
+        let _working = self.lock_game(game, Mode::Manual).await?;
+        let heads = self.client.heads().await?;
+        let base = self.store.base(game).await?;
+        let (Some(base), Some(head)) = (base, heads.heads.get(game)) else {
+            return Ok(None);
+        };
+        if !heads.open_branches.contains(&base.version) {
+            return Ok(None);
+        }
+        let outcome = self.resolve(game, Mode::Manual, choice, &head.id).await?;
+        // Like a flow: the tray follows (it is open still only if the head moved meanwhile).
+        self.note_conflict(game, status::conflict_after(&outcome, true, false));
+        Ok(Some(outcome))
+    }
+
+    /// Acts on the answer to a conflict question; no answer keeps the local state.
+    pub(super) async fn resolve(
+        &self,
+        game: &str,
+        mode: Mode,
+        choice: Choice,
+        head: &str,
+    ) -> anyhow::Result<Outcome> {
+        match choice {
+            Choice::Theirs => {
+                self.load(game, head, mode, Cause::Chosen).await?;
+                Ok(Outcome::Loaded(head.to_string()))
+            }
+            Choice::Mine => {
+                let base = self
+                    .store
+                    .base(game)
+                    .await?
+                    .ok_or_else(|| anyhow::anyhow!("no local state"))?;
+                let outcome = self.client.promote(&base.version, Some(head)).await?;
+                if outcome.promoted {
+                    Ok(Outcome::Uploaded)
+                } else {
+                    Ok(Outcome::Conflict {
+                        head: outcome.head.unwrap_or_default(),
+                    })
+                }
+            }
+            Choice::NoAnswer => Ok(Outcome::Conflict {
+                head: head.to_string(),
+            }),
+        }
+    }
+}

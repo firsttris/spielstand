@@ -121,6 +121,7 @@ async fn too_large_as_json(response: Response) -> Response {
 pub fn router(state: AppState) -> Router {
     Router::new()
         .merge(routes::agent::router())
+        .merge(routes::session::router())
         .merge(routes::ui::router())
         .merge(routes::settings::router())
         .merge(routes::password::router())
