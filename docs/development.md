@@ -18,7 +18,8 @@ crates/
   server/     axum + SQLite: API, web UI (embedded), mirror, Ludusavi import, retention
   agent/      the PC side: Ludusavi scanner, disk writes, sync, daemon, launch wrapper
 web/          React 19 API on TanStack Redact, TanStack Router and Query, Tailwind 4, shadcn/ui-style components, Paraglide
-install/      install.sh and install.ps1, served by the server with its own address filled in
+install/      install.sh and install.ps1, served by the server with its own address filled in; the
+              release key and sign.sh
 docker/       the image: server, agent binaries, rclone
 ```
 
@@ -247,3 +248,31 @@ GitHub: **Actions → Update screenshots → Run workflow**.
 **Actions → Bump version** raises the version in `Cargo.toml` and `web/package.json`, tags it and
 starts the release: the agent for Linux (`x86_64`, `aarch64`) and Windows, the image for Docker Hub
 (`tristanteu/spielstand`) and GHCR, and the GitHub release with the agent binaries.
+
+### The release key
+
+The release signs the agents with an Ed25519 key, and every agent checks its updates with the public
+half, which is in `install/release-key.pub` and becomes part of the agent. The job that signs
+(`install/sign.sh`) builds nothing and stops the release when the key is missing or does not match.
+
+To make the key, on your own PC (OpenSSL 3):
+
+```bash
+openssl genpkey -algorithm ed25519 -out spielstand-release.pem
+```
+
+Print the public half and put it as a line of its own into `install/release-key.pub`:
+
+```bash
+openssl pkey -in spielstand-release.pem -pubout -outform DER | tail -c 32 | od -An -v -tx1 | tr -d ' \n'; echo
+```
+
+Store the private half, the whole content of `spielstand-release.pem`, as the secret
+`AGENT_SIGNING_KEY` of the environment `release` (*Settings → Environments → release → Environment
+secrets*). Keep a copy where you keep passwords, and nowhere in the repository.
+
+- **A new key**: add its public half as a second line and release once with the old key; the next release
+  can use the new one.
+- **The key is lost**: no agent takes an update from the web UI any more. Every PC needs the install
+  command again, which does not check it.
+- **The key leaked**: replace it as above at once, and take the old line out with the release after.

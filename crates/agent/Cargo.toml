@@ -42,6 +42,9 @@ dirs = "7"
 async-trait = "0.1"
 bytes = "1"
 
+hex.workspace = true
+# Checks the signature of an update; rustls brings it along anyway
+ring = "0.17"
 # `canonicalize` without Windows' `\\\\?\\` in front, which the web UI would show
 dunce = "1"
 

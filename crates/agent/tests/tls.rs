@@ -80,5 +80,5 @@ async fn a_server_with_a_local_ca_is_reached_once_the_ca_is_trusted() {
     let port = https_server(cert, key, "agent").await;
 
     let client = Client::new(&format!("https://localhost:{port}"), "token");
-    assert_eq!(client.agent_binary().await.unwrap(), b"agent");
+    assert_eq!(client.release("").await.unwrap(), b"agent");
 }

@@ -152,10 +152,11 @@ impl Client {
         Ok(())
     }
 
-    /// The agent binary the server hands out for this machine.
-    pub async fn agent_binary(&self) -> anyhow::Result<Vec<u8>> {
+    /// The agent of the server's version for this machine, as released; with `.sig` as `what` its
+    /// signature.
+    pub async fn release(&self, what: &str) -> anyhow::Result<Vec<u8>> {
         let system = if cfg!(windows) { "-windows" } else { "" };
-        let path = format!("/download/agent/{}{system}", std::env::consts::ARCH);
+        let path = format!("/download/release/{}{system}{what}", std::env::consts::ARCH);
         let request = self.http.get(self.url(&path));
         let answer = within(self.patience.idle, async { ok(request.send().await?).await }).await?;
         let mut stream = answer.bytes_stream();

@@ -39,7 +39,16 @@ pub(super) async fn on_message(agent: &Agent, message: ServerMessage, playing: &
             result
         }
         ServerMessage::BackUp { game } => back_up_now(agent, &game).await,
-        ServerMessage::Update => update(agent, playing).await,
+        ServerMessage::Update => {
+            let result = update(agent, playing).await;
+            if let Err(e) = &result {
+                agent
+                    .ui
+                    .info(pick(NOT_UPDATED.0, NOT_UPDATED.1), &format!("{e:#}"))
+                    .await;
+            }
+            result
+        }
         // The server sends the settings on every connection; only changed ones (game folders,
         // custom games, prefix choices) can reveal saves the last scan did not see.
         ServerMessage::Settings { settings } => {
@@ -57,14 +66,16 @@ pub(super) async fn on_message(agent: &Agent, message: ServerMessage, playing: &
     }
 }
 
+const NOT_UPDATED: (&str, &str) = (
+    "Spielstand-Agent nicht aktualisiert",
+    "Spielstand agent not updated",
+);
+
 pub(super) async fn not_updated(agent: &Agent) {
     agent
         .ui
         .info(
-            pick(
-                "Spielstand-Agent nicht aktualisiert",
-                "Spielstand agent not updated",
-            ),
+            pick(NOT_UPDATED.0, NOT_UPDATED.1),
             pick(
                 "Gerade läuft ein Spiel. Beende es und versuche es erneut.",
                 "A game is running. Quit it and try again.",
@@ -81,7 +92,7 @@ pub(super) async fn update(agent: &Agent, playing: &Playing) -> anyhow::Result<(
         return Ok(());
     }
     let exe = update::current_exe()?;
-    let binary = agent.client.agent_binary().await?;
+    let binary = update::fetch(&agent.client, &update::Keys::of_the_project()).await?;
     let _no_write = agent.no_write_under_way().await?;
     // The download can take minutes.
     if any_game_runs(agent, playing) {

@@ -95,9 +95,9 @@ A download that does not run here as the agent (a proxy's error page) replaces n
 
 !!! warning "Plain `http` is not protected"
     With an `http://` address, anyone on the way (in the same Wi-Fi, for example) can read a PC's
-    token and its saves, and can change the install script and the agent it downloads, now and at
-    every update; nothing is signed. That is fine only in a network you trust. Everywhere else put the
-    server behind HTTPS (a reverse proxy) or a VPN and use that address when you add a PC.
+    token and its saves, and can change the install script and the agent it downloads. Only later
+    updates from the web UI are [safe from that](agent.md#updates). That is fine only in a network you
+    trust. Everywhere else put the server behind HTTPS (a reverse proxy) or a VPN and use that address when you add a PC.
 
 The device shows up in the web UI right away, under the PC's own name; **Devices → Manage** gives it
 another one. Its first scan finds every game with saves on that PC

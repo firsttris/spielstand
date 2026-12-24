@@ -12,7 +12,7 @@ Every setting is an environment variable (or the matching command-line flag, e.g
 | `SPIELSTAND_PUBLIC_URL` | from the request | the address PCs use; goes into the install command |
 | `SPIELSTAND_MIRROR` | – | offsite copy: an rclone remote (`gdrive:Spielstand`) or a folder |
 | `SPIELSTAND_RCLONE` | `rclone` | the rclone program |
-| `SPIELSTAND_AGENT_DIR` | `/usr/share/spielstand/agent` | agent binaries served at `/download/agent/<arch>` (`x86_64-windows` for Windows) |
+| `SPIELSTAND_AGENT_DIR` | `/usr/share/spielstand/agent` | agent binaries served at `/download/agent/<arch>` (`x86_64-windows` for Windows); a release's binary with its `.sig` next to it is served for [updates](agent.md#updates) as well |
 | `SPIELSTAND_SECURE_COOKIES` | `false` | set `true` behind HTTPS |
 | `SPIELSTAND_SWITCH_TITLES` | titledb's `US.en.json` | names of Switch titles the emulator did not give: a URL or a file, loaded weekly; empty turns it off |
 | `SPIELSTAND_COVERS` | `true` | fetch each game's [cover](#cover-art) once; `false` contacts neither Steam, GitHub nor SteamGridDB for covers |
