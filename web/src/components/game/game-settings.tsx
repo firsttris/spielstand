@@ -5,6 +5,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } 
 import { Separator } from "@/components/ui/misc";
 import { m } from "@/paraglide/messages";
 import { CoverChoice } from "./cover-choice";
+import { HideGame } from "./hide-game";
 import { ModeSelect } from "./mode-select";
 
 /** What is set once per game and rarely again: out of the way of the versions. */
@@ -22,6 +23,8 @@ export function GameSettings({ game }: { game: GameDetail }) {
         <ModeSelect game={game} />
         <Separator />
         <CoverChoice game={game} />
+        <Separator />
+        <HideGame game={game} />
       </DialogContent>
     </Dialog>
   );

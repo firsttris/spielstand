@@ -10,7 +10,7 @@ use spielstand_core::{custom, pack};
 use spielstand_protocol::{CustomGame, SaveMode};
 
 use super::{Remote, kept, state};
-use crate::{app::AppState, db, importer::IMPORT_DEVICE, keep_both, modes};
+use crate::{app::AppState, db, hidden, importer::IMPORT_DEVICE, keep_both, modes};
 
 const SETTINGS: &str = "_state/settings.json";
 /// The hash of the settings this server last wrote to or restored from the mirror.
@@ -21,6 +21,7 @@ const KNOWN: &str = "mirrored_settings";
 struct ServerSettings {
     default_mode: SaveMode,
     game_modes: BTreeMap<String, SaveMode>,
+    hidden_games: BTreeSet<String>,
     custom_games: Vec<MirroredGame>,
     /// By id: a PC that pairs with the rebuilt server is recognised by it.
     devices: BTreeMap<String, MirroredDevice>,
@@ -128,6 +129,7 @@ pub async fn write(state: &AppState, remote: &dyn Remote) -> anyhow::Result<()> 
     let settings = ServerSettings {
         default_mode: modes::default_mode(state).await?,
         game_modes: modes::game_modes(state).await?,
+        hidden_games: hidden::all(&state.db).await?,
         custom_games: custom_games(state).await?,
         devices: devices(state).await?,
     };
@@ -173,6 +175,12 @@ pub async fn restore(state: &AppState, remote: &dyn Remote) -> anyhow::Result<Ve
     restore_modes(&mut tx, &settings).await?;
     for (id, device) in &settings.devices {
         restore_device(&mut tx, id, device).await?;
+    }
+    for game in &settings.hidden_games {
+        sqlx::query("INSERT OR IGNORE INTO hidden_games (game) VALUES (?)")
+            .bind(game)
+            .execute(&mut *tx)
+            .await?;
     }
     let mut problems = vec![];
     for custom in &settings.custom_games {

@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageHeader, Skeleton } from "@/components/ui/misc";
 import { api } from "@/lib/api";
-import { needs, notEverywhere } from "@/lib/needs";
+import { listed, needs, notEverywhere } from "@/lib/needs";
 import { statusLine } from "@/lib/status-line";
 import { m } from "@/paraglide/messages";
 
@@ -50,7 +50,7 @@ function Overview() {
           </Link>
         </CardHeader>
         <CardContent className="px-3">
-          {games.data ? <GameTable games={games.data.slice(0, 8)} /> : <Skeleton className="h-48" />}
+          {games.data ? <GameTable games={listed(games.data).slice(0, 8)} /> : <Skeleton className="h-48" />}
         </CardContent>
       </Card>
     </>

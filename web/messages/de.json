@@ -240,6 +240,31 @@
       }
     }
   ],
+  "hidden_hide": [
+    {
+      "declarations": ["input n", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "Ausgeblendetes Spiel verbergen",
+        "nPlural=other": "Ausgeblendete Spiele verbergen"
+      }
+    }
+  ],
+  "hidden_show": [
+    {
+      "declarations": ["input n", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "{n} ausgeblendetes Spiel zeigen",
+        "nPlural=other": "{n} ausgeblendete Spiele zeigen"
+      }
+    }
+  ],
+  "hide_do": "Ausblenden",
+  "hide_is": "Das Spiel ist ausgeblendet. Gesichert und synchronisiert wird es weiterhin.",
+  "hide_text": "Nimmt das Spiel aus den Listen. Gesichert und synchronisiert wird es weiterhin; ein Konflikt meldet sich trotzdem.",
+  "hide_title": "In den Listen",
+  "hide_undo": "Wieder zeigen",
   "import_done": [
     {
       "declarations": [

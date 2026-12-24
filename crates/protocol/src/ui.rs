@@ -63,6 +63,9 @@ shared! {
         pub stuck: Vec<String>,
         /// An open alert: a newer save was replaced by an older one on some device.
         pub overwritten: bool,
+        /// Left out of the lists, on the person's word.
+        #[serde(default)]
+        pub hidden: bool,
         pub mode: SaveMode,
         /// The game's cover picture, if the server has one: a tag that changes with the picture,
         /// so `/api/games/{id}/cover?v={tag}` is cached until it does.
@@ -108,6 +111,8 @@ shared! {
         pub versions: Vec<VersionRow>,
         pub conflict: bool,
         pub playing_on: Option<String>,
+        #[serde(default)]
+        pub hidden: bool,
         pub mode: SaveMode,
         /// The mode is the server's default, not set for this game.
         pub mode_is_default: bool,

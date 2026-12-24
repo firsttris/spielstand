@@ -328,3 +328,24 @@ test("a device is renamed, and back", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Büro" })).toBeVisible();
   await rename("Büro", "Arbeitszimmer");
 });
+
+test("a hidden game leaves the list and comes back", async ({ page }) => {
+  const change = async (name: string) => {
+    await page.goto("/games/Hollow%20Knight");
+    await page.getByRole("button", { name: "Spiel einstellen" }).click();
+    await page.getByRole("dialog").getByRole("button", { name }).click();
+    await expect(page.getByRole("dialog").getByRole("button", { name })).toHaveCount(0);
+  };
+  await login(page, "/games");
+  const row = page.getByRole("link", { name: "Hollow Knight" });
+  await expect(row).toBeVisible();
+  await change("Ausblenden");
+  await page.goto("/games");
+  await expect(page.getByRole("link", { name: "ELDEN RING" })).toBeVisible();
+  await expect(row).toHaveCount(0);
+  await page.getByRole("button", { name: "1 ausgeblendetes Spiel zeigen" }).click();
+  await expect(row).toBeVisible();
+  await change("Wieder zeigen");
+  await page.goto("/games");
+  await expect(row).toBeVisible();
+});

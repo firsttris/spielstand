@@ -17,6 +17,7 @@ const summary = (id: string, more: Partial<GameSummary> = {}): GameSummary => ({
   head: { id: "v", contentHash: "c", device: "d", deviceName: "Desk", createdAt: NOW.toISOString() },
   headDeviceName: "Desk",
   versions: 1,
+  hidden: false,
   conflict: false,
   playingOn: null,
   behind: [],

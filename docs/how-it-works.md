@@ -94,6 +94,9 @@ program keeps in step (see [Other sync programs](#other-sync-programs)), and on 
 a [custom game](custom-games.md#from-a-pc-proposals) until it is taken over in the web UI; the web
 UI says so on that PC's row.
 
+*Game settings → Hide* takes a game you do not care about out of the lists. Nothing changes for its
+saves: it keeps its mode, and a conflict or an overwritten save still shows up under *Needs you*.
+
 ## Loading a version
 
 *Load this version* on a game's page sends the version to a connected PC. The PC first backs up what

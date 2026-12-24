@@ -116,6 +116,8 @@ export const api = {
   /** `null` lets the game follow the default mode again. */
   setGameMode: (game: string, mode: SaveMode | null) =>
     call<void>("PUT", `/api/games/${enc(game)}/mode`, { mode }),
+  setHidden: (game: string, hidden: boolean) =>
+    call<void>("PUT", `/api/games/${enc(game)}/hidden`, { hidden }),
   setPrefix: (game: string, device: string, prefix: string) =>
     call<void>("PUT", `/api/games/${enc(game)}/prefix`, { device, prefix }),
   setGameFolders: (device: string, gameFolders: string[]) =>

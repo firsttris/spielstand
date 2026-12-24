@@ -51,6 +51,7 @@ const overview = {
   devicesOnline: 0,
   games: 1,
   versions: 1,
+  hidden: false,
   bytes: 1,
   version: "1.0.0",
   updateCommand: "update",

@@ -9,6 +9,7 @@ const game = (id: string, patch: Partial<GameSummary> = {}): GameSummary => ({
   head: null,
   headDeviceName: null,
   versions: 1,
+  hidden: false,
   conflict: false,
   playingOn: null,
   behind: [],
@@ -61,4 +62,11 @@ describe("needs", () => {
     expect(needs([], [], { ...mirror, lastError: null })).toEqual([]);
     expect(needs([], [], { ...mirror, enabled: false })).toEqual([]);
   });
+});
+
+it("a hidden game asks only when saves are at stake", () => {
+  const stuck = { ...game("A"), hidden: true, stuck: ["Deck"], behind: ["Deck"] };
+  expect(needs([stuck], [])).toEqual([]);
+  expect(notEverywhere([stuck])).toBe(0);
+  expect(needs([{ ...stuck, conflict: true }], []).map((n) => n.kind)).toEqual(["conflict"]);
 });

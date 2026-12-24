@@ -12,6 +12,7 @@ pub mod devices;
 pub mod error;
 pub mod framing;
 pub mod gc;
+pub mod hidden;
 pub mod home_paths;
 pub mod hub;
 pub mod importer;

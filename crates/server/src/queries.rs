@@ -9,7 +9,7 @@ use spielstand_protocol::{
 use sqlx::Row;
 
 use crate::{
-    alerts, app::AppState, conflicts, covers, db, modes, presence, reports, switch_titles, versions,
+    alerts, app::AppState, conflicts, covers, db, hidden, modes, presence, reports, switch_titles, versions,
 };
 
 pub(crate) async fn device_names(state: &AppState) -> anyhow::Result<BTreeMap<String, String>> {
@@ -103,6 +103,7 @@ pub async fn games(state: &AppState) -> anyhow::Result<Vec<GameSummary>> {
     let playing = playing_by_game(state).await?;
     let (default_mode, game_modes) = (modes::default_mode(state).await?, modes::game_modes(state).await?);
     let mut stuck = reports::stuck(state).await?;
+    let hidden = hidden::all(&state.db).await?;
     let overwritten: BTreeSet<String> = alerts::open(state, None)
         .await?
         .into_iter()
@@ -154,6 +155,7 @@ pub async fn games(state: &AppState) -> anyhow::Result<Vec<GameSummary>> {
                 behind,
                 stuck: stuck.remove(&id).unwrap_or_default(),
                 overwritten: overwritten.contains(&id),
+                hidden: hidden.contains(&id),
                 mode: game_modes.get(&id).copied().unwrap_or(default_mode),
                 cover: covers::cover_of(&state.covers, &id),
                 title: titles
@@ -241,6 +243,7 @@ pub async fn game(state: &AppState, game: &str) -> anyhow::Result<Option<GameDet
         head,
         versions,
         playing_on: playing.get(game).cloned(),
+        hidden: hidden::all(&state.db).await?.contains(game),
         mode,
         mode_is_default,
         cover: covers::cover_of(&state.covers, game),
@@ -277,7 +280,8 @@ pub fn update_command(server_url: &str) -> String {
 
 pub async fn overview(state: &AppState, server_url: &str) -> anyhow::Result<Overview> {
     let (games, conflicts): (i64, i64) = sqlx::query_as(
-        "SELECT (SELECT COUNT(*) FROM games), (SELECT COUNT(*) FROM conflicts WHERE resolved_at IS NULL)",
+        "SELECT (SELECT COUNT(*) FROM games WHERE id NOT IN (SELECT game FROM hidden_games)),
+                (SELECT COUNT(*) FROM conflicts WHERE resolved_at IS NULL)",
     )
     .fetch_one(&state.db)
     .await?;

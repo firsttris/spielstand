@@ -240,6 +240,31 @@
       }
     }
   ],
+  "hidden_hide": [
+    {
+      "declarations": ["input n", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "Hide the hidden game again",
+        "nPlural=other": "Hide the hidden games again"
+      }
+    }
+  ],
+  "hidden_show": [
+    {
+      "declarations": ["input n", "local nPlural = n: plural"],
+      "selectors": ["nPlural"],
+      "match": {
+        "nPlural=one": "Show {n} hidden game",
+        "nPlural=other": "Show {n} hidden games"
+      }
+    }
+  ],
+  "hide_do": "Hide",
+  "hide_is": "The game is hidden. It is still backed up and synchronized.",
+  "hide_text": "Takes the game out of the lists. It is still backed up and synchronized, and a conflict still shows up.",
+  "hide_title": "In the lists",
+  "hide_undo": "Show again",
   "import_done": [
     {
       "declarations": [
