@@ -176,8 +176,8 @@ it moved out of, are left alone: they are neither backed up as the game's state 
 *Needs you* lists what only you can settle: open [conflicts](#conflicts), an older save put over a
 newer one, a game that loads nothing on a PC until you choose its prefix or emulator, start it once
 in the emulator, or look at why loading failed, a failing offsite copy and agents to update.
-The card starts folded and shows how many there are; click it to unfold the rows, and the browser
-remembers that.
+The card shows how many there are. With an open conflict it starts unfolded, otherwise folded; click
+it to fold the rows in or out, and the browser remembers that.
 A PC that merely holds another state than the current one is not listed: it catches up on its own,
 or is meant to differ (*Back up only*). Nor is a PC that does not have the game: no launcher, Laufzeit
 or emulator there knows it and it never had saves of it, so a state from another PC has no place there.

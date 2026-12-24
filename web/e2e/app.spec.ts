@@ -33,19 +33,19 @@ test("the overview shows the games and the open conflict", async ({ page }) => {
   await expect(games.getByText("Läuft auf Steam Deck")).toBeVisible();
 });
 
-test("what needs you is folded with its count, and stays open once opened", async ({ page }) => {
+test("what needs you is open with a conflict, and stays folded once folded", async ({ page }) => {
   await login(page);
   const card = page.getByRole("region", { name: "Braucht dich" });
   const toggle = card.getByRole("button", { name: /^Braucht dich \d+$/ });
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await expect(card.getByRole("listitem")).toHaveCount(0);
-
-  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
   const count = Number((await toggle.textContent())?.match(/\d+/)?.[0]);
   await expect(card.getByRole("listitem")).toHaveCount(count);
+
+  await toggle.click();
+  await expect(card.getByRole("listitem")).toHaveCount(0);
   await page.reload();
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
-  await expect(card.getByRole("listitem")).toHaveCount(count);
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(card.getByRole("listitem")).toHaveCount(0);
 });
 
 test("the sidebar shows the server's version, linked to its release notes", async ({ page }) => {

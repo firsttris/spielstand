@@ -113,12 +113,19 @@ const needKey = (n: Need): string => {
   return n.kind === "update" ? `update-${n.device.id}` : `${n.kind}-${n.game.id}`;
 };
 
-/** The heading with the count folds the rows in and out; the browser remembers which. Folded at
- * first: the count says enough, and the games start further up. */
+const rememberedOpen = (): boolean | undefined => {
+  const kept = remembered(openKey);
+  return kept === null ? undefined : kept === "true";
+};
+
+/** The heading with the count folds the rows in and out; the browser remembers which. Until someone
+ * did, they are open only with a conflict among them: nothing goes on before it is answered. For the
+ * rest the count says enough, and the games start further up. */
 function OpenNeeds({ needs, serverVersion }: { needs: Need[]; serverVersion: string }) {
-  const [open, setOpen] = useState(() => remembered(openKey) === "true");
+  const [chosen, setChosen] = useState(rememberedOpen);
+  const open = chosen ?? needs.some((n) => n.kind === "conflict");
   const toggle = () => {
-    setOpen(!open);
+    setChosen(!open);
     remember(openKey, String(!open));
   };
   return (
