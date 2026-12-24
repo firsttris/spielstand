@@ -50,3 +50,37 @@ test.describe("on a phone", () => {
     }
   });
 });
+
+for (const percent of [150, 200]) {
+  test(`at ${percent} % font size the versions do not overlap and the lines meet the dots`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await login(page, "/games/Stardew%20Valley");
+    const list = page.getByRole("list", { name: "Versionen" });
+    await expect(list.getByRole("listitem").first()).toBeVisible();
+    await page.addStyleTag({ content: `html { font-size: ${percent}% }` });
+    const rows = await list.getByRole("listitem").evaluateAll((items) =>
+      items.map((item) => {
+        const button = item.querySelector("button") as HTMLElement;
+        const { top, bottom } = item.getBoundingClientRect();
+        const text = [...button.children].map((e) => e.getBoundingClientRect());
+        return {
+          middle: (top + bottom) / 2,
+          fits: text.every((t) => t.top >= top && t.bottom <= bottom),
+        };
+      }),
+    );
+    expect(rows.map((r) => r.fits)).toEqual(rows.map(() => true));
+    // Each row's dot stands at the middle of its text.
+    const dots = await list
+      .locator("xpath=preceding-sibling::*")
+      .locator("g > circle:last-child")
+      .evaluateAll((circles) =>
+        circles.map((c) => {
+          const box = c.getBoundingClientRect();
+          return (box.top + box.bottom) / 2;
+        }),
+      );
+    expect(dots).toHaveLength(rows.length);
+    for (const [i, dot] of dots.entries()) expect(Math.abs(dot - (rows[i]?.middle ?? 0))).toBeLessThan(2);
+  });
+}

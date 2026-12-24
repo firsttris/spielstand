@@ -8,8 +8,10 @@ import { cn } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
 import { versionReason } from "./version-label";
 
+// The graph's own units, 16 of them to a rem: rows and lines grow together with the font size.
 const ROW = 64;
 const LANE = 22;
+const rem = (units: number) => `${units / 16}rem`;
 const x = (lane: number) => 10 + lane * LANE;
 const y = (row: number) => row * ROW + ROW / 2;
 
@@ -27,7 +29,7 @@ function tone({ mainline, version }: Node, choices: ReadonlySet<string>): Tone {
 }
 
 const dot = { head: "fill-success", branch: "fill-warning", other: "fill-card" };
-const stroke = { head: "stroke-success", branch: "stroke-warning", other: "stroke-border-strong" };
+const stroke = { head: "stroke-success", branch: "stroke-warning", other: "stroke-muted-foreground" };
 
 function edgePath({ from, to }: Edge): string {
   const [x1, y1, x2, y2] = [x(from.lane), y(from.row), x(to.lane), y(to.row)];
@@ -48,12 +50,13 @@ function Graph({
   choices: ReadonlySet<string>;
 }) {
   const byRow = new Map(nodes.map((n) => [n.row, n]));
+  const [width, height] = [x(lanes - 1) + 10, nodes.length * ROW];
   return (
     <svg
       aria-hidden="true"
       className="pointer-events-none absolute top-0 left-0"
-      width={x(lanes - 1) + 10}
-      height={nodes.length * ROW}
+      viewBox={`0 0 ${width} ${height}`}
+      style={{ width: rem(width), height: rem(height) }}
     >
       {edges.map((e) => {
         const child = byRow.get(e.from.row);
@@ -61,7 +64,7 @@ function Graph({
           <path
             key={`${e.from.row}-${e.to.row}`}
             d={edgePath(e)}
-            className={cn("fill-none", child ? stroke[tone(child, choices)] : "stroke-border-strong")}
+            className={cn("fill-none", child ? stroke[tone(child, choices)] : stroke.other)}
             strokeWidth={2}
           />
         );
@@ -110,12 +113,12 @@ function Row({
   const row = node.version;
   const played = row.meta.trigger === "session" && row.meta.sessionSeconds;
   return (
-    <li style={{ height: ROW }} className="py-1">
+    <li style={{ height: rem(ROW) }} className="py-1">
       <button
         type="button"
         aria-pressed={selected}
         onClick={onSelect}
-        style={{ paddingLeft: indent }}
+        style={{ paddingLeft: rem(indent) }}
         className={cn(
           "flex h-full w-full items-center gap-3 rounded-lg border pr-3 text-left text-sm focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
           selected ? "border-border-strong bg-accent" : "border-transparent hover:bg-accent/60",
