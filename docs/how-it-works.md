@@ -252,7 +252,8 @@ imported, or one side is a PC's first state), the states are only compared with 
 
 Choosing one makes it the current state. The other one stays a version you can load any time.
 The overview lists every open conflict under *Needs you*, and the game's versions show it as a
-fork: two lines that grow from their common ancestor.
+fork: two lines that grow from their common ancestor. Until you chose, none of the states is called
+the current one.
 
 ### Keep both
 

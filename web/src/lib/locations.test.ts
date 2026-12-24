@@ -31,6 +31,8 @@ describe("viewLocation", () => {
     expect(viewLocation(at()).standing).toBe("current");
     expect(viewLocation(at({ isCurrent: false })).standing).toBe("behind");
     expect(viewLocation(at({ isCurrent: false }), new Set(["v1"])).standing).toBe("diverged");
+    // While a conflict is open the current state is a choice like the other.
+    expect(viewLocation(at(), new Set(["v2"])).standing).toBe("diverged");
     expect(viewLocation(at({ isCurrent: false, version: null })).standing).toBe("unknown");
     expect(viewLocation(at({ isCurrent: false, version: null, report: null })).standing).toBe("none");
   });
