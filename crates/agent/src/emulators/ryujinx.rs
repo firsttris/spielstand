@@ -119,7 +119,7 @@ pub fn is_install(data: &Path) -> bool {
     data.join("system/Profiles.json").is_file()
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 

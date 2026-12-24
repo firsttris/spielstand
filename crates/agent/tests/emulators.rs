@@ -1,6 +1,9 @@
 //! Switch games across emulators and devices: a save from Eden on the desktop loads into
 //! Ryujinx on the Deck and back, each into its own profile, with the emulators' own files left
 //! out; what Ryujinx needs first and which emulator to use are questions, not guesses.
+//! For Linux only.
+
+#![cfg(unix)]
 
 mod common;
 
@@ -79,6 +82,7 @@ async fn switch_pc(s: &Server, name: &str, setup: impl FnOnce(&Path)) -> Pc {
             anchors: Anchors {
                 home: home.to_path_buf(),
                 roots: vec![],
+                windows: None,
             },
             ..Default::default()
         };

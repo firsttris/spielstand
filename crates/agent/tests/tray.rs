@@ -2,6 +2,9 @@
 //! StatusNotifierWatcher: it waits for a panel that comes later, registers again after the
 //! panel restarted, shows the status and reports menu clicks. What a real panel draws is not
 //! covered here.
+//! For Linux only.
+
+#![cfg(unix)]
 
 use std::{
     collections::HashMap,

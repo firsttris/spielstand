@@ -12,6 +12,14 @@ use crate::{listings::Listings, pace::Pace};
 
 use super::{BACKGROUND_PERCENT, Ludusavi, Scanner, normalize_title, store_key};
 
+/// `C:\\` on a Windows PC, nearly always.
+fn system_drive() -> Option<PathBuf> {
+    cfg!(windows).then(|| {
+        let drive = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
+        PathBuf::from(format!("{drive}\\"))
+    })
+}
+
 impl Scanner for Ludusavi {
     fn anchors(&self) -> Anchors {
         let mut roots: Vec<(String, PathBuf)> = self
@@ -29,6 +37,7 @@ impl Scanner for Ludusavi {
         Anchors {
             home: dirs::home_dir().unwrap_or_default(),
             roots,
+            windows: system_drive(),
         }
     }
 

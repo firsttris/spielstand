@@ -28,6 +28,7 @@ fn disk(home: &Path) -> FakeScanner {
         anchors: Anchors {
             home: home.to_path_buf(),
             roots: vec![],
+            windows: None,
         },
         games: BTreeMap::from([(GAME.to_string(), vec![home.join(".local/share/EldenRing")])]),
         ..Default::default()
@@ -164,18 +165,40 @@ async fn nothing_is_loaded_while_the_wrapper_runs_the_game() {
     );
 }
 
+/// A program that runs for half a minute when given these arguments. A copy keeps its name: uutils
+/// (Ubuntu 26.04) is one binary that picks its tool by name.
+fn long_running() -> (PathBuf, &'static [&'static str]) {
+    match std::env::var("SystemRoot") {
+        Ok(windows) => (
+            Path::new(&windows).join("System32/ping.exe"),
+            &["-n", "30", "127.0.0.1"],
+        ),
+        Err(_) => ("/bin/sleep".into(), &["30"]),
+    }
+}
+
+fn program_name() -> std::ffi::OsString {
+    long_running().0.file_name().unwrap().to_owned()
+}
+
+fn copy_into(install: &Path) -> PathBuf {
+    let program = install.join(program_name());
+    std::fs::copy(long_running().0, &program).unwrap();
+    program
+}
+
 /// A PC with the game installed, a program in its folder.
 async fn installed(s: &Server) -> (Pc, PathBuf) {
     let desktop = pc_with(s, "desktop", |home| {
         let install = home.join("Games/Elden Ring");
         std::fs::create_dir_all(&install).unwrap();
-        std::fs::copy("/bin/sleep", install.join("sleep")).unwrap();
+        copy_into(&install);
         let mut scanner = disk(home);
         scanner.install_dirs = vec![(GAME.to_string(), install)];
         (scanner, Sources::default())
     })
     .await;
-    let program = desktop.home.join("Games/Elden Ring/sleep");
+    let program = desktop.home.join("Games/Elden Ring").join(program_name());
     (desktop, program)
 }
 
@@ -200,7 +223,7 @@ async fn nothing_is_loaded_while_a_process_of_the_game_runs() {
     let s = server().await;
     let (desktop, sleep) = installed(&s).await;
     let v2 = a_newer_head(&s, &desktop).await;
-    let mut game = spawn(std::process::Command::new(&sleep).arg("30"));
+    let mut game = spawn(std::process::Command::new(&sleep).args(long_running().1));
     assert!(desktop.agent.is_running(GAME));
     for mode in [Mode::Background, Mode::Launch] {
         assert_eq!(
@@ -228,14 +251,13 @@ async fn nothing_is_loaded_into_a_game_installed_a_moment_ago() {
     assert!(!desktop.agent.is_running(GAME));
     let install = desktop.home.join("Games/Elden Ring");
     std::fs::create_dir_all(&install).unwrap();
-    let program = install.join("sleep");
-    std::fs::copy("/bin/sleep", &program).unwrap();
+    let program = copy_into(&install);
     scanner
         .installed
         .lock()
         .unwrap()
         .push((GAME.to_string(), install));
-    let mut game = spawn(std::process::Command::new(&program).arg("30"));
+    let mut game = spawn(std::process::Command::new(&program).args(long_running().1));
     let synced = desktop.agent.sync_game(GAME, Mode::Background).await.unwrap();
     game.kill().unwrap();
     game.wait().unwrap();
@@ -264,7 +286,7 @@ async fn an_interrupted_load_is_not_settled_while_a_process_of_the_game_runs() {
     desktop.power_is_back();
     desktop.write_slot(1, "old");
     let mixture = desktop.read_slots();
-    let mut game = spawn(std::process::Command::new(&sleep).arg("30"));
+    let mut game = spawn(std::process::Command::new(&sleep).args(long_running().1));
     let while_it_runs = desktop.agent.prepare_launch(GAME).await;
     let left = desktop.read_slots();
     game.kill().unwrap();
@@ -279,6 +301,7 @@ async fn an_interrupted_load_is_not_settled_while_a_process_of_the_game_runs() {
 
 /// What starts the wrapper names the game's folder too, and is not always its ancestor
 /// (`flatpak-spawn --host`).
+#[cfg(unix)]
 #[tokio::test]
 async fn what_started_the_wrapper_is_not_the_game() {
     let s = server().await;

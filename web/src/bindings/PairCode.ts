@@ -4,4 +4,8 @@ export type PairCode = { code: string, expiresAt: string, command: string,
 /**
  * Updates the agent on a PC that is already paired; it needs no code.
  */
-updateCommand: string, };
+updateCommand: string, 
+/**
+ * The same two for PowerShell on Windows.
+ */
+windowsCommand: string, windowsUpdateCommand: string, };

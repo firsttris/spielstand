@@ -22,7 +22,11 @@ impl Fixture {
         let dirs = Dirs::under(dir.path());
         let store = Store::open(&dirs.db()).await.unwrap();
         let scanner = FakeScanner {
-            anchors: Anchors { home, roots: vec![] },
+            anchors: Anchors {
+                home,
+                roots: vec![],
+                windows: None,
+            },
             games: [("G".into(), vec![save.parent().unwrap().into()])].into(),
             ..Default::default()
         };

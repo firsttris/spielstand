@@ -121,6 +121,7 @@ async fn a_change_recorded_while_a_push_is_handled_is_a_conflict_not_overwritten
                 anchors: Anchors {
                     home: home.to_path_buf(),
                     roots: vec![],
+                    windows: None,
                 },
                 games,
                 ..Default::default()

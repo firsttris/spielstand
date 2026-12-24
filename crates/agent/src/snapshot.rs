@@ -3,7 +3,10 @@
 use std::{fmt, time::Duration};
 
 use chrono::Utc;
-use spielstand_core::pack::{self, Fingerprint, PackError, Packed};
+use spielstand_core::{
+    pack::{self, PackError, Packed},
+    stamp::Stamp,
+};
 use spielstand_protocol::{Trigger, VersionMeta};
 
 use crate::{
@@ -11,6 +14,7 @@ use crate::{
     config::Dirs,
     disk::{self, Found},
     engine::Scanner,
+    flush,
     origin::{self, Here, Origins},
     store::{Base, Store},
 };
@@ -56,7 +60,7 @@ struct Captured {
     found: Found,
 }
 
-fn verify(scanner: &dyn Scanner, game: &str, before: &Found, stamps: &[Fingerprint]) -> anyhow::Result<()> {
+fn verify(scanner: &dyn Scanner, game: &str, before: &Found, stamps: &[Stamp]) -> anyhow::Result<()> {
     pack::check_sources(&before.sources, stamps)?;
     let after = disk::fresh(scanner, game)?;
     let mapping = |found: &Found| {
@@ -202,8 +206,8 @@ async fn record(request: &Request<'_>, capture: Captured) -> anyhow::Result<Vers
     let target = request.dirs.outbox().join(format!("{id}.tar.zst"));
     blob.persist(&target)?;
     // The file before the row that names it, also after a power cut.
-    std::fs::File::open(&target)?.sync_all()?;
-    std::fs::File::open(request.dirs.outbox())?.sync_all()?;
+    flush::file(&target)?;
+    flush::folder(&request.dirs.outbox())?;
     if let Err(e) = request.store.record(&meta, &target).await {
         let _ = tokio::fs::remove_file(&target).await;
         return Err(e);

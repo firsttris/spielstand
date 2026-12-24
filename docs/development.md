@@ -18,7 +18,7 @@ crates/
   server/     axum + SQLite: API, web UI (embedded), mirror, Ludusavi import, retention
   agent/      the PC side: Ludusavi scanner, disk writes, sync, daemon, launch wrapper
 web/          React 19 API on TanStack Redact, TanStack Router and Query, Tailwind 4, shadcn/ui-style components, Paraglide
-install/      install.sh, served by the server with its own address filled in
+install/      install.sh and install.ps1, served by the server with its own address filled in
 docker/       the image: server, agent binaries, rclone
 ```
 
@@ -177,6 +177,7 @@ cargo test -p spielstand-protocol --features ts
 | `cargo test -p spielstand-server` | API against a real server: CAS, parallel uploads, auth, mirror, import |
 | `cargo test -p spielstand-agent` | sync scenarios with two PCs, the real Ludusavi scanner, the command line as a binary, the tray icon on a private session bus (needs `dbus-daemon`) |
 | `cargo test -p spielstand-agent --test simulation` | random histories of PCs, outages, restores and choices in the web UI; `SPIELSTAND_SIM_CASES` sets how many |
+| `cargo test -p spielstand-agent --test windows` | the Windows agent as a binary (on Windows, or under Wine); CI runs it, the other agent tests that are not about Linux and `install/test.ps1` on Windows |
 | `cd web && bun run test` | unit tests (Vitest) |
 | `cd web && bun run e2e` | Playwright against the demo server, its runner on Bun (`bun --bun playwright test`); axe checks every page for accessibility |
 | `cd web && bun run e2e:stack` | Playwright against the whole chain: a server and two real agent processes with their own homes and Wine prefixes (`cargo build -p spielstand-agent` first) |
@@ -244,5 +245,5 @@ GitHub: **Actions → Update screenshots → Run workflow**.
 ## Releases
 
 **Actions → Bump version** raises the version in `Cargo.toml` and `web/package.json`, tags it and
-starts the release: the agent for `x86_64` and `aarch64`, the image for Docker Hub
+starts the release: the agent for Linux (`x86_64`, `aarch64`) and Windows, the image for Docker Hub
 (`tristanteu/spielstand`) and GHCR, and the GitHub release with the agent binaries.

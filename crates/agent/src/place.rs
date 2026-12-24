@@ -24,7 +24,12 @@ impl Agent {
         if let Some(place) = self.scanner.emulator_place(game) {
             return place.map(|p| Some(p.dir));
         }
-        if !meta.files.iter().any(|f| portable::is_in_prefix(&f.path)) {
+        let anchors = self.scanner.anchors();
+        if !meta
+            .files
+            .iter()
+            .any(|f| portable::windows::needs_prefix(&f.path, &anchors))
+        {
             return Ok(None);
         }
         let existing = |p: PathBuf| prefixes::is_wine_prefix(&p).then_some(p);
@@ -32,7 +37,6 @@ impl Agent {
             .ok()
             .and_then(|found| found.prefix);
         let chosen = settings::chosen_prefix(&self.settings(), game, &self.home());
-        let anchors = self.scanner.anchors();
         let hinted = meta
             .prefix
             .as_deref()

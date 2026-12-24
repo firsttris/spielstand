@@ -17,10 +17,11 @@ use std::{
     ffi::OsStr,
     fs::File,
     io,
-    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
+
+use spielstand_core::stamp::Stamp;
 
 use crate::{agent::Agent, config::Dirs, journal};
 
@@ -29,7 +30,9 @@ const KEPT_FOR: Duration = Duration::from_secs(30 * 24 * 3600);
 
 /// `file` counts as put there now.
 pub(crate) fn keep(file: &Path) {
-    if let Err(e) = File::open(file).and_then(|f| f.set_modified(SystemTime::now())) {
+    // Opened for writing: Windows changes no time through a file that is only read.
+    let opened = File::options().write(true).open(file);
+    if let Err(e) = opened.and_then(|f| f.set_modified(SystemTime::now())) {
         tracing::debug!("{}: {e}", file.display());
     }
 }
@@ -46,9 +49,8 @@ fn last_changed(path: &Path) -> io::Result<SystemTime> {
     walkdir::WalkDir::new(path)
         .into_iter()
         .map(|entry| {
-            let meta = entry.map_err(io::Error::from)?.metadata()?;
-            let changed = UNIX_EPOCH + Duration::from_secs(meta.ctime().max(0) as u64);
-            Ok(meta.modified()?.max(changed))
+            let entry = entry.map_err(io::Error::from)?;
+            Ok(Stamp::of(entry.path())?.last_touched())
         })
         .try_fold(UNIX_EPOCH, |newest, at: io::Result<_>| Ok(newest.max(at?)))
 }
@@ -150,5 +152,20 @@ impl Agent {
             tracing::info!("removed {removed} packages and trash folders older than 30 days");
         }
         Ok(removed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_kept_file_counts_as_put_there_now() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("v1.tar.zst");
+        let long_ago = SystemTime::now() - 2 * KEPT_FOR;
+        File::create(&path).unwrap().set_modified(long_ago).unwrap();
+        keep(&path);
+        assert!(path.metadata().unwrap().modified().unwrap() > long_ago + KEPT_FOR);
     }
 }

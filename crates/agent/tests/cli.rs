@@ -1,5 +1,8 @@
 //! The command line an assistant drives, as the real binary against a real server: look at the
 //! games, try a custom game out, propose it, choose a prefix, back a game up only.
+//! For Linux only (Windows: `windows.rs`).
+
+#![cfg(unix)]
 
 mod common;
 

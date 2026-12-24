@@ -13,16 +13,38 @@ pub fn current_exe() -> anyhow::Result<PathBuf> {
     })
 }
 
+/// `spielstand-agent.new`; Windows runs only what ends in `.exe`.
+fn beside(exe: &Path, what: &str) -> PathBuf {
+    exe.with_extension(format!("{what}{}", std::env::consts::EXE_SUFFIX))
+}
+
+/// Puts `new` in place of `exe`. Windows does not replace a program that runs, but renames it; the
+/// old one goes with the next update, or a later one while a game still runs through it.
+fn swap_in(new: &Path, exe: &Path) -> std::io::Result<()> {
+    if cfg!(unix) {
+        return std::fs::rename(new, exe);
+    }
+    let free = |old: &PathBuf| std::fs::remove_file(old).is_ok() || !old.exists();
+    let old = (0..)
+        .map(|n| beside(exe, &format!("old{n}")))
+        .find(free)
+        .expect("one is free");
+    std::fs::rename(exe, &old)?;
+    std::fs::rename(new, exe).inspect_err(|_| {
+        let _ = std::fs::rename(&old, exe);
+    })
+}
+
 /// Puts `binary` in place of `exe` if it runs and is the agent; a broken download changes nothing.
 pub async fn replace(exe: &Path, binary: &[u8]) -> anyhow::Result<String> {
-    let new = exe.with_extension("new");
+    let new = beside(exe, "new");
     tokio::fs::write(&new, binary).await?;
     let checked = check(&new).await;
     if checked.is_err() {
         let _ = tokio::fs::remove_file(&new).await;
     }
     let version = checked?;
-    tokio::fs::rename(&new, exe).await?;
+    swap_in(&new, exe)?;
     Ok(version)
 }
 
@@ -56,6 +78,7 @@ async fn run_version(new: &Path) -> std::io::Result<std::process::Output> {
 }
 
 /// Runs `exe` in place of this process with the same arguments; returns only if that failed.
+/// Windows cannot replace a process: a new one starts, without a window, and this one ends.
 pub fn restart(exe: &Path) -> anyhow::Error {
     #[cfg(unix)]
     {
@@ -65,14 +88,23 @@ pub fn restart(exe: &Path) -> anyhow::Error {
             .exec()
             .into()
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     {
-        let _ = exe;
-        anyhow::anyhow!("restarting is only supported on Unix")
+        use std::os::windows::process::CommandExt;
+
+        use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+        let started = std::process::Command::new(exe)
+            .args(std::env::args_os().skip(1))
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn();
+        match started {
+            Ok(_) => std::process::exit(0),
+            Err(e) => e.into(),
+        }
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 

@@ -216,11 +216,18 @@ mod tests {
         let install = dir.path().join("Games/Some Game/bin");
         std::fs::create_dir_all(&install).unwrap();
         // Keeps the name `sleep`: uutils (Ubuntu 26.04) is one binary that picks its tool by name.
-        let exe = install.join("sleep");
-        std::fs::copy("/bin/sleep", &exe).unwrap();
+        #[cfg(unix)]
+        let (tool, args) = ("/bin/sleep".to_string(), ["30"].as_slice());
+        #[cfg(windows)]
+        let (tool, args) = (
+            format!(r"{}\System32\ping.exe", std::env::var("SystemRoot").unwrap()),
+            ["-n", "30", "127.0.0.1"].as_slice(),
+        );
+        let exe = install.join(std::path::Path::new(&tool).file_name().unwrap());
+        std::fs::copy(&tool, &exe).unwrap();
         // A file just written can be briefly "busy" for exec while another test forks (ETXTBSY).
         let mut child = (0..20)
-            .find_map(|_| match std::process::Command::new(&exe).arg("30").spawn() {
+            .find_map(|_| match std::process::Command::new(&exe).args(args).spawn() {
                 Err(e) if e.raw_os_error() == Some(26) => {
                     std::thread::sleep(std::time::Duration::from_millis(50));
                     None

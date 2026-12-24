@@ -25,6 +25,7 @@ use crate::{
     config::Dirs,
     disk::{self, in_prefix, real_path},
     engine::Scanner,
+    flush,
     gate::Refusal,
     journal::{self, Change, Load, Place},
     locks::Held,
@@ -79,6 +80,33 @@ pub fn targets(
     anchors: &Anchors,
     prefix: Option<&Path>,
 ) -> anyhow::Result<Vec<(String, PathBuf)>> {
+    let places = places(meta, anchors, prefix)?;
+    if anchors.windows.is_some() {
+        refuse_same_name(&places)?;
+    }
+    Ok(places)
+}
+
+/// `Save` and `save` are two files on Linux and one on Windows: one would replace the other.
+fn refuse_same_name(places: &[(String, PathBuf)]) -> anyhow::Result<()> {
+    let mut seen = BTreeSet::new();
+    let twice = places
+        .iter()
+        .find(|(_, target)| !seen.insert(target.to_string_lossy().to_lowercase()));
+    match twice {
+        Some((_, target)) => anyhow::bail!(
+            "two files of the version have the same name here: {}",
+            target.display()
+        ),
+        None => Ok(()),
+    }
+}
+
+fn places(
+    meta: &VersionMeta,
+    anchors: &Anchors,
+    prefix: Option<&Path>,
+) -> anyhow::Result<Vec<(String, PathBuf)>> {
     meta.files
         .iter()
         .map(|f| {
@@ -86,7 +114,7 @@ pub fn targets(
             let target = if portable::is_in_save_dir(&f.path) {
                 let dir = prefix.ok_or_else(|| anyhow::anyhow!("no save folder for {} here", meta.game))?;
                 portable::resolve_in_save_dir(&f.path, dir).ok_or_else(unplaced)?
-            } else if portable::is_in_prefix(&f.path) {
+            } else if portable::windows::needs_prefix(&f.path, anchors) {
                 let prefix =
                     prefix.ok_or_else(|| anyhow::anyhow!("no Wine prefix for {} here", meta.game))?;
                 target_in_prefix(&f.path, prefix, &anchors.home).ok_or_else(unplaced)?
@@ -142,7 +170,7 @@ fn stage(package: Package<'_>, places: &[(String, PathBuf)]) -> anyhow::Result<(
         }
         let new = staged_name(target);
         std::fs::write(&new, &contents[portable])?;
-        std::fs::File::open(&new)?.sync_all()?;
+        flush::file(&new)?;
         anyhow::ensure!(
             files
                 .iter()
@@ -169,9 +197,10 @@ fn extras(disk: Disk<'_>, game: &str, places: &[(String, PathBuf)]) -> io::Resul
     let elsewhere = |f: &Path| own.is_some_and(|own| prefixes::prefix_of(f).is_some() && !in_prefix(f, own));
     // The same save in another real profile of the prefix, or in another Steam library, does not
     // count either (`disk::found`).
+    let anchors = disk.scanner.anchors();
     let other_copy = |s: &Source| {
-        let is_beside =
-            !portable::is_in_prefix(&s.portable) || disk.prefix.is_some_and(|p| in_prefix(&s.path, p));
+        let is_beside = !portable::windows::needs_prefix(&s.portable, &anchors)
+            || disk.prefix.is_some_and(|p| in_prefix(&s.path, p));
         portables.contains(s.portable.as_str()) && is_beside
     };
     let (sources, _) = disk::sources_of(disk.scanner, game, disk::save_files(disk.scanner, game)?);

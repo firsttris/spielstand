@@ -22,7 +22,11 @@ impl Fixture {
             dirs: Dirs::under(dir.path()),
             scanner: FakeScanner {
                 games: BTreeMap::from([("G".to_string(), vec![home.join("known")])]),
-                anchors: Anchors { home, roots: vec![] },
+                anchors: Anchors {
+                    home,
+                    roots: vec![],
+                    windows: None,
+                },
                 ..Default::default()
             },
             dir,

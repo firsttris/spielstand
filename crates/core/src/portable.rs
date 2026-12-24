@@ -8,12 +8,16 @@ use std::path::{Path, PathBuf};
 
 use crate::steam::{library_of, split_at_game};
 
+pub mod windows;
+
 /// The places a device anchors portable paths to.
 #[derive(Clone, Debug, Default)]
 pub struct Anchors {
     pub home: PathBuf,
     /// Store key (e.g. `steam`, `heroic`, `lutris`) and the root folder, in priority order.
     pub roots: Vec<(String, PathBuf)>,
+    /// The system drive of a Windows PC, which counts as the inside of a prefix (see `windows`).
+    pub windows: Option<PathBuf>,
 }
 
 const ANCHORED_STORES: &[&str] = &["steam", "heroic", "lutris", "legendary", "gog", "epic", "games"];
@@ -53,6 +57,10 @@ pub fn to_portable(path: &Path, anchors: &Anchors) -> String {
         .max_by_key(|(len, _, _)| *len);
     if let Some((_, store, rest)) = by_root {
         return join(&format!("<root:{store}>"), &rest);
+    }
+    if let Some(drive) = &anchors.windows {
+        return windows::to_portable(path, &anchors.home, drive)
+            .unwrap_or_else(|| path.to_string_lossy().replace('\\', "/"));
     }
     if let Some(rest) = rel(path, &anchors.home) {
         return join("<home>", &rest);
@@ -95,6 +103,14 @@ pub fn from_portable(portable: &str, anchors: &Anchors) -> Option<PathBuf> {
 
 /// [`from_portable`], with the reason when there is no place.
 pub fn place(portable: &str, anchors: &Anchors) -> Result<PathBuf, Unplaced> {
+    if anchors.windows.is_some() && !windows::has_names_here(portable) {
+        return Err(Unplaced::Unknown);
+    }
+    if let Some(drive) = &anchors.windows
+        && (portable.starts_with("<home>") || is_in_prefix(portable))
+    {
+        return windows::place(portable, &anchors.home, drive).ok_or(Unplaced::Unknown);
+    }
     if let Some(rest) = portable.strip_prefix("<home>") {
         return Ok(anchors.home.join(rest.trim_start_matches('/')));
     }
@@ -131,7 +147,8 @@ pub fn is_allowed_target(path: &Path, anchors: &Anchors, prefix: Option<&Path>) 
     normal
         && (path.starts_with(&anchors.home)
             || anchors.roots.iter().any(|(_, r)| path.starts_with(r))
-            || prefix.is_some_and(|p| path.starts_with(p)))
+            || prefix.is_some_and(|p| path.starts_with(p))
+            || windows::is_shared_folder(path, anchors))
 }
 
 /// Stands for the Wine profile in `drive_c/users/<user>/…`: `steamuser` under Proton and
@@ -212,6 +229,7 @@ mod tests {
         Anchors {
             home: home.into(),
             roots: vec![("steam".into(), steam.into())],
+            windows: None,
         }
     }
 

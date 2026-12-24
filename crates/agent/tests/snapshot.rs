@@ -30,6 +30,7 @@ impl Scanner for WritingScanner {
         Anchors {
             home: self.home.clone(),
             roots: vec![],
+            windows: None,
         }
     }
     fn save_files(&self, _: &str) -> std::io::Result<Vec<PathBuf>> {

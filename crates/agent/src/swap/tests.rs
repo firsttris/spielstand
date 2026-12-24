@@ -229,7 +229,8 @@ fn what_cannot_be_put_back_does_not_keep_the_others_away() {
     let f = Fixture::stopped_after(FILES.len(), false);
     std::fs::remove_file(&f.package).unwrap();
     let e = f.roll_back().unwrap_err().to_string();
-    assert!(e.contains("saves/a") && !e.contains("saves/b"), "{e}");
+    let named = |name: &str| e.contains(&f.at(name).display().to_string());
+    assert!(named("a") && !named("b"), "{e}");
     assert_eq!(std::fs::read_to_string(f.at("b")).unwrap(), "b in no version");
     assert_eq!(std::fs::read_to_string(f.at("sub/c")).unwrap(), "c old");
     assert_eq!(f.judge(), Standing::Part, "the rest waits");
@@ -245,6 +246,7 @@ fn the_longest_names_can_be_staged() {
 }
 
 /// A profile folder that links to another disk, or a save that is a link itself.
+#[cfg(unix)]
 #[test]
 fn a_linked_save_keeps_its_content_in_the_trash() {
     let dir = tempfile::tempdir().unwrap();

@@ -331,7 +331,7 @@ pub fn name(installs: &[Install], title: &str) -> Option<String> {
     })
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 

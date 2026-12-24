@@ -211,6 +211,7 @@ async fn a_game_that_is_not_installed_here_gets_no_saves() {
             anchors: spielstand_core::portable::Anchors {
                 home: home.to_path_buf(),
                 roots: vec![],
+                windows: None,
             },
             games,
             ..Default::default()
@@ -238,6 +239,7 @@ async fn a_proposed_custom_game_stays_on_its_pc_until_it_is_taken_over() {
             anchors: Anchors {
                 home: home.to_path_buf(),
                 roots: vec![],
+                windows: None,
             },
             ..Default::default()
         };
@@ -307,6 +309,7 @@ async fn a_report_goes_by_the_places_known_and_does_not_look_at_the_disk() {
             anchors: Anchors {
                 home: home.to_path_buf(),
                 roots: vec![],
+                windows: None,
             },
             games: [(GAME.to_string(), vec![home.join(".local/share/EldenRing")])].into(),
             looked: counter,

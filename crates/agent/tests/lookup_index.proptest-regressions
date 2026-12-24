@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 91301f063abd67fd368da07543f013e557109d0c3f6f54a51d825dd3803e4d7b # shrinks to disk = Disk { games: [GameSpec { id: None, install_dir: None, paths: [(Index(0), Index(0))] }], files: [], custom_folder: Index(0) }

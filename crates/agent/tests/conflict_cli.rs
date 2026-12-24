@@ -1,4 +1,7 @@
 //! An open conflict on the command line, where a person or a tray icon sees it and answers it.
+//! For Linux only (Windows: `windows.rs`).
+
+#![cfg(unix)]
 
 mod common;
 
@@ -17,6 +20,7 @@ async fn deck(server: &common::Server) -> common::Pc {
             anchors: Anchors {
                 home: home.to_path_buf(),
                 roots: vec![],
+                windows: None,
             },
             games: BTreeMap::from([("Hades".to_string(), vec![home.join(".local/share/Hades")])]),
             ..Default::default()

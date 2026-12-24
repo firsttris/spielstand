@@ -17,6 +17,7 @@ pub mod emulators;
 mod ending;
 pub mod engine;
 pub mod expiry;
+mod flush;
 pub mod foreign;
 pub mod gate;
 pub mod hashes;
@@ -52,6 +53,10 @@ pub mod store;
 mod swap;
 pub mod sync;
 pub mod text;
+#[cfg(unix)]
+pub mod tray;
+#[cfg(windows)]
+#[path = "no_tray.rs"]
 pub mod tray;
 pub mod unclear;
 pub mod update;

@@ -141,7 +141,8 @@ Spielstand is made for one person or household with several Linux PCs who wants 
 
 Spielstand has two parts: the **server**, one container (`tristanteu/spielstand`, amd64 and arm64) on
 a machine that is always on, and the **agent**, a small program on every PC you play on.
-You need a Linux server, NAS or Raspberry Pi with Docker or Podman, and PCs with systemd.
+You need a Linux server, NAS or Raspberry Pi with Docker or Podman, and PCs with systemd (or
+[Windows](https://firsttris.github.io/spielstand/windows.html), which is new).
 
 Pick the way that suits your server:
 
@@ -236,7 +237,9 @@ missing. [Custom games and Claude Code](https://firsttris.github.io/spielstand/c
 <details>
 <summary><b>Does it run on Windows?</b></summary>
 
-Not yet: the agent is for Linux. The server runs anywhere Docker runs.
+Yes, as a new part that has not been used on many PCs yet: a save goes from Proton on the Steam Deck
+to the same game on Windows and back. Switch emulators and the tray icon are for Linux only.
+[Windows](https://firsttris.github.io/spielstand/windows.html). The server runs anywhere Docker runs.
 </details>
 
 ## Documentation

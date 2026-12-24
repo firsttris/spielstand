@@ -1,4 +1,4 @@
-//! `install.sh`, the agent binaries, and the built web UI (embedded into the binary).
+//! The install scripts, the agent binaries, and the built web UI (embedded into the binary).
 
 use axum::{
     Router,
@@ -18,24 +18,26 @@ use crate::{app::AppState, routes::ui::server_url};
 struct Web;
 
 const INSTALL_SCRIPT: &str = include_str!("../../../../install/install.sh");
+const WINDOWS_SCRIPT: &str = include_str!("../../../../install/install.ps1");
 const RELEASES: &str = "https://github.com/firsttris/spielstand/releases/download";
 
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .route("/install.sh", get(install))
+        .route("/install.ps1", get(install_windows))
         .route("/download/agent/{arch}", get(agent))
         .fallback(web)
 }
 
-pub fn render_install(server: &str) -> String {
-    INSTALL_SCRIPT
+pub fn render_install(script: &str, server: &str) -> String {
+    script
         .replace("__SPIELSTAND_SERVER__", server)
         .replace("__SPIELSTAND_VERSION__", env!("CARGO_PKG_VERSION"))
 }
 
 async fn install(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let script = render_install(&server_url(&state, &headers));
+    let script = render_install(INSTALL_SCRIPT, &server_url(&state, &headers));
     (
         [(header::CONTENT_TYPE, "text/x-shellscript; charset=utf-8")],
         script,
@@ -43,8 +45,20 @@ async fn install(State(state): State<AppState>, headers: HeaderMap) -> Response 
         .into_response()
 }
 
-fn agent_file_name(arch: &str) -> Option<String> {
-    matches!(arch, "x86_64" | "aarch64").then(|| format!("spielstand-agent-{arch}-linux"))
+/// The script for PowerShell, which reads the charset from the header.
+async fn install_windows(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let script = render_install(WINDOWS_SCRIPT, &server_url(&state, &headers));
+    ([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], script).into_response()
+}
+
+/// By what an agent calls its machine: the architecture, with the system unless that is Linux.
+fn agent_file_name(machine: &str) -> Option<&'static str> {
+    match machine {
+        "x86_64" => Some("spielstand-agent-x86_64-linux"),
+        "aarch64" => Some("spielstand-agent-aarch64-linux"),
+        "x86_64-windows" => Some("spielstand-agent-x86_64-windows.exe"),
+        _ => None,
+    }
 }
 
 /// Serves the binary shipped in the image; without one, sends to the matching GitHub release.
@@ -52,7 +66,7 @@ async fn agent(State(state): State<AppState>, Path(arch): Path<String>) -> Respo
     let Some(name) = agent_file_name(&arch) else {
         return (StatusCode::NOT_FOUND, "unknown architecture").into_response();
     };
-    let path = state.settings.agent_dir.join(&name);
+    let path = state.settings.agent_dir.join(name);
     match tokio::fs::File::open(&path).await {
         Ok(file) => (
             [(header::CONTENT_TYPE, "application/octet-stream")],

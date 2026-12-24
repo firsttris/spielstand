@@ -280,6 +280,7 @@ async fn the_agent_is_online_before_it_has_looked_through_the_disk() {
             anchors: spielstand_core::portable::Anchors {
                 home: home.to_path_buf(),
                 roots: vec![],
+                windows: None,
             },
             games,
             scan_time: Duration::from_secs(5),
@@ -311,6 +312,7 @@ async fn counting(s: &common::Server) -> (Pc, Arc<std::sync::atomic::AtomicUsize
             anchors: spielstand_core::portable::Anchors {
                 home: home.to_path_buf(),
                 roots: vec![],
+                windows: None,
             },
             games,
             full_scans: counter,
@@ -402,6 +404,7 @@ async fn two_folders(s: &common::Server) -> (Pc, Arc<std::sync::atomic::AtomicUs
             anchors: spielstand_core::portable::Anchors {
                 home: home.to_path_buf(),
                 roots: vec![],
+                windows: None,
             },
             games,
             looked: counter,

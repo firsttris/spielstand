@@ -1,4 +1,7 @@
 //! The launch wrapper and `sync` as the real binary: processes of their own next to the service.
+//! For Linux only.
+
+#![cfg(unix)]
 
 mod common;
 
@@ -24,6 +27,7 @@ async fn deck(server: &common::Server) -> common::Pc {
             anchors: Anchors {
                 home: home.to_path_buf(),
                 roots: vec![],
+                windows: None,
             },
             games: BTreeMap::from([
                 ("Hades".to_string(), vec![home.join(".local/share/Hades")]),

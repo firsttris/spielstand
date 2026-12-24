@@ -1,6 +1,7 @@
 //! The scan threads take only what the CPU has left.
 
-/// The calling thread only gets CPU time nothing else wants (Linux `SCHED_IDLE`). A game still
+/// The calling thread only gets CPU time nothing else wants (Linux `SCHED_IDLE`, Windows'
+/// background mode, which also puts its disk reads last). A game still
 /// stuttered during a scan with that alone, so the scan is paced as well (see `pace`). Only the
 /// scan thread; the rest of the agent (live connection, backing up after a game) keeps the
 /// service's priority.
@@ -16,13 +17,25 @@ pub(super) fn only_when_idle() {
             );
         }
     }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Threading::{
+            GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN,
+        };
+        // SAFETY: changes only the calling thread's priority.
+        if unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) } == 0 {
+            tracing::debug!(
+                "scan threads keep their priority: {}",
+                std::io::Error::last_os_error()
+            );
+        }
+    }
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
 
-    #[cfg(target_os = "linux")]
     #[test]
     fn the_scan_threads_only_take_idle_cpu() {
         let policy = std::thread::spawn(|| {

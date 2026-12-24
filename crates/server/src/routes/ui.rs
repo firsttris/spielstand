@@ -277,6 +277,8 @@ async fn pair_code(
     Ok(Json(PairCode {
         command: format!("curl -fsSL {url}/install.sh | sh -s -- {code}"),
         update_command: queries::update_command(&url),
+        windows_command: queries::windows_command(&url, Some(&code)),
+        windows_update_command: queries::windows_command(&url, None),
         code,
         expires_at,
     }))

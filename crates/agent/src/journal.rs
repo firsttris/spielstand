@@ -5,18 +5,13 @@
 //!
 //! One file per game, gone once the load is over. Whoever holds the game's lock owns it.
 
-use std::{
-    ffi::OsString,
-    fs::File,
-    os::unix::ffi::{OsStrExt, OsStringExt},
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use spielstand_core::pack::sha256_hex;
 use spielstand_protocol::VersionMeta;
 
-use crate::{config::Dirs, store::Base};
+use crate::{config::Dirs, flush, store::Base};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Load {
@@ -55,11 +50,54 @@ enum Written {
     Bytes(Vec<u8>),
 }
 
+/// A path that is no text, as bytes.
+#[cfg(unix)]
+mod odd_name {
+    use std::{
+        ffi::OsString,
+        os::unix::ffi::{OsStrExt, OsStringExt},
+        path::{Path, PathBuf},
+    };
+
+    pub fn bytes(path: &Path) -> Vec<u8> {
+        path.as_os_str().as_bytes().into()
+    }
+    pub fn path(bytes: Vec<u8>) -> PathBuf {
+        OsString::from_vec(bytes).into()
+    }
+}
+
+/// The same for Windows, whose names are 16-bit units: each as two bytes.
+#[cfg(windows)]
+mod odd_name {
+    use std::{
+        ffi::OsString,
+        os::windows::ffi::{OsStrExt, OsStringExt},
+        path::{Path, PathBuf},
+    };
+
+    pub fn bytes(path: &Path) -> Vec<u8> {
+        path.as_os_str()
+            .encode_wide()
+            .flat_map(u16::to_le_bytes)
+            .collect()
+    }
+    pub fn path(bytes: Vec<u8>) -> PathBuf {
+        let units: Vec<u16> = bytes
+            .as_chunks()
+            .0
+            .iter()
+            .map(|unit| u16::from_le_bytes(*unit))
+            .collect();
+        OsString::from_wide(&units).into()
+    }
+}
+
 impl Serialize for Place {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         match self.0.to_str() {
             Some(text) => Written::Text(text.into()),
-            None => Written::Bytes(self.0.as_os_str().as_bytes().into()),
+            None => Written::Bytes(odd_name::bytes(&self.0)),
         }
         .serialize(s)
     }
@@ -69,7 +107,7 @@ impl<'de> Deserialize<'de> for Place {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         Ok(Self(match Written::deserialize(d)? {
             Written::Text(text) => text.into(),
-            Written::Bytes(bytes) => OsString::from_vec(bytes).into(),
+            Written::Bytes(bytes) => odd_name::path(bytes),
         }))
     }
 }
@@ -95,20 +133,15 @@ fn file_of(dirs: &Dirs, game: &str) -> PathBuf {
         .join(format!("{}.json", &sha256_hex(game.as_bytes())[..32]))
 }
 
-/// Makes renames in `dir` survive a power cut.
-pub(crate) fn sync_dir(dir: &Path) -> std::io::Result<()> {
-    File::open(dir)?.sync_all()
-}
-
 /// On the disk for good once this returns.
 pub fn write(dirs: &Dirs, load: &Load) -> anyhow::Result<()> {
     let file = file_of(dirs, &load.version.game);
     let new = file.with_extension("new");
     std::fs::create_dir_all(dirs.loads())?;
     std::fs::write(&new, serde_json::to_vec(load)?)?;
-    File::open(&new)?.sync_all()?;
+    flush::file(&new)?;
     std::fs::rename(&new, &file)?;
-    sync_dir(&dirs.loads())?;
+    flush::folder(&dirs.loads())?;
     Ok(())
 }
 
@@ -164,8 +197,8 @@ mod tests {
 
     #[test]
     fn a_path_that_is_no_text_comes_back_as_it_was() {
-        for bytes in [&b"/home/x/save"[..], b"/home/x/sp\xe4t"] {
-            let place = Place(OsString::from_vec(bytes.to_vec()).into());
+        for bytes in [&b"/home/x/saves"[..], b"/home/x/sp\xe4te"] {
+            let place = Place(odd_name::path(bytes.to_vec()));
             let json = serde_json::to_string(&place).unwrap();
             assert_eq!(serde_json::from_str::<Place>(&json).unwrap(), place);
         }

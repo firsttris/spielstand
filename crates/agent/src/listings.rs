@@ -91,6 +91,12 @@ fn is_literal(part: &str) -> bool {
     !part.contains(['*', '?', '[', ']', '\\'])
 }
 
+/// `C:`, where a path begins on Windows. On Linux that is a name like any other in a path relative
+/// to nothing known here.
+pub fn is_drive(part: &str) -> bool {
+    cfg!(windows) && matches!(part.as_bytes(), [letter, b':'] if letter.is_ascii_alphabetic())
+}
+
 impl Listings {
     fn listing(&self, dir: &Path) -> Listing {
         if let Some(listing) = self.dirs.lock().unwrap().get(dir) {
@@ -156,10 +162,13 @@ impl Listings {
         Reach::Dirs(Arc::new(next))
     }
 
-    /// Where the folders `path` names lead (`""` is `/`).
+    /// Where the folders `path` names lead (`""` is `/`, `C:` the root of that drive).
     fn reach(&self, path: &str) -> Reach {
         if path.is_empty() {
             return Reach::Dirs(Arc::new(vec![PathBuf::from("/")]));
+        }
+        if is_drive(path) {
+            return Reach::Dirs(Arc::new(vec![PathBuf::from(format!("{path}/"))]));
         }
         if let Some(reach) = self.reached.lock().unwrap().get(path) {
             return reach.clone();
@@ -180,7 +189,8 @@ impl Listings {
     /// Whether the glob `pattern` (as Ludusavi renders it) may match anything; `false` only if
     /// it certainly matches nothing.
     pub fn may_match(&self, pattern: &str) -> bool {
-        let Some(rest) = pattern.strip_prefix('/') else {
+        let on_a_drive = pattern.split('/').next().is_some_and(is_drive);
+        let Some(rest) = pattern.strip_prefix('/').or(on_a_drive.then_some(pattern)) else {
             return true;
         };
         // `globetter` splits with `split_terminator`: one trailing separator adds no component.
@@ -202,7 +212,8 @@ mod tests {
     use super::*;
 
     fn glob(dir: &Path, rest: &str) -> String {
-        format!("{}/{rest}", dir.display())
+        // Ludusavi renders `/` on every system.
+        format!("{}/{rest}", dir.display()).replace('\\', "/")
     }
 
     #[test]

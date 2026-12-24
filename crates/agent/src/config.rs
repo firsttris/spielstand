@@ -26,7 +26,8 @@ impl Dirs {
         let config = dirs::config_dir()
             .unwrap_or_else(|| PathBuf::from(".config"))
             .join("spielstand");
-        let data = dirs::data_dir()
+        // The same as `data_dir` on Linux; on Windows the one that does not roam between PCs.
+        let data = dirs::data_local_dir()
             .unwrap_or_else(|| PathBuf::from(".local/share"))
             .join("spielstand");
         Self { config, data }
@@ -113,10 +114,12 @@ impl AgentConfig {
         std::fs::create_dir_all(&dirs.config)?;
         // The token is never readable for others, not even for a moment, and a crash leaves the old
         // file or the new one: without it the PC is no longer paired.
-        let mut new = tempfile::Builder::new()
-            .prefix(".agent.toml.")
-            .permissions(std::os::unix::fs::PermissionsExt::from_mode(0o600))
-            .tempfile_in(&dirs.config)?;
+        // On Windows the profile's folders are the person's own already.
+        let mut new = tempfile::Builder::new();
+        new.prefix(".agent.toml.");
+        #[cfg(unix)]
+        new.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o600));
+        let mut new = new.tempfile_in(&dirs.config)?;
         new.write_all(toml::to_string_pretty(self)?.as_bytes())?;
         new.as_file().sync_all()?;
         new.persist(dirs.config_file())?;
@@ -124,7 +127,7 @@ impl AgentConfig {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use std::os::unix::fs::PermissionsExt;
 

@@ -274,6 +274,12 @@ pub async fn activity(state: &AppState, limit: i64) -> anyhow::Result<Vec<Activi
         .collect())
 }
 
+/// PowerShell runs a script it fetched as a block, which takes the pairing code as an argument.
+pub fn windows_command(server_url: &str, code: Option<&str>) -> String {
+    let code = code.map(|code| format!(" {code}")).unwrap_or_default();
+    format!("& ([scriptblock]::Create((irm {server_url}/install.ps1))){code}")
+}
+
 pub fn update_command(server_url: &str) -> String {
     format!("curl -fsSL {server_url}/install.sh | sh")
 }

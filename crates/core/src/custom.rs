@@ -47,6 +47,12 @@ const PROTECTED_PLACES: &[&[&str]] = &[
     &[".local", "share", "keyrings"],
     &[".local", "share", "spielstand"],
     &[".config", "spielstand"],
+    // On Windows: Spielstand's token, and saved passwords, keys and the programs started with it.
+    &["appdata", "roaming", "spielstand"],
+    &["appdata", "local", "spielstand"],
+    &["appdata", "roaming", "microsoft"],
+    &["appdata", "local", "microsoft", "credentials"],
+    &["appdata", "local", "microsoft", "vault"],
 ];
 
 /// The folders below the home folder an anchor stands for; `None` for the ones elsewhere (a

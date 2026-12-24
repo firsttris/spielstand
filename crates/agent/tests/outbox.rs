@@ -34,6 +34,7 @@ async fn two_games(s: &Server) -> Pc {
             anchors: Anchors {
                 home: home.to_path_buf(),
                 roots: vec![],
+                windows: None,
             },
             games: BTreeMap::from(games),
             ..Default::default()

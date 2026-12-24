@@ -26,7 +26,6 @@ tracing-subscriber.workspace = true
 sqlx.workspace = true
 clap.workspace = true
 tempfile.workspace = true
-libc = "0.2"
 ludusavi = { version = "=0.31.0", default-features = false }
 # The system's certificates as well (like the live connection), so a server behind a proxy with
 # a local CA (Caddy's `tls internal`) works once that CA is trusted on the PC.
@@ -38,14 +37,30 @@ rayon = "1"
 walkdir = "2"
 sysinfo = "0.40"
 notify = "9"
-notify-rust = { version = "4", default-features = false, features = ["z"] }
-# The tray icon (StatusNotifierItem and dbusmenu) on the same D-Bus crate notify-rust uses; ksni,
-# which implements the same, is still on zbus 5 and would put a second copy into the binary.
-zbus = { version = "6", default-features = false, features = ["default-rt", "proxy", "service"] }
 toml = "1.0"
 dirs = "7"
 async-trait = "0.1"
 bytes = "1"
+
+# `canonicalize` without Windows' `\\\\?\\` in front, which the web UI would show
+dunce = "1"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+notify-rust = { version = "4", default-features = false, features = ["z"] }
+# The tray icon (StatusNotifierItem and dbusmenu) on the same D-Bus crate notify-rust uses; ksni,
+# which implements the same, is still on zbus 5 and would put a second copy into the binary.
+zbus = { version = "6", default-features = false, features = ["default-rt", "proxy", "service"] }
+
+[target.'cfg(windows)'.dependencies]
+notify-rust = { version = "4", default-features = false }
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_Threading",
+] }
 
 [dev-dependencies]
 spielstand-server = { path = "../server" }

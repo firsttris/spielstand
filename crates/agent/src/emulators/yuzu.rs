@@ -133,7 +133,7 @@ pub fn is_install(data: &Path) -> bool {
     data.join("nand").is_dir()
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 

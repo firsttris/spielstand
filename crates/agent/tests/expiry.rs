@@ -88,7 +88,7 @@ async fn the_age_counts_from_when_a_file_was_put_there() {
     let trashed = put(desktop.agent.dirs.trash().join("20200101T000000-g/save.sav"));
     let cached = put(desktop.agent.dirs.cache().join("v0.tar.zst"));
     for file in [&trashed, &cached] {
-        let file = std::fs::File::open(file).unwrap();
+        let file = std::fs::File::options().write(true).open(file).unwrap();
         file.set_modified(now - days(400)).unwrap();
     }
     assert_eq!(tidy_twice(&desktop, now + days(20)).await, 0);

@@ -7,4 +7,5 @@ fn main() {
     }
     println!("cargo:rerun-if-changed=../../web/dist");
     println!("cargo:rerun-if-changed=../../install/install.sh");
+    println!("cargo:rerun-if-changed=../../install/install.ps1");
 }
