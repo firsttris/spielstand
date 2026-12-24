@@ -35,7 +35,8 @@ function dayLabel(group: DayGroup<Activity>, now: Date): string {
   return dayName(group.items[0]?.item.at ?? group.day, now);
 }
 
-/** Events, newest first, under one heading per day; a time stands only where it changes. */
+/** Events, newest first, under one heading per day; a time stands only where it changes. On a phone
+ * the time and the device stand under the text, which then has the width for itself. */
 export function ActivityList({
   items,
   heading: Heading = "h3",
@@ -63,27 +64,33 @@ export function ActivityList({
               return (
                 <li
                   key={a.id}
-                  className="flex items-center gap-3 border-t border-border/60 py-2 text-sm first:border-0"
+                  className="grid grid-cols-[24px_auto_1fr] items-center gap-x-3 gap-y-0.5 border-t border-border/60 py-2 text-sm first:border-0 sm:flex"
                 >
                   <time
                     dateTime={a.at}
                     className={cn(
-                      "w-12 shrink-0 font-mono text-xs tabular-nums text-muted-foreground",
-                      !showTime && "invisible",
+                      "col-start-2 row-start-2 shrink-0 font-mono text-xs tabular-nums text-muted-foreground sm:w-12",
+                      !showTime && "sm:invisible",
                     )}
                   >
                     {clockTime(a.at)}
                   </time>
                   {game ? (
-                    <GameCover game={game} title={name(game.id)} size="xs" />
+                    <span className="col-start-1 row-span-2 row-start-1">
+                      <GameCover game={game} title={name(game.id)} size="xs" />
+                    </span>
                   ) : (
                     <span className="w-6 shrink-0" aria-hidden="true" />
                   )}
-                  <span className="min-w-0 flex-1">
+                  <span className="col-span-2 col-start-2 row-start-1 min-w-0 flex-1">
                     {a.game && <span className="font-medium">{name(a.game)}: </span>}
                     {eventText[a.kind]()}
                   </span>
-                  {a.deviceName && <Badge className="h-5 shrink-0 px-1.5 text-[11px]">{a.deviceName}</Badge>}
+                  {a.deviceName && (
+                    <Badge className="col-start-3 row-start-2 h-5 shrink-0 justify-self-start px-1.5 text-[11px]">
+                      {a.deviceName}
+                    </Badge>
+                  )}
                 </li>
               );
             })}

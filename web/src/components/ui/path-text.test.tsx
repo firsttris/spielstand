@@ -18,6 +18,6 @@ describe("PathText", () => {
 
   it("shows a short path as it is", () => {
     render(<PathText path="~/Games" />);
-    expect(screen.getByTitle("~/Games").textContent).toBe("~/Games");
+    expect(screen.getByTitle("~/Games").querySelector("[aria-hidden=true]")?.textContent).toBe("~/Games");
   });
 });

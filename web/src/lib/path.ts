@@ -14,3 +14,9 @@ export function middleEllipsis(path: string, max = 48): string {
   if (tailSlash !== -1 && tailSlash < tail / 2) end = end.slice(tailSlash);
   return `${start}…${end}`;
 }
+
+/** The folders and the last name with its separator: `~/Games/Hades` → `~/Games` and `/Hades`. */
+export function splitLast(path: string): [folders: string, name: string] {
+  const slash = path.replace(/\/+$/, "").lastIndexOf("/");
+  return slash <= 0 ? ["", path] : [path.slice(0, slash), path.slice(slash)];
+}

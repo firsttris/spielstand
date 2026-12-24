@@ -22,3 +22,30 @@ test("opening a select doesn't shift the page sideways", async ({ page }) => {
   const after = await page.locator("main").boundingBox();
   expect(after?.width).toBe(before?.width);
 });
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 375, height: 812 }, deviceScaleFactor: 1 });
+
+  test("the games show their status without scrolling sideways", async ({ page }) => {
+    await login(page, "/games");
+    const row = page.getByRole("row").filter({ has: page.getByRole("link", { name: "Hollow Knight" }) });
+    await expect(row.getByText("Braucht dich: Steam Deck")).toBeInViewport({ ratio: 1 });
+    await expect(row.getByText("Arbeitszimmer")).toBeInViewport({ ratio: 1 });
+  });
+
+  test("the page starts in the upper fifth, the server's state is below it", async ({ page }) => {
+    await login(page);
+    const title = await page.getByRole("heading", { level: 1 }).boundingBox();
+    expect(title?.y).toBeLessThan(812 / 5);
+    await expect(page.getByRole("contentinfo").getByRole("button", { name: "Abmelden" })).toBeVisible();
+  });
+
+  test("a path keeps its last folder", async ({ page }) => {
+    await login(page, "/games/ELDEN%20RING");
+    const paths = page.locator("code[title] > [aria-hidden] > :last-child");
+    await expect(paths.first()).toBeVisible();
+    for (const name of await paths.all()) {
+      expect(await name.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+    }
+  });
+});

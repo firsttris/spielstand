@@ -254,12 +254,12 @@ test.describe("on a phone", () => {
 
   test("language, colour scheme, version and logout are a finger high", async ({ page }) => {
     await login(page);
-    const aside = page.getByRole("complementary");
+    const foot = page.getByRole("contentinfo");
     const targets = [
-      ...(await aside.getByRole("group", { name: "Sprache" }).getByRole("button").all()),
-      ...(await aside.getByRole("group", { name: "Farbschema" }).getByRole("button").all()),
-      aside.getByRole("link", { name: /^Version/ }),
-      aside.getByRole("button", { name: "Abmelden" }),
+      ...(await foot.getByRole("group", { name: "Sprache" }).getByRole("button").all()),
+      ...(await foot.getByRole("group", { name: "Farbschema" }).getByRole("button").all()),
+      foot.getByRole("link", { name: /^Version/ }),
+      foot.getByRole("button", { name: "Abmelden" }),
     ];
     expect(targets.length).toBe(7);
     for (const target of targets) {

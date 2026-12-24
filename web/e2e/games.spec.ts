@@ -200,7 +200,7 @@ test("activity is grouped by day, a burst of events carries one time", async ({ 
   await login(page, "/activity");
   const today = page.getByRole("region", { name: "Heute" });
   await expect(today).toBeVisible();
-  const times = today.locator("time:not(.invisible)");
+  const times = today.locator("time:visible");
   const all = today.locator("time");
   expect(await times.count()).toBeLessThan(await all.count());
 });
