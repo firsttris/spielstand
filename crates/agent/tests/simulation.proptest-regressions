@@ -35,3 +35,4 @@ cc b32638d8773fb8c13916e71cae92e1fee7ecd0310de28d2404106f2d20133807 # shrinks to
 cc 0a972d1330a7bdf59e4ffe65bfa7724a46c31899f2d5003668bf2c0b0ac260cd # shrinks to a state in the trash of a rebuilt server when a person chooses against what grew from it
 cc e610db0b26289dd0cb5b3944d880e194c8d65c39690276e87e0a7a513c6d4642 # shrinks to an upload refused with its body unread, after which the server closed the connection under the next request (the test server's fault; it is a race, so this seed alone does not show it)
 cc bc920b3347068041148879098f12ecc832faadad26054a94dcd708360e9462e3 # shrinks to a load that was cut off and left, by chance, the state another PC holds and did not send yet
+cc 7135d812f019a0282555955633ed35629791f492af1d2e5acb5963ffd5e1dae6 # shrinks to a state that waits for its upload and is on the server from another PC, until that is rebuilt

@@ -946,15 +946,7 @@ async fn trashed_with(s: &common::Server, slots: &Slots) -> Option<String> {
             .fetch_all(&s.state.db)
             .await
             .unwrap();
-    let wanted: BTreeSet<(String, String)> = slots
-        .iter()
-        .map(|(name, content)| (name.clone(), sha256_hex(content.as_bytes())))
-        .collect();
-    let holds_them = |files: &str| {
-        let files: Vec<FileEntry> = serde_json::from_str(files).unwrap();
-        let held = files.iter().map(|f| (slot_name(&f.path), f.sha256.clone()));
-        held.collect::<BTreeSet<_>>() == wanted
-    };
+    let holds_them = |files: &str| holds(&serde_json::from_str::<Vec<FileEntry>>(files).unwrap(), slots);
     rows.into_iter()
         .find(|(_, files)| holds_them(files))
         .map(|(id, _)| id)
@@ -1020,6 +1012,20 @@ async fn mirrored(s: &common::Server) -> Option<Mirrored> {
     })
 }
 
+/// Whether a version with exactly `slots` waits for its upload on `pc`.
+async fn waits(pc: &Pc, slots: &Slots) -> bool {
+    let pending = pc.agent.store.pending().await.unwrap();
+    pending.iter().any(|waiting| holds(&waiting.meta.files, slots))
+}
+
+fn holds(files: &[FileEntry], slots: &Slots) -> bool {
+    let held = files.iter().map(|f| (slot_name(&f.path), f.sha256.clone()));
+    let wanted = slots
+        .iter()
+        .map(|(name, content)| (name.clone(), sha256_hex(content.as_bytes())));
+    held.collect::<BTreeSet<_>>() == wanted.collect()
+}
+
 /// Leaves of the server what `mirror::restore` brings back: the versions of then with their marks,
 /// and the current state. What retention removed since is gone from the mirror as well.
 async fn rebuild(w: &mut World) {
@@ -1031,7 +1037,9 @@ async fn rebuild(w: &mut World) {
     let mut held = vec![];
     for pc in &w.pcs {
         let slots = pc.read_slots();
-        held.push(version_with(&w.server, &slots).await.map(|_| slots));
+        // What waits in the outbox does not get lost with the server: it is sent in its turn.
+        let is_known = version_with(&w.server, &slots).await.is_some() && !waits(pc, &slots).await;
+        held.push(is_known.then_some(slots));
     }
     let mut tx = w.server.state.db.begin().await.unwrap();
     let ids: Vec<&String> = m.versions.iter().map(|(id, _)| id).collect();
@@ -1520,4 +1528,23 @@ async fn a_state_of_another_pc_is_no_mixture() {
         PowerCut(2, 1, Process::Service, Some([false, true])),
     ];
     assert_eq!(run(Run::Sync, 3, true, ops, Place::Home).await, Ok(()));
+}
+
+/// A state that waits here for its upload is on the server from another PC too, until that is
+/// rebuilt. Another program put it back over a newer one: that one comes back, as always.
+#[tokio::test]
+async fn a_state_that_waits_for_its_upload_is_not_lost_with_the_server() {
+    use Op::*;
+    let ops = vec![
+        Missed(1, 1),
+        ToggleUploads(2),
+        Play(0, Choice::NoAnswer, 0, true),
+        Play(2, Choice::Theirs, 0, false),
+        PlayAway(2, 0),
+        PutBack(2, 61),
+        Mirror,
+        StartOver(1, Choice::NoAnswer, 57),
+        Rebuild,
+    ];
+    assert_eq!(run(Run::Sync, 3, false, ops, Place::Home).await, Ok(()));
 }
