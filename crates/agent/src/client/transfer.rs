@@ -148,6 +148,8 @@ impl Client {
         while let Some(chunk) = within(self.patience.idle, async { stream.next().await.transpose() }).await? {
             file.write_all(&chunk).await?;
         }
+        // The last write may still be under way; `sync_all` waits for it, but keeps its error.
+        file.flush().await?;
         file.sync_all().await?;
         Ok(())
     }
