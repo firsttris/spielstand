@@ -73,6 +73,29 @@ async fn a_lost_state_that_another_program_replaced_is_a_version_again() {
     assert_eq!(detail["alerts"][0]["lostVersion"], newest.as_str(), "{detail}");
 }
 
+/// The state it was loaded instead of waits for its upload and was played on it.
+#[tokio::test]
+async fn a_lost_state_that_a_person_loaded_again_stays_on_the_disk() {
+    let s = server().await;
+    let (pc, old, newest) = two_states(&s).await;
+    s.accept_uploads(&pc, false);
+    pc.write_save("old and more");
+    pc.agent.restore_version(GAME, &newest).await.unwrap();
+    assert_eq!(pc.agent.store.pending_count().await.unwrap(), 1);
+    rebuilt_from(&s, &old).await;
+    s.accept_uploads(&pc, true);
+
+    pc.agent.flush().await.unwrap();
+    pc.agent.sync_game(GAME, Mode::Background).await.unwrap();
+    assert_eq!(pc.read_save().as_deref(), Some("newest"));
+    let detail = s.game(GAME).await;
+    assert_eq!(
+        (&detail["head"], &detail["conflict"]),
+        (&newest.into(), &false.into())
+    );
+    assert_eq!(server_contents(&s, GAME).await, ["old", "old and more", "newest"]);
+}
+
 /// The other PC still has the state on its disk, and only learns here that what grew from it waits.
 #[tokio::test]
 async fn a_pc_with_a_state_that_was_sent_again_waits_for_the_choice_too() {

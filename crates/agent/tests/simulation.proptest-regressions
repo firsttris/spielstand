@@ -30,3 +30,4 @@ cc 55f5954fb823b6aae9c3d708cb23ce244dba752cc8070183a82c2a330668f918 # shrinks to
 cc 341c6f7e114f7a308aeda4e4ba04329a2bf0e77c8c4a9aff625c7ca04e4640be # shrinks to a load cut off twice before it was settled, then a rebuilt server that never had what it brought
 cc e00ad38d10029b73ea56ac68787f02225bbcc97f2d977379c663bde5809698e2 # shrinks to a state set aside by a load by hand, put back on the disk before the server is rebuilt without it
 cc 483a6db435a8b09e89383af04496d7c71882b52c3340e8606aa5bec87a87f6c7 # shrinks to a state another PC sent again after the server was rebuilt, while what grew from it waits for a choice
+cc 0247a9cc63936487fd76ce02c1f9be7fa5a49c6bd626569f77e1bb12c91b2390 # shrinks to a state loaded by hand while an older one waits, then a rebuilt server that has neither

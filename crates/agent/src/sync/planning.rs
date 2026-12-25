@@ -10,6 +10,7 @@ use crate::{
     agent::Agent,
     client::Refused,
     disk,
+    kept::ReplacedBy,
     lang::pick,
     origin::{self, Here},
     other_names, say,
@@ -148,7 +149,8 @@ impl Agent {
             // The server lost it, and the disk no longer holds it: the cache may, or it waits already.
             Err(e)
                 if is_refused(&e)
-                    && (self.send_if_lost(game, lost).await? || self.store.is_waiting(lost).await?) =>
+                    && (self.send_if_lost(game, lost, ReplacedBy::AnotherProgram).await?
+                        || self.store.is_waiting(lost).await?) =>
             {
                 self.send_of(game).await;
                 // Reported once it is there: the base stays, so this is noticed again.

@@ -3,7 +3,8 @@
 //! still has is then sent again: the one on the disk by `lost`, the one it was played on or replaced
 //! by here, from the cache, for as long as that has it (see `expiry`).
 //!
-//! Such a version is only kept: never the current state, never one to choose. A version the server
+//! Such a version is only kept: never the current state, never one to choose; unless it is what a
+//! person loaded here and the disk still has. A version the server
 //! removed is not sent again: it knows those ([`Standing::Gone`]).
 
 use std::{io, path::PathBuf};
@@ -34,6 +35,15 @@ pub(crate) fn forget(dirs: &Dirs, id: &str) {
     }
 }
 
+/// What is on the disk now instead of a version that was its state.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ReplacedBy {
+    /// Nothing, if it is still the game's base.
+    Nothing,
+    /// Another program put something else there; the base does not say so yet.
+    AnotherProgram,
+}
+
 impl Agent {
     /// Notes what the package of `meta` in the cache holds. Without the note it cannot be sent again,
     /// which is no reason to stop.
@@ -60,7 +70,12 @@ impl Agent {
 
     /// Version `id` of `game`, which the disk no longer holds, waits for its upload if the server lost
     /// it and it is kept here. Whether that is new.
-    pub(crate) async fn send_if_lost(&self, game: &str, id: &str) -> anyhow::Result<bool> {
+    pub(crate) async fn send_if_lost(
+        &self,
+        game: &str,
+        id: &str,
+        replaced_by: ReplacedBy,
+    ) -> anyhow::Result<bool> {
         if self.store.is_waiting(id).await? {
             return Ok(false);
         }
@@ -68,7 +83,14 @@ impl Agent {
             return Ok(false);
         };
         tracing::warn!("{game}: the server never had {id}, sending it from the cache");
-        self.store.enqueue_set_aside(&meta, &self.cached(id)).await?;
+        let package = self.cached(id);
+        // A person loaded it again, and only what it was exchanged for still waits: it is what this
+        // PC has, not merely kept. Else the PC would take it for left behind, and go back.
+        let is_loaded = self.store.base(game).await?.is_some_and(|b| b.version == id);
+        match is_loaded && replaced_by == ReplacedBy::Nothing {
+            true => self.store.enqueue(&meta, &package).await?,
+            false => self.store.enqueue_set_aside(&meta, &package).await?,
+        }
         Ok(true)
     }
 }
