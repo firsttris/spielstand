@@ -624,8 +624,10 @@ async fn power_cut(
     // Also when the agent died before it undid the load cut off before: that is what is still there.
     let still_halfway = left == found && w.halfway[p].as_ref() == Some(&found);
     w.halfway[p] = (still_halfway || left != found && left != loaded).then(|| left.clone());
-    // One of the two may be a state someone made before by copying.
-    if left != found && left != loaded && version_with(&w.server, &left).await.is_none() {
+    // One of the two may be a state someone made before by copying; also one that is no version now, as
+    // the PC that holds it did not send it yet.
+    let is_mixture = left != found && left != loaded && !w.states.contains(&left);
+    if is_mixture && version_with(&w.server, &left).await.is_none() {
         w.mixtures.push(left);
     }
     w.cut_off[p] = [unsettled, vec![found]].concat();
@@ -1496,4 +1498,26 @@ async fn what_retention_took_during_a_load_that_was_cut_off_need_not_stay() {
         let result = run(Run::Sync, 2, true, ops, Place::Home).await;
         assert_eq!(result, Ok(()), "{second:?}");
     }
+}
+
+/// What a load that was cut off left is by chance the state another PC holds and did not send yet.
+#[tokio::test]
+async fn a_state_of_another_pc_is_no_mixture() {
+    use Op::*;
+    let ops = vec![
+        PlayAway(0, 0),
+        Play(0, Choice::Mine, 0, false),
+        Toggle(1),
+        ToggleUploads(2),
+        PutBack(1, 19),
+        Play(0, Choice::Mine, 0, false),
+        Play(0, Choice::Mine, 0, false),
+        PutBack(0, 51),
+        PlayAway(0, 1),
+        OpenChooser,
+        Choose(1),
+        Retention(false),
+        PowerCut(2, 1, Process::Service, Some([false, true])),
+    ];
+    assert_eq!(run(Run::Sync, 3, true, ops, Place::Home).await, Ok(()));
 }
