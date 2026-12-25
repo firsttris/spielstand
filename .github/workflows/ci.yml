@@ -219,10 +219,13 @@ jobs:
           cache-to: type=gha,mode=max
       - name: The image starts and serves the UI, install.sh and the agent
         run: |
-          docker run -d --name spielstand -p 8467:8467 spielstand:ci
+          # With a folder of the host, prepared as docs/installation.md says for Compose
+          mkdir -p data && sudo chown 1000:1000 data
+          docker run -d --name spielstand -p 8467:8467 -v "$PWD/data:/data" spielstand:ci
           for _ in $(seq 1 50); do curl -fs http://127.0.0.1:8467/healthz && break; sleep 0.2; done
           curl -fs http://127.0.0.1:8467/ | grep -q '<div id="root">'
           curl -fs http://127.0.0.1:8467/install.sh | grep -q 'spielstand-agent'
           curl -fsI http://127.0.0.1:8467/download/agent/x86_64 | grep -qi 'application/octet-stream'
           docker exec spielstand spielstand-server health
           docker exec spielstand rclone version
+          sudo test -s data/spielstand.db

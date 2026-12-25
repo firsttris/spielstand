@@ -23,8 +23,12 @@ server, NAS, Raspberry Pi), and the **agent**, one small program on every PC you
     ```
 
     ```bash
+    mkdir -p data && sudo chown 1000:1000 data
     docker compose up -d
     ```
+
+    The first line is needed once: the server runs as user 1000 and not as root, and a folder Docker
+    makes on its own belongs to root, so the server could not write into it.
 
 === "Podman Quadlet"
 
