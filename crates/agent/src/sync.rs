@@ -172,6 +172,9 @@ impl Agent {
         save_mode: Option<SyncMode>,
         asked: Asked<'_>,
     ) -> anyhow::Result<Step> {
+        let head = asked.heads.heads.get(game);
+        self.learn_file_names(game, head.map(|h| h.id.as_str())).await?;
+        let names = self.store.file_names(game).await?;
         // One lookup, off the runtime's threads, for both the mode and the state.
         let again = asked.again;
         let looked = {
@@ -182,7 +185,7 @@ impl Agent {
                     true => scanner.save_files(&g),
                     false => scanner.save_files_for_deciding(&g),
                 }?;
-                disk::read_changed(scanner.as_ref(), &g, files.clone(), &hashes).map(|d| (d, files))
+                disk::read_changed(scanner.as_ref(), &g, files.clone(), &names, &hashes).map(|d| (d, files))
             })
             .await?
         };
@@ -196,7 +199,6 @@ impl Agent {
             return Ok(Step::Again);
         }
         let save_mode = save_mode.unwrap_or_else(|| sync_mode(self.mode_with(game, &files).0));
-        let head = asked.heads.heads.get(game);
         let planned = match self
             .plan(game, asked, disk.content_hash.as_deref(), save_mode)
             .await

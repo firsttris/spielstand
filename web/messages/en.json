@@ -153,7 +153,7 @@
   "error_custom_no_paths": "At least one path is missing.",
   "error_custom_parent": "{path}: “..” is not allowed.",
   "error_custom_path_too_long": "A path is too long.",
-  "error_custom_protected": "{path}: this folder holds keys or passwords, not saves.",
+  "error_custom_protected": "{path}: here lie keys, passwords or what starts by itself, not saves.",
   "error_custom_switch_name": "This name is taken by Switch games.",
   "error_custom_too_broad": "{path}: the first folder after the placeholder has to be named, not a pattern.",
   "error_custom_too_many_paths": "These are too many paths for one game.",

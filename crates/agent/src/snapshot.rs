@@ -14,6 +14,7 @@ use crate::{
     config::Dirs,
     disk::{self, Found},
     engine::Scanner,
+    file_names::FileNames,
     flush,
     origin::{self, Here, Origins},
     store::{Base, Store},
@@ -60,9 +61,15 @@ struct Captured {
     found: Found,
 }
 
-fn verify(scanner: &dyn Scanner, game: &str, before: &Found, stamps: &[Stamp]) -> anyhow::Result<()> {
+fn verify(
+    scanner: &dyn Scanner,
+    game: &str,
+    names: &FileNames,
+    before: &Found,
+    stamps: &[Stamp],
+) -> anyhow::Result<()> {
     pack::check_sources(&before.sources, stamps)?;
-    let after = disk::fresh(scanner, game)?;
+    let after = disk::fresh(scanner, game, names)?;
     let mapping = |found: &Found| {
         found
             .sources
@@ -79,11 +86,12 @@ fn verify(scanner: &dyn Scanner, game: &str, before: &Found, stamps: &[Stamp]) -
 }
 
 async fn attempt(request: &Request<'_>, mut hook: impl FnMut(Phase)) -> anyhow::Result<Option<Captured>> {
-    let before = disk::fresh(request.scanner, request.game)?;
+    let names = request.store.file_names(request.game).await?;
+    let before = disk::fresh(request.scanner, request.game, &names)?;
     let stamps = pack::fingerprints(&before.sources)?;
     let files = pack::describe(&before.sources);
     hook(Phase::Read);
-    verify(request.scanner, request.game, &before, &stamps)?;
+    verify(request.scanner, request.game, &names, &before, &stamps)?;
     let files = files?;
     let content_hash = (!files.is_empty()).then(|| pack::content_hash(&files));
     let here = Here {
@@ -97,6 +105,9 @@ async fn attempt(request: &Request<'_>, mut hook: impl FnMut(Phase)) -> anyhow::
     if files.is_empty() || base.as_ref().map(|b| &b.content_hash) == content_hash.as_ref() {
         return Ok(None);
     }
+    let names = names.renewed();
+    let before = disk::called(request.scanner, request.game, &before, &names)?;
+    let stamps = pack::fingerprints(&before.sources)?;
     tokio::fs::create_dir_all(request.dirs.outbox()).await?;
     let tmp = tempfile::NamedTempFile::new_in(request.dirs.outbox())?.into_temp_path();
     let sources = before.sources.clone();
@@ -107,7 +118,7 @@ async fn attempt(request: &Request<'_>, mut hook: impl FnMut(Phase)) -> anyhow::
     })
     .await??;
     hook(Phase::Packed);
-    verify(request.scanner, request.game, &before, &stamps)?;
+    verify(request.scanner, request.game, &names, &before, &stamps)?;
     if base
         .as_ref()
         .is_some_and(|b| b.content_hash == packed.content_hash)

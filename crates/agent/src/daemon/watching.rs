@@ -11,6 +11,7 @@ use crate::{
     disk,
     emulators::{self, open::OpenTitles},
     ending::Ending,
+    file_names::FileNames,
     running::{self, Watcher},
     watch::{self, Debounce},
 };
@@ -88,17 +89,21 @@ pub(super) async fn watch_processes(agent: &Agent, playing: &Playing, every: Dur
 /// out every 10 minutes, so the files are only found, not read.
 pub(super) async fn watched_folders(agent: &Agent) -> Vec<(PathBuf, String)> {
     let games = agent.games_here().await;
+    let names = agent.store.all_file_names().await.unwrap_or_default();
     let agent = agent.clone();
     tokio::task::spawn_blocking(move || {
+        let unnamed = FileNames::default();
         let _pass = crate::engine::ScanPass::new(agent.scanner.clone());
         games
             .into_iter()
             .flat_map(|g| {
-                let files: Vec<PathBuf> = disk::find(agent.scanner.as_ref(), &g)
-                    .sources
-                    .into_iter()
-                    .map(|s| s.path)
-                    .collect();
+                let files: Vec<PathBuf> =
+                    disk::find(agent.scanner.as_ref(), &g, names.get(&g).unwrap_or(&unnamed))
+                        .sources
+                        .into_iter()
+                        // A folder is watched under one path, though several links may lead to it.
+                        .map(|s| disk::real_path(&s.path))
+                        .collect();
                 watch::save_folders(&files)
                     .into_iter()
                     .map(move |dir| (dir, g.clone()))

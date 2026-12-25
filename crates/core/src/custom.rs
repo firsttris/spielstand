@@ -6,8 +6,11 @@
 use spielstand_protocol::CustomGame;
 
 mod glob;
+mod protected;
 pub use glob::glob_matches;
 use glob::may_match;
+use protected::PROTECTED_PLACES;
+pub use protected::is_protected_file;
 
 /// The placeholders a path may start with (Ludusavi's `src/resource/manifest.rs`,
 /// `placeholder`). `<storeUserId>` and `<osUserName>` may appear further in.
@@ -36,27 +39,6 @@ const PROTECTED: &[&str] = &[
     ".kube",
     "keyrings",
     "spielstand",
-];
-
-/// Where those folders are, below the home folder. A path that could reach one of them, or a
-/// folder that holds one (backed up as a whole), is refused; the agent also never backs up a
-/// file there, whatever named it.
-const PROTECTED_PLACES: &[&[&str]] = &[
-    &[".ssh"],
-    &[".gnupg"],
-    &[".password-store"],
-    &[".pki"],
-    &[".aws"],
-    &[".kube"],
-    &[".local", "share", "keyrings"],
-    &[".local", "share", "spielstand"],
-    &[".config", "spielstand"],
-    // On Windows: Spielstand's token, and saved passwords, keys and the programs started with it.
-    &["appdata", "roaming", "spielstand"],
-    &["appdata", "local", "spielstand"],
-    &["appdata", "roaming", "microsoft"],
-    &["appdata", "local", "microsoft", "credentials"],
-    &["appdata", "local", "microsoft", "vault"],
 ];
 
 /// The folders below the home folder an anchor stands for; `None` for the ones elsewhere (a
@@ -96,7 +78,7 @@ pub enum Invalid {
     TooBroad(String),
     #[error("{0}: `..` is not allowed")]
     Parent(String),
-    #[error("{0}: this folder holds keys or passwords, not saves")]
+    #[error("{0}: here lie keys, passwords or what starts by itself, not saves")]
     Protected(String),
     #[error("{0}: an install folder is one folder name")]
     InstallDir(String),
@@ -128,20 +110,6 @@ fn reaches_protected(anchor: &str, parts: &[&str]) -> bool {
     };
     let segments: Vec<&str> = base.iter().copied().chain(parts.iter().copied()).collect();
     PROTECTED_PLACES.iter().any(|place| may_reach(&segments, place))
-}
-
-/// A file inside one of the protected folders of `home`: never backed up.
-pub fn is_protected_file(file: &std::path::Path, home: &std::path::Path) -> bool {
-    let Ok(rest) = file.strip_prefix(home) else {
-        return false;
-    };
-    let names: Vec<String> = rest
-        .components()
-        .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
-        .collect();
-    PROTECTED_PLACES
-        .iter()
-        .any(|place| names.len() >= place.len() && names.iter().zip(place.iter()).all(|(n, p)| n == p))
 }
 
 fn check_path(path: &str) -> Result<(), Invalid> {
@@ -298,6 +266,9 @@ mod tests {
             "<home>/.local/share/{saves,keyrings}",
             "<home>/.SSH/id_ed25519",
             "<home>/.config/sp[i]elstand",
+            "<home>/.bashrc",
+            "<home>/.config/auto*/x.desktop",
+            "<xdgData>/systemd/user",
         ] {
             assert!(refused(path), "{path}");
         }
@@ -310,18 +281,6 @@ mod tests {
         ] {
             assert!(check(&game(&[path])).is_ok(), "{path}");
         }
-    }
-
-    #[test]
-    fn files_in_protected_folders_are_recognised() {
-        let home = std::path::Path::new("/home/t");
-        let at = |p: &str| is_protected_file(&home.join(p), home);
-        assert!(at(".ssh/id_ed25519"));
-        assert!(at(".local/share/keyrings/login.keyring"));
-        assert!(at(".config/Spielstand/agent.toml"));
-        assert!(!at(".local/share/Indie/keyrings.sav"));
-        assert!(!at(".local/share/Indie/.ssh"));
-        assert!(!is_protected_file(std::path::Path::new("/srv/.ssh/x"), home));
     }
 
     #[test]

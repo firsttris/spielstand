@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use spielstand_core::portable;
 use spielstand_protocol::{GameProblem, VersionMeta};
 
-use crate::{agent::Agent, disk, prefixes, settings, unclear};
+use crate::{agent::Agent, disk, file_names::FileNames, prefixes, settings, unclear};
 
 impl Agent {
     /// [`Agent::prefix_for`], when every file of the version has a clear place here.
@@ -33,9 +33,23 @@ impl Agent {
             return Ok(None);
         }
         let existing = |p: PathBuf| prefixes::is_wine_prefix(&p).then_some(p);
-        let current = disk::fresh(self.scanner.as_ref(), game)
-            .ok()
-            .and_then(|found| found.prefix);
+        let found = disk::fresh(self.scanner.as_ref(), game, &FileNames::of(meta)).ok();
+        let found = found.and_then(|f| Some((f.prefix?, f.sources)));
+        // Saves a link leads to are in every prefix with that link: they only tell when nothing else
+        // does.
+        let (current, by_link) = match found {
+            Some((prefix, sources)) => {
+                let real = disk::real_path(&prefix);
+                match sources
+                    .iter()
+                    .any(|s| disk::real_path(&s.path).starts_with(&real))
+                {
+                    true => (Some(prefix), None),
+                    false => (None, Some(prefix)),
+                }
+            }
+            None => (None, None),
+        };
         let chosen = settings::chosen_prefix(&self.settings(), game, &self.home());
         let hinted = meta
             .prefix
@@ -52,6 +66,10 @@ impl Agent {
             chosen,
             hinted,
             laufzeit,
+        })
+        .or_else(|problem| match problem {
+            GameProblem::NoPrefix => by_link.ok_or(problem),
+            _ => Err(problem),
         })
         .and_then(|prefix| match prefixes::is_wine_prefix(&prefix) {
             true => Ok(Some(prefix)),

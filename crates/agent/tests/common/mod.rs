@@ -129,6 +129,8 @@ pub struct Pc {
     pub agent: Agent,
     pub ui: Arc<Scripted>,
     pub home: PathBuf,
+    /// The folder of the game's saves, below the home.
+    pub saves: PathBuf,
     pub server_url: String,
     /// When this PC's agents die, if its disk is a [`FakeScanner`] made by [`pc_with`].
     pub dies: Dies,
@@ -141,7 +143,7 @@ pub const WRITTEN: usize = 4;
 
 impl Pc {
     pub fn save_file(&self) -> PathBuf {
-        self.home.join(".local/share/EldenRing/ER0000.sl2")
+        self.home.join(&self.saves).join("ER0000.sl2")
     }
 
     pub fn write_save(&self, content: &str) {
@@ -241,6 +243,30 @@ pub async fn pc(server: &Server, name: &str, steam_cloud: bool) -> Pc {
     .await
 }
 
+/// A PC with the game in a Wine prefix, where `folder` below the profile's documents has its saves.
+#[cfg(unix)]
+pub async fn pc_in_prefix(server: &Server, name: &str, folder: &str) -> Pc {
+    let documents = "pfx/drive_c/users/steamuser/Documents";
+    let pc = pc_with(server, name, |home| {
+        make_prefix(&home.join("pfx"), &["steamuser"]);
+        std::fs::create_dir_all(home.join(documents).join(folder)).unwrap();
+        let scanner = FakeScanner {
+            anchors: Anchors {
+                home: home.to_path_buf(),
+                roots: vec![],
+                windows: None,
+            },
+            games: BTreeMap::from([(GAME.to_string(), vec![home.join(documents)])]),
+            own_prefixes: BTreeMap::from([(GAME.to_string(), home.join("pfx"))]).into(),
+            ..Default::default()
+        };
+        (scanner, Sources::default())
+    })
+    .await;
+    let saves = Path::new(documents).join(folder);
+    Pc { saves, ..pc }
+}
+
 /// A paired PC whose disk and outside programs `setup` describes, given its home folder.
 pub async fn pc_with(server: &Server, name: &str, setup: impl FnOnce(&Path) -> (FakeScanner, Sources)) -> Pc {
     let dies = Dies::default();
@@ -306,6 +332,7 @@ pub async fn pc_with_scanner(
         agent,
         ui,
         home,
+        saves: ".local/share/EldenRing".into(),
         server_url: server.url.clone(),
         dies: Dies::default(),
     }

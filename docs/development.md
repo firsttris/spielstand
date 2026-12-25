@@ -126,6 +126,10 @@ docker/       the image: server, agent binaries, rclone
   including files read earlier in the same archive. A detected change rejects the capture and
   removes its temporary output. Failed captures do not advance the agent's base or enter its
   upload queue. See the [limits of backups while a game runs](agent.md#what-it-does-on-its-own).
+- **Names and places.** A content hash holds the files' names, so a name must not depend on how the
+  disk spells or links a folder. The agent keeps the names of the version the disk holds (`file_names` in
+  its database) and calls the files by them (`file_names.rs`); `targets.rs` finds where a name goes,
+  `spelling.rs` in which spelling. A name for a new file comes from its folders, or from `disk.rs`.
 - **Writing saves** (`agent/src/write.rs`) stages, verifies, renames and rolls back; `disk.rs` reads
   them. The changes are a list (`swap.rs`: each file's content before and after, and its place in
   the trash) that is written to disk (`journal.rs`) before the first one is carried out and removed
@@ -148,7 +152,7 @@ docker/       the image: server, agent binaries, rclone
   the web UI takes it over; a device proposes only names nobody knows yet (`custom_games::is_new`),
   so its versions reach no other device. Taking over sends back the `changedAt` the page showed, so a proposal
   changed since is refused. `disk.rs` and `write.rs` never read or write a file in the folders for
-  keys and passwords (`custom::is_protected_file`), whatever path or version names it. The agent adds them to Ludusavi's manifest (`Scanner::set_custom_games`).
+  keys and passwords or start programs (`custom::is_protected_file`), whatever path or version names it. The agent adds them to Ludusavi's manifest (`Scanner::set_custom_games`).
 - **The command line** for people and assistants: `agent/src/inspect.rs` (what `games` and
   `explain` show), `custom.rs` (try out, propose), `choices.rs` (prefix, back up only), `text/` (the
   answers in words, German and English side by side; `lang.rs` picks by the session's locale); `main.rs` and `commands.rs` are the binary. `agent/skill/SKILL.md` is the skill
@@ -184,7 +188,7 @@ cargo test -p spielstand-protocol --features ts
 | `cargo test -p spielstand-core` | decision table, packing, paths, retention (with property tests) |
 | `cargo test -p spielstand-server` | API against a real server: CAS, parallel uploads, auth, mirror, import |
 | `cargo test -p spielstand-agent` | sync scenarios with two PCs, the real Ludusavi scanner, the command line as a binary, the tray icon on a private session bus (needs `dbus-daemon`) |
-| `cargo test -p spielstand-agent --test simulation` | random histories of PCs, outages, restores and choices in the web UI; `SPIELSTAND_SIM_CASES` sets how many |
+| `cargo test -p spielstand-agent --test simulation` | random histories of PCs, outages, restores and choices in the web UI, also with a save folder each PC spells differently; `SPIELSTAND_SIM_CASES` sets how many |
 | `cargo test -p spielstand-agent --test windows` | the Windows agent as a binary (on Windows, or under Wine); CI runs it, the other agent tests that are not about Linux and `install/test.ps1` on Windows |
 | `cd web && bun run test` | unit tests (Vitest) |
 | `cd web && bun run e2e` | Playwright against the demo server, its runner on Bun (`bun --bun playwright test`); axe checks every page for accessibility |

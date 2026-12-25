@@ -249,7 +249,7 @@ async fn a_proposed_custom_game_stays_on_its_pc_until_it_is_taken_over() {
     let settings = desktop.agent.client.propose(&proposal(false)).await.unwrap();
     desktop.agent.apply_settings(settings);
     assert_eq!(desktop.agent.effective_mode(GAME).0, SaveMode::Backup);
-    assert!(desktop.agent.game_report(GAME).proposed);
+    assert!(desktop.agent.game_report(GAME, &Default::default()).proposed);
 
     desktop.write_save("desktop 1");
     desktop.agent.after_session(GAME, 60).await.unwrap();
@@ -316,7 +316,12 @@ async fn a_report_goes_by_the_places_known_and_does_not_look_at_the_disk() {
     deck.write_save("v1");
     let looks = || looked.load(std::sync::atomic::Ordering::SeqCst);
 
-    assert!(deck.agent.game_report(GAME).location.is_some());
+    assert!(
+        deck.agent
+            .game_report(GAME, &Default::default())
+            .location
+            .is_some()
+    );
     assert_eq!(looks(), 0);
     deck.agent.effective_mode(GAME);
     assert_eq!(looks(), 1, "what a sync decides by is looked for");

@@ -18,9 +18,11 @@ use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions},
 };
 
-use crate::origin::Origins;
+use crate::{file_names::FileNames, origin::Origins};
 
+mod file_names;
 mod waiting;
+use file_names::write_file_names;
 use waiting::write_waiting;
 
 #[derive(Clone)]
@@ -203,6 +205,16 @@ impl Store {
         Ok(())
     }
 
+    /// [`Store::set_base`], when what its files are called is known: both or neither.
+    pub async fn hold(&self, game: &str, base: &Base, names: &FileNames) -> anyhow::Result<()> {
+        let mut tx = self.pool.begin().await?;
+        write_base(&mut *tx, game, base).await?;
+        write_file_names(&mut *tx, game, &base.version, names).await?;
+        tx.commit().await?;
+        self.changed();
+        Ok(())
+    }
+
     /// A new version of what the disk holds: it waits for its upload and is the game's base,
     /// both or neither.
     pub async fn record(&self, meta: &VersionMeta, blob: &std::path::Path) -> anyhow::Result<()> {
@@ -213,6 +225,7 @@ impl Store {
         let mut tx = self.pool.begin().await?;
         write_waiting(&mut *tx, meta, blob).await?;
         write_base(&mut *tx, &meta.game, &base).await?;
+        write_file_names(&mut *tx, &meta.game, &meta.id, &FileNames::of(meta)).await?;
         tx.commit().await?;
         self.changed();
         Ok(())

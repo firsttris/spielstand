@@ -5,7 +5,10 @@ use std::path::{Path, PathBuf};
 
 use spielstand_protocol::{DeviceReport, GameReport, SaveMode};
 
-use crate::{agent::Agent, client::Refused, disk, foreign, settings, unclear::for_an_older_server};
+use crate::{
+    agent::Agent, client::Refused, disk, file_names::FileNames, foreign, settings,
+    unclear::for_an_older_server,
+};
 
 /// How the saves of a game were found, for the web UI.
 fn source(prefix: Option<&Path>, laufzeit: &[PathBuf], game_folders: &[PathBuf]) -> Option<String> {
@@ -62,12 +65,13 @@ impl Agent {
         games
     }
 
-    pub fn game_report(&self, game: &str) -> GameReport {
+    /// `names`: what its files are called (`Store::file_names`).
+    pub fn game_report(&self, game: &str, names: &FileNames) -> GameReport {
         let disk::Found {
             sources,
             prefix,
             unclear,
-        } = disk::find(self.scanner.as_ref(), game);
+        } = disk::find(self.scanner.as_ref(), game, names);
         let files: Vec<PathBuf> = sources.into_iter().map(|s| s.path).collect();
         let settings = self.settings();
         let laufzeit: Vec<PathBuf> = self
@@ -112,8 +116,11 @@ impl Agent {
         let games = self.games_here().await;
         let agent = self.clone();
         let tracked = self.store.tracked_games().await?;
+        let names = self.store.all_file_names().await?;
         let report = tokio::task::spawn_blocking(move || {
-            let mut games: Vec<GameReport> = games.iter().map(|g| agent.game_report(g)).collect();
+            let unnamed = FileNames::default();
+            let names = |g: &str| names.get(g).unwrap_or(&unnamed);
+            let mut games: Vec<GameReport> = games.iter().map(|g| agent.game_report(g, names(g))).collect();
             agent.mark_absent(&mut games, &tracked);
             DeviceReport {
                 stellwerk_agent: agent.sources.stellwerk_installed(),
@@ -159,7 +166,7 @@ impl Agent {
         let files: Vec<PathBuf> = games
             .iter()
             .filter(|g| is_moved(g))
-            .flat_map(|g| disk::find(self.scanner.as_ref(), g).sources)
+            .flat_map(|g| disk::find(self.scanner.as_ref(), g, &FileNames::default()).sources)
             .map(|s| disk::real_path(&s.path))
             .chain(self.awaited_places(is_moved))
             .collect();

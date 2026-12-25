@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc 91301f063abd67fd368da07543f013e557109d0c3f6f54a51d825dd3803e4d7b # shrinks to disk = Disk { games: [GameSpec { id: None, install_dir: None, paths: [(Index(0), Index(0))] }], files: [], custom_folder: Index(0) }
+cc da42e87e33f8acca387bc96fc9704e221a27f826debab4cc3db149570c0bc5dd # shrinks to disk = Disk { games: [GameSpec { id: None, install_dir: None, paths: [(Index(0), Index(0))] }], files: [(Index(838488366986797801), Index(13835058055282188698), Index(124220716760053489), Index(1103255030550780168)), (Index(4365487358754242292), Index(14340469679034453941), Index(11671871705987040831), Index(4692815336767564149))], custom_folder: Index(6697323516488803095) }

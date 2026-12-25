@@ -271,6 +271,7 @@ impl Agent {
         seconds: Option<u64>,
     ) -> anyhow::Result<Option<VersionMeta>> {
         let is_new_here = self.store.base(game).await?.is_none();
+        self.learn_file_names(game, None).await?;
         // Finding, reading and packing the files takes as long as the save is large: on a thread
         // that may block.
         let (agent, g) = (self.clone(), game.to_string());

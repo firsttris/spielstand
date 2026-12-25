@@ -28,13 +28,31 @@ starts, for the users whose home the PC named in its last report, without touchi
 Until then, conflicts compare such paths as `<home>/…`, so identical files are not listed as
 different.
 
+A file keeps its name. Once it is in a version, every PC that has the version goes on calling it so,
+even where it would be named differently today:
+
+- **Upper and lower case.** In a Wine prefix, as on Windows, `My Games` and `my games` are the same
+  folder. Saves are loaded into the folder that is there, however it is spelled. If a prefix has both
+  spellings with different saves in them, only you know which one the game uses: the game shows both
+  places, and nothing is backed up or loaded for it until you moved one of them away.
+- **A game folder added later.** Saves below it keep the names they had, so older versions still
+  load.
+- **Linked folders.** Plain Wine links a profile's `Documents` to the one in your home. New saves
+  found through the link are named by their place in the prefix, where a PC with Proton or Windows
+  has them. Those an older agent named after the home folder get that name with their next change.
+
+A PC where a game is new takes the names from the server's current version. Only a save made there
+without the server, before it ever had one of the versions, can look like another state although the
+files are the same.
+
 ## The safety rules
 
 1. **Back up before writing.** Before the agent writes saves to a disk, it stores what is on that
    disk as a version of its own (*saved before loading*). If the disk holds something no version has
    yet, it is uploaded first; offline it waits in the agent's outbox.
-2. **Write atomically.** New files are written next to the old ones, checked against their hashes and
-   only then renamed into place, and only if the disk still holds what was just backed up; if it
+2. **Write atomically.** A version whose file list does not match its hash is refused. New files are
+   written next to the old ones, with the time they were last played, checked against their hashes and
+   only then renamed into place (one that is the same already is left alone), and only if the disk still holds what was just backed up; if it
    changed meanwhile, the agent looks again and decides anew. Files the version does not have go to
    the agent's trash (kept for 30 days), not away, and so does a file in a target's place that is in no version. If
    anything fails, the previous state is put back.

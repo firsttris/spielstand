@@ -257,3 +257,90 @@ fn a_linked_save_keeps_its_content_in_the_trash() {
     assert_eq!(std::fs::read_to_string(&kept).unwrap(), "content");
     assert!(!kept.is_symlink() && !dir.path().join("link").is_symlink());
 }
+
+/// Before the original is gone, the copy is there for good: its name and those of the new folders.
+#[cfg(unix)]
+#[test]
+fn a_copy_in_the_trash_is_on_the_disk_before_the_original_goes() {
+    use crate::flush::tests::SYNCED;
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("real"), "content").unwrap();
+    // A link is copied like a file from another file system.
+    std::os::unix::fs::symlink("real", dir.path().join("link")).unwrap();
+    SYNCED.take();
+    move_file(&dir.path().join("link"), &dir.path().join("trash/saves/link")).unwrap();
+    let synced = SYNCED.take();
+    for folder in ["trash/saves", "trash", ""] {
+        assert!(
+            synced.contains(&dir.path().join(folder)),
+            "{folder:?}: {synced:?}"
+        );
+    }
+}
+
+fn long_ago() -> std::time::SystemTime {
+    std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000)
+}
+
+fn set_modified(path: &Path) {
+    let file = std::fs::File::options().write(true).open(path).unwrap();
+    file.set_modified(long_ago()).unwrap();
+}
+
+fn modified(path: &Path) -> std::time::SystemTime {
+    std::fs::metadata(path).unwrap().modified().unwrap()
+}
+
+#[test]
+fn a_file_that_is_the_same_in_both_is_not_replaced() {
+    let f = Fixture::new();
+    set_modified(&f.at("e"));
+    let changes = plan(
+        &[(f.at("e"), pack::sha256_hex(b"e"))],
+        vec![],
+        &BTreeSet::new(),
+        &f.load.trash.0,
+    )
+    .unwrap();
+    apply(&changes).unwrap();
+    assert_eq!(modified(&f.at("e")), long_ago());
+}
+
+/// One content at several places comes back at each, with the time it had.
+#[test]
+fn what_comes_from_the_package_has_its_time_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("source");
+    std::fs::write(&source, "old").unwrap();
+    set_modified(&source);
+    let named = |name: &str| Source {
+        portable: format!("<home>/{name}"),
+        path: source.clone(),
+    };
+    let package = dir.path().join("package");
+    let previous = pack::pack(&[named("a"), named("b")], &package).unwrap();
+    let old = Some(pack::sha256_hex(b"old"));
+    let changes = ["a", "b"].map(|name| {
+        std::fs::write(dir.path().join(name), "new").unwrap();
+        Change {
+            place: Place(dir.path().join(name)),
+            before: old.clone(),
+            after: Some(pack::sha256_hex(b"new")),
+            kept: None,
+        }
+    });
+    let load = Load {
+        version: version("new", vec![]),
+        previous: Some(version("previous", previous.files)),
+        targets: vec![],
+        changes: changes.to_vec(),
+        left: vec![],
+        trash: Place(dir.path().join("trash")),
+    };
+    roll_back(&load, &|_| package.clone()).unwrap();
+    for name in ["a", "b"] {
+        let place = dir.path().join(name);
+        assert_eq!(std::fs::read_to_string(&place).unwrap(), "old");
+        assert_eq!(modified(&place), long_ago(), "{name}");
+    }
+}

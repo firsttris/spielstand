@@ -83,8 +83,8 @@ fn invalid(e: &Invalid) -> String {
         ),
         Invalid::Parent(p) => say!("{p}: „..“ ist nicht erlaubt.", "{p}: “..” is not allowed."),
         Invalid::Protected(p) => say!(
-            "{p}: Dieser Ordner enthält Schlüssel oder Passwörter, keine Spielstände.",
-            "{p}: this folder holds keys or passwords, not saves."
+            "{p}: Hier liegen Schlüssel, Passwörter oder was von selbst startet, keine Spielstände.",
+            "{p}: here lie keys, passwords or what starts by itself, not saves."
         ),
         Invalid::InstallDir(d) => say!(
             "{d}: Ein Installationsordner ist ein einzelner Ordnername.",

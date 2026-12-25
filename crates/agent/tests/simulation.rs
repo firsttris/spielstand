@@ -26,6 +26,8 @@
 //! The server can lose its data and be rebuilt from a mirror that ends earlier. What only it had is
 //! gone then; what a PC still holds is not, and is never replaced there unasked.
 //!
+//! A part of the runs has the saves in a Wine prefix whose folder every other PC spells differently.
+//!
 //! `SPIELSTAND_SIM_CASES` sets the number of runs (CI: 64, nightly: thousands).
 
 mod common;
@@ -101,6 +103,19 @@ enum Op {
     /// The chooser is opened and the person decides right away: choice `Some(k)` or keep both.
     DecideNow(Option<usize>),
 }
+
+/// Where the saves are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Place {
+    /// In the home folder, under the same name on every PC.
+    Home,
+    /// In a Wine prefix, where each PC's folder is spelled in its own way.
+    #[cfg(unix)]
+    Prefix,
+}
+
+#[cfg(unix)]
+const SPELLINGS: [&str; 2] = ["My Games/EldenRing", "my games/eldenring"];
 
 /// Which of a PC's agents takes a step.
 #[derive(Clone, Copy, Debug)]
@@ -296,7 +311,12 @@ impl World {
         let only_here = self.only_here[p].as_ref() == Some(&disk) && self.cut_off[p].is_empty();
         self.agent_step((p, Process::Service), label, step).await?;
         if only_here && self.pcs[p].read_slots() != disk {
-            return Err(format!("{label}: {disk:?} was only on pc{p} and was replaced"));
+            // It waited here all along, since someone loaded another version instead: it is sent, and
+            // that choice stands, as without a rebuilt server.
+            let now = version_with(&self.server, &disk).await;
+            if !now.is_some_and(|id| self.set_aside.contains(&id)) {
+                return Err(format!("{label}: {disk:?} was only on pc{p} and was replaced"));
+            }
         }
         match head(&self.server).await {
             Some(now) if Some(&now.0) != before.as_ref().map(|(id, ..)| id) => {
@@ -592,11 +612,16 @@ async fn back_online(agent: Agent) -> Result<(), String> {
     clippy::too_many_lines,
     reason = "from before the check; to be split in a pull request of its own"
 )]
-async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), String> {
+async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>, place: Place) -> Result<(), String> {
     let s = server().await;
     let mut pcs: Vec<Pc> = vec![];
     for i in 0..n {
-        pcs.push(pc(&s, &format!("pc{i}"), false).await);
+        let name = format!("pc{i}");
+        pcs.push(match place {
+            Place::Home => pc(&s, &name, false).await,
+            #[cfg(unix)]
+            Place::Prefix => common::pc_in_prefix(&s, &name, SPELLINGS[i % SPELLINGS.len()]).await,
+        });
     }
     if run == Run::Backup {
         let refs: Vec<&Pc> = pcs.iter().collect();
@@ -1259,7 +1284,20 @@ proptest! {
     #[test]
     fn no_save_state_is_ever_lost((mode, n, in_step, ops) in scenario()) {
         let runtime = tokio::runtime::Runtime::new().unwrap();
-        let result = runtime.block_on(run(mode, n, in_step, ops));
+        let result = runtime.block_on(run(mode, n, in_step, ops, Place::Home));
+        prop_assert!(result.is_ok(), "{}", result.unwrap_err());
+    }
+}
+
+#[cfg(unix)]
+proptest! {
+    #![proptest_config(ProptestConfig { cases: cases().div_ceil(3), max_shrink_iters: 200, ..ProptestConfig::default() })]
+
+    /// The same, with a folder that is spelled differently on every other PC.
+    #[test]
+    fn nor_where_the_folder_is_spelled_differently((mode, n, in_step, ops) in scenario()) {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let result = runtime.block_on(run(mode, n, in_step, ops, Place::Prefix));
         prop_assert!(result.is_ok(), "{}", result.unwrap_err());
     }
 }

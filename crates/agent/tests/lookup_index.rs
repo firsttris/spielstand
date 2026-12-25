@@ -1,5 +1,6 @@
 //! Looking through the whole manifest with the folder listings (`listings`) finds exactly what
-//! the lookup without them finds, and what Ludusavi's own scan finds, on random disks: Proton
+//! the lookup without them finds, and what Ludusavi's own scan finds (and in a prefix also what it
+//! passes over because the folder is there in two spellings), on random disks: Proton
 //! prefixes spelled in any case, games found by the launcher scan, a Steam shortcut, custom games
 //! and a bare Wine prefix.
 //!
@@ -262,6 +263,27 @@ fn ludusavi_finds(
     .collect()
 }
 
+/// `look` with the other spellings of the folders on the way to `file` out of the way.
+fn only_spelling<T>(file: &Path, look: impl FnOnce() -> T) -> T {
+    let mut hidden = vec![];
+    for path in file.ancestors().take_while(|p| *p != home()) {
+        let name = path.file_name().unwrap().to_string_lossy().to_lowercase();
+        for other in std::fs::read_dir(path.parent().unwrap()).unwrap().flatten() {
+            let is_other = other.path() != path && other.file_name().to_string_lossy().to_lowercase() == name;
+            if is_other {
+                let away = other.path().with_file_name(format!("hidden {}", hidden.len()));
+                std::fs::rename(other.path(), &away).unwrap();
+                hidden.push((away, other.path()));
+            }
+        }
+    }
+    let seen = look();
+    for (away, back) in hidden.into_iter().rev() {
+        std::fs::rename(away, back).unwrap();
+    }
+    seen
+}
+
 fn check(disk: &Disk) -> Result<usize, TestCaseError> {
     lay_out(disk);
     let manifest = manifest(disk);
@@ -307,7 +329,16 @@ fn check(disk: &Disk) -> Result<usize, TestCaseError> {
             prop_assert_eq!(&indexed, &ours, "{}", name);
         }
         let theirs = ludusavi_finds(name, game, &roots, &app_dir, &launchers, &shortcuts);
-        prop_assert_eq!(&theirs, &ours, "{}", name);
+        prop_assert!(theirs.is_subset(&ours), "{}: {:?} {:?}", name, theirs, ours);
+        // Ludusavi looks into one spelling of a folder in a prefix; a file in another one is found if
+        // it would be found there on its own.
+        for more in ours.difference(&theirs) {
+            let alone = only_spelling(more, || {
+                ludusavi_finds(name, game, &roots, &app_dir, &launchers, &shortcuts)
+            });
+            prop_assert!(alone.contains(more), "{}: {:?}", name, more);
+            prop_assert!(more.iter().any(|part| part == "drive_c"), "{}: {:?}", name, more);
+        }
         found += ours.len();
     }
     Ok(found)

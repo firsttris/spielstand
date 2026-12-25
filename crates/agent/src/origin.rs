@@ -36,7 +36,10 @@ impl Origins {
         let switch = switch.map(|dir| (portable::SWITCH.to_string(), real_path(dir)));
         let found = sources.iter().filter_map(|s| {
             if portable::is_in_prefix(&s.portable) {
-                return Some((portable::PREFIX.to_string(), real_path(place?)));
+                // A file a link in the prefix leads to is where it is whatever the prefix.
+                let prefix = real_path(place?);
+                let is_inside = real_path(&s.path).starts_with(&prefix);
+                return is_inside.then(|| (portable::PREFIX.to_string(), prefix));
             }
             let (anchor, below) = steam::split_at_root(&s.portable)?;
             let up = below.split('/').filter(|part| !part.is_empty()).count();

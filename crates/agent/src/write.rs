@@ -8,7 +8,7 @@
 //! that later, by the record in `journal`.
 
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     io,
     path::{Path, PathBuf},
 };
@@ -16,15 +16,15 @@ use std::{
 use spielstand_core::{
     custom,
     pack::{self, Source},
-    portable::{self, Anchors, Unplaced},
+    portable,
 };
-use spielstand_protocol::{GameProblem, VersionMeta};
+use spielstand_protocol::VersionMeta;
 
 use crate::{
-    anchored,
     config::Dirs,
     disk::{self, in_prefix, real_path},
     engine::Scanner,
+    file_names::FileNames,
     flush,
     gate::Refusal,
     journal::{self, Change, Load, Place},
@@ -32,7 +32,7 @@ use crate::{
     origin::Origins,
     prefixes,
     swap::{self, Seen, staged_name},
-    unclear::Unclear,
+    targets::targets,
 };
 
 /// The disk a version is written to; `prefix` is the game's prefix here.
@@ -60,84 +60,6 @@ pub struct Before<'a> {
     pub package: &'a dyn Fn(&VersionMeta) -> PathBuf,
 }
 
-/// The user name plain Wine would give a new profile: the home folder's name.
-fn linux_user(home: &Path) -> String {
-    std::env::var("USER")
-        .ok()
-        .filter(|u| !u.is_empty())
-        .or_else(|| home.file_name().map(|n| n.to_string_lossy().to_string()))
-        .unwrap_or_else(|| "steamuser".into())
-}
-
-/// Where a `<prefix>/…` path goes in `prefix`: into the profile Proton uses, or the only one.
-pub(crate) fn target_in_prefix(path: &str, prefix: &Path, home: &Path) -> Option<PathBuf> {
-    portable::resolve_in_prefix(path, prefix, &prefixes::wine_users(prefix), &linux_user(home))
-}
-
-/// Where each file of `meta` goes on this device; `prefix` is the game's prefix here.
-pub fn targets(
-    meta: &VersionMeta,
-    anchors: &Anchors,
-    prefix: Option<&Path>,
-) -> anyhow::Result<Vec<(String, PathBuf)>> {
-    let places = places(meta, anchors, prefix)?;
-    if anchors.windows.is_some() {
-        refuse_same_name(&places)?;
-    }
-    Ok(places)
-}
-
-/// `Save` and `save` are two files on Linux and one on Windows: one would replace the other.
-fn refuse_same_name(places: &[(String, PathBuf)]) -> anyhow::Result<()> {
-    let mut seen = BTreeSet::new();
-    let twice = places
-        .iter()
-        .find(|(_, target)| !seen.insert(target.to_string_lossy().to_lowercase()));
-    match twice {
-        Some((_, target)) => anyhow::bail!(
-            "two files of the version have the same name here: {}",
-            target.display()
-        ),
-        None => Ok(()),
-    }
-}
-
-fn places(
-    meta: &VersionMeta,
-    anchors: &Anchors,
-    prefix: Option<&Path>,
-) -> anyhow::Result<Vec<(String, PathBuf)>> {
-    meta.files
-        .iter()
-        .map(|f| {
-            let unplaced = || anyhow::anyhow!("no place for {} on this device", f.path);
-            let target = if portable::is_in_save_dir(&f.path) {
-                let dir = prefix.ok_or_else(|| anyhow::anyhow!("no save folder for {} here", meta.game))?;
-                portable::resolve_in_save_dir(&f.path, dir).ok_or_else(unplaced)?
-            } else if portable::windows::needs_prefix(&f.path, anchors) {
-                let prefix =
-                    prefix.ok_or_else(|| anyhow::anyhow!("no Wine prefix for {} here", meta.game))?;
-                target_in_prefix(&f.path, prefix, &anchors.home).ok_or_else(unplaced)?
-            } else {
-                portable::place(&f.path, anchors).map_err(|e| match e {
-                    Unplaced::Unknown => unplaced(),
-                    Unplaced::NotInstalled(place) => Unclear(GameProblem::PlaceMissing { place }).into(),
-                    Unplaced::Several(places) => {
-                        let candidates = places.iter().map(|p| p.display().to_string()).collect();
-                        Unclear(GameProblem::SeveralPlaces { candidates }).into()
-                    }
-                })?
-            };
-            anyhow::ensure!(
-                anchored::is_allowed_target(&target, anchors, prefix),
-                "refusing to write {}",
-                target.display()
-            );
-            Ok((f.path.clone(), target))
-        })
-        .collect()
-}
-
 /// New files next to their targets; the ones not swapped in are gone when this is dropped.
 struct Staged<'a>(&'a Load);
 
@@ -147,43 +69,58 @@ impl Drop for Staged<'_> {
     }
 }
 
-/// Whoever made the version, nothing is written where keys and passwords are.
+/// Whoever made the version, nothing is written where keys and passwords are, or where it would run.
 fn refuse_protected(places: &[(String, PathBuf)], home: &Path) -> anyhow::Result<()> {
     let protected = places.iter().find(|(_, t)| {
         custom::is_protected_file(t, home) || custom::is_protected_file(&real_path(t), &real_path(home))
     });
     match protected {
         Some((_, target)) => anyhow::bail!(
-            "{} lies in a folder for keys or passwords; nothing was written",
+            "{} lies where keys, passwords or programs that start by themselves are; nothing was written",
             target.display()
         ),
         None => Ok(()),
     }
 }
 
+/// Each file goes from the package straight to its place's neighbour, without holding one in memory;
+/// every one is checked against its hash on the way, and the package against the list.
 fn stage(package: Package<'_>, places: &[(String, PathBuf)]) -> anyhow::Result<()> {
+    let targets: BTreeMap<&str, &Path> = places.iter().map(|(p, t)| (p.as_str(), t.as_path())).collect();
     let files = &package.meta.files;
-    let contents = pack::unpack(package.blob, files)?;
-    for (portable, target) in places {
+    pack::read_files(package.blob, files, files, |file, modified, input| {
+        let Some(target) = targets.get(file.path.as_str()) else {
+            return Ok(());
+        };
         if let Some(dir) = target.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        let new = staged_name(target);
-        std::fs::write(&new, &contents[portable])?;
-        flush::file(&new)?;
-        anyhow::ensure!(
-            files
+            flush::create_folders(dir)?
                 .iter()
-                .any(|f| &f.path == portable && pack::sha256_file(&new).is_ok_and(|sha| sha == f.sha256)),
-            "staged {} does not match",
-            target.display()
-        );
+                .try_for_each(|d| flush::folder(d))?;
+        }
+        flush::write(input, modified, &staged_name(target))
+    })?;
+    for file in files {
+        let staged = targets.get(file.path.as_str()).map(|t| staged_name(t));
+        let holds = staged.is_some_and(|s| pack::sha256_file(&s).is_ok_and(|sha| sha == file.sha256));
+        anyhow::ensure!(holds, "staged {} does not match", file.path);
     }
     Ok(())
 }
 
+/// What the version says it holds is what it was backed up as: a list that was changed since would
+/// be written, and only then found wrong.
+fn refuse_changed(meta: &VersionMeta) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        pack::content_hash(&meta.files) == meta.content_hash,
+        "the file list of version {} does not match its hash; nothing was written",
+        meta.id
+    );
+    Ok(())
+}
+
 /// The game's save files that are not part of the version now going to `places`.
-fn extras(disk: Disk<'_>, game: &str, places: &[(String, PathBuf)]) -> io::Result<Vec<PathBuf>> {
+fn extras(disk: Disk<'_>, version: &VersionMeta, places: &[(String, PathBuf)]) -> io::Result<Vec<PathBuf>> {
+    let game = &version.game;
     // Compared by real path: a file seen through a linked profile folder is the same file.
     let targets: BTreeSet<PathBuf> = places.iter().map(|(_, t)| real_path(t)).collect();
     let portables: BTreeSet<&str> = places.iter().map(|(p, _)| p.as_str()).collect();
@@ -203,7 +140,12 @@ fn extras(disk: Disk<'_>, game: &str, places: &[(String, PathBuf)]) -> io::Resul
             || disk.prefix.is_some_and(|p| in_prefix(&s.path, p));
         portables.contains(s.portable.as_str()) && is_beside
     };
-    let (sources, _) = disk::sources_of(disk.scanner, game, disk::save_files(disk.scanner, game)?);
+    let (sources, _) = disk::sources_of(
+        disk.scanner,
+        game,
+        disk::save_files(disk.scanner, game)?,
+        &FileNames::of(version),
+    );
     let extras = sources
         .into_iter()
         .filter(|s| !elsewhere(&s.path) && !other_copy(s))
@@ -222,7 +164,10 @@ fn through_links(
     if !places.iter().any(|(_, t)| t.is_symlink()) {
         return Ok(places);
     }
-    let saves = disk::save_files(disk.scanner, game)?;
+    let saves: BTreeSet<PathBuf> = disk::save_files(disk.scanner, game)?
+        .iter()
+        .map(|f| real_path(f))
+        .collect();
     let taken: Vec<PathBuf> = places.iter().map(|(_, t)| t.clone()).collect();
     let through = |target: PathBuf| match target.is_symlink().then(|| real_path(&target)) {
         Some(real) if saves.contains(&real) && !taken.contains(&real) => real,
@@ -234,6 +179,7 @@ fn through_links(
 /// What `new` will change, before anything on the disk is touched.
 fn begin(disk: Disk<'_>, new: Package<'_>, previous: Option<&VersionMeta>) -> anyhow::Result<Begun> {
     let game = &new.meta.game;
+    refuse_changed(new.meta)?;
     let places = targets(new.meta, &disk.scanner.anchors(), disk.prefix)?;
     refuse_protected(&places, &disk.scanner.anchors().home)?;
     let places = through_links(disk, game, places)?;
@@ -271,7 +217,12 @@ fn plan(disk: Disk<'_>, begun: &Begun, versioned: &BTreeSet<String>) -> anyhow::
         .zip(&load.version.files)
         .map(|((_, target), file)| (target.clone(), file.sha256.clone()))
         .collect();
-    let changes = swap::plan(&new, extras(disk, game, places)?, versioned, &load.trash.0)?;
+    let changes = swap::plan(
+        &new,
+        extras(disk, &load.version, places)?,
+        versioned,
+        &load.trash.0,
+    )?;
     let left = disk::every_save_file(disk.scanner, game)?;
     let load = Load {
         changes: changes.iter().map(|(c, _)| c.clone()).collect(),
@@ -286,7 +237,7 @@ fn plan(disk: Disk<'_>, begun: &Begun, versioned: &BTreeSet<String>) -> anyhow::
 fn swap_in(disk: Disk<'_>, planned: &Planned) -> anyhow::Result<Origins> {
     swap::apply(&planned.changes)?;
     let meta = &planned.load.version;
-    let check = disk::read(disk.scanner, &meta.game)?;
+    let check = disk::read(disk.scanner, &meta.game, &FileNames::of(meta))?;
     anyhow::ensure!(
         check.content_hash.as_deref() == Some(meta.content_hash.as_str()),
         "after writing, the disk does not hold {}",
@@ -309,7 +260,7 @@ pub fn write(
         scanner,
         prefix,
     };
-    let there = disk::read(scanner, &meta.game)?.files;
+    let there = disk::read(scanner, &meta.game, &FileNames::of(meta))?.files;
     let versioned = there.into_iter().map(|f| f.sha256).collect();
     let new = Package { meta, blob };
     let begun = begin(disk, new, None)?;
@@ -334,11 +285,12 @@ pub fn write_or_roll_back(
     let unsettled = journal::read(disk.dirs, game).ok().flatten();
     let begun = begin(disk, new, before.version)?;
     let staged = Staged(&begun.load);
+    let names = before.version.map(FileNames::of).unwrap_or_default();
     let previous = before.version.iter().flat_map(|m| &m.files);
     let versioned = previous.map(|f| f.sha256.clone()).collect();
     let ready = stage(new, &begun.places).and_then(|()| {
         let turn = turn()?;
-        let now = disk::read(disk.scanner, game)?.content_hash;
+        let now = disk::read(disk.scanner, game, &names)?.content_hash;
         let same = now.is_none() || now.as_deref() == before.content_hash;
         anyhow::ensure!(same, Refusal::Changed);
         Ok((turn, plan(disk, &begun, &versioned)?))

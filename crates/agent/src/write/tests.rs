@@ -22,7 +22,7 @@ impl Fixture {
             dirs: Dirs::under(dir.path()),
             scanner: FakeScanner {
                 games: BTreeMap::from([("G".to_string(), vec![home.join("known")])]),
-                anchors: Anchors {
+                anchors: portable::Anchors {
                     home,
                     roots: vec![],
                     windows: None,
@@ -241,4 +241,40 @@ fn a_first_load_that_fails_leaves_no_files() {
     assert_eq!((f.read("known/a"), f.read("unseen/b")), (None, None));
     assert_eq!(f.trashed().len(), 2);
     assert!(journal::games(&f.dirs).is_empty(), "nothing is left to settle");
+}
+
+/// Games list their saves by time, and some take the newest one on their own.
+#[test]
+fn a_loaded_file_has_the_time_it_was_played() {
+    let f = Fixture::new();
+    let played = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+    let old = f.version("old", &[("known/a", "old")]);
+    std::fs::write(f.file("known/a"), "old").unwrap();
+    let source = f.dir.path().join("source");
+    std::fs::write(&source, "new").unwrap();
+    let file = std::fs::File::options().write(true).open(&source).unwrap();
+    file.set_modified(played).unwrap();
+    let (mut meta, blob) = f.version("new", &[("known/a", "new")]);
+    let packed = [Source {
+        portable: "<home>/known/a".into(),
+        path: source,
+    }];
+    meta.blob_sha256 = pack::pack(&packed, &blob).unwrap().blob_sha256;
+    f.write(&(meta, blob), &old).unwrap();
+    let there = std::fs::metadata(f.file("known/a")).unwrap();
+    assert_eq!(there.modified().unwrap(), played);
+}
+
+#[test]
+fn a_version_whose_list_does_not_match_its_hash_is_not_written() {
+    let f = Fixture::new();
+    let old = f.version("old", &[("known/a", "old")]);
+    let mut new = f.version("new", &[("known/a", "new")]);
+    new.0.content_hash = "0".repeat(64);
+    std::fs::write(f.file("known/a"), "old").unwrap();
+    let refused = f.write(&new, &old).unwrap_err().to_string();
+    assert!(refused.contains("nothing was written"), "{refused}");
+    assert!(crate::journal::read(&f.dirs, "G").unwrap().is_none());
+    assert_eq!(f.read("known/a").as_deref(), Some("old"));
+    assert!(!f.staged());
 }

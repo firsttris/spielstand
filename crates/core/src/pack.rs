@@ -13,7 +13,7 @@ mod capture;
 mod extract;
 mod validate;
 pub use capture::{check_sources, fingerprints};
-pub use extract::{unpack, unpack_to};
+pub use extract::{read_files, unpack, unpack_to};
 pub use validate::validate;
 
 #[derive(Debug, thiserror::Error)]
