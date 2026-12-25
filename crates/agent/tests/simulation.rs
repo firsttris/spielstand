@@ -115,10 +115,25 @@ enum Place {
     Prefix(Older),
     /// A native version of the game in the home's documents and a Windows one in a prefix that has its
     /// own, with a file of the same name: slot 0 and slot 1. On the PCs marked here the first is found
-    /// through the link of another prefix. The history begins with both, as an older agent (`agent`)
-    /// or this one saw them.
+    /// through the link of another prefix. An older agent (`agent`) or this one saw the beginning.
     #[cfg(unix)]
-    Two { plain: [bool; 3], agent: bool },
+    Two {
+        plain: [bool; 3],
+        agent: bool,
+        begins: Begins,
+    },
+}
+
+/// How the history of a game with saves in two places begins.
+#[cfg(unix)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Begins {
+    WithBoth,
+    /// With the home's save alone; the prefix's comes when someone plays there. At the end the home's
+    /// goes on the first PC, and the game begins anew in the prefix.
+    AtHome,
+    /// With both, then the one of the home goes.
+    LeavingHome,
 }
 
 /// What an agent up to 0.3.23 and plain Wine left on the PCs with a prefix.
@@ -372,9 +387,13 @@ impl World {
         Fut: std::future::Future<Output = Result<(), String>>,
     {
         let before = self.pcs[p].read_slots();
-        step(self.agent(p, process))
-            .await
-            .map_err(|e| format!("{label}: {e}"))?;
+        step(self.agent(p, process)).await.or_else(|e| {
+            // While the uploads fail it says so, and looks again later.
+            match !self.uploads[p] && e.contains("is not uploaded yet") {
+                true => Ok(()),
+                false => Err(format!("{label}: {e}")),
+            }
+        })?;
         self.unobserved[p] = Default::default();
         // What half a load brought is in the version it came from, for as long as that is kept.
         let halfway = self.halfway[p].as_ref() == Some(&before);
@@ -464,7 +483,8 @@ impl World {
 /// pc0 plays both slots and uploads; the others get the same files (loaded, or in backup mode
 /// copied by the other program) and record them.
 async fn start_in_step(w: &mut World, place: Place) -> Result<(), String> {
-    for slot in 0..SLOTS {
+    let slots = slots_at_the_start(place);
+    for slot in 0..slots {
         w.replace(0, slot, &format!("start slot {slot}"), true);
     }
     let was_older = is_from_older_agent(place);
@@ -480,7 +500,7 @@ async fn start_in_step(w: &mut World, place: Place) -> Result<(), String> {
     .await?;
     for p in 1..w.pcs.len() {
         if w.run == Run::Backup {
-            for slot in 0..SLOTS {
+            for slot in 0..slots {
                 w.replace(p, slot, &format!("start slot {slot}"), false);
             }
         }
@@ -495,7 +515,63 @@ async fn start_in_step(w: &mut World, place: Place) -> Result<(), String> {
     for pc in w.pcs.iter().filter(|_| was_older) {
         forget_names(pc).await;
     }
+    if leaves_home(place) {
+        std::fs::remove_file(w.pcs[0].slot_file(0)).unwrap();
+        play(w, 0, (1, "played on in the prefix"), false, "start").await?;
+    }
     Ok(())
+}
+
+#[cfg(unix)]
+fn slots_at_the_start(place: Place) -> usize {
+    match place {
+        Place::Two {
+            begins: Begins::AtHome,
+            ..
+        } => 1,
+        _ => SLOTS,
+    }
+}
+
+#[cfg(unix)]
+fn leaves_home(place: Place) -> bool {
+    matches!(
+        place,
+        Place::Two {
+            begins: Begins::LeavingHome,
+            ..
+        }
+    )
+}
+
+/// The home's save goes on the first PC, and the game begins anew in the prefix, for whose documents
+/// the names of the home's stand from then on. That replaces nobody's save.
+#[cfg(unix)]
+async fn begin_anew_in_the_prefix(w: &World) -> Result<(), String> {
+    for pc in w.pcs.iter().chain(&w.pcs) {
+        sync_after_flush(pc.agent.clone()).await?;
+    }
+    let first = &w.pcs[0];
+    if !first.read_slots().keys().eq(["ER0000.sl2"]) {
+        return Ok(());
+    }
+    let before: Vec<Slots> = w.pcs.iter().map(Pc::read_slots).collect();
+    std::fs::remove_file(first.slot_file(0)).unwrap();
+    first.write_slot(1, "begun anew");
+    for pc in w.pcs.iter().chain(&w.pcs) {
+        sync_after_flush(pc.agent.clone()).await?;
+    }
+    let after: Vec<Slots> = w.pcs.iter().map(Pc::read_slots).collect();
+    let begun = Slots::from([("ER0001.sl2".to_string(), "begun anew".to_string())]);
+    let is_kept = server_contents(&w.server, GAME)
+        .await
+        .contains(&"begun anew".into());
+    match is_kept && after[0] == begun && after[1..] == before[1..] {
+        true => Ok(()),
+        false => Err(format!(
+            "begun anew (a version: {is_kept}): {before:?} became {after:?}"
+        )),
+    }
 }
 
 #[cfg(unix)]
@@ -511,7 +587,7 @@ fn is_from_older_agent(place: Place) -> bool {
 #[cfg(unix)]
 async fn as_older_agent(pc: &Pc, place: Place) {
     if matches!(place, Place::Two { .. }) {
-        common::wine::back_up_two_places_as_before(pc, SLOTS).await;
+        common::wine::back_up_two_places_as_before(pc, slots_at_the_start(place)).await;
         pc.agent.flush().await.unwrap();
         return;
     }
@@ -533,6 +609,16 @@ fn is_from_older_agent(_: Place) -> bool {
 
 #[cfg(not(unix))]
 async fn as_older_agent(_: &Pc, _: Place) {}
+
+#[cfg(not(unix))]
+fn slots_at_the_start(_: Place) -> usize {
+    SLOTS
+}
+
+#[cfg(not(unix))]
+fn leaves_home(_: Place) -> bool {
+    false
+}
 
 #[cfg(not(unix))]
 fn slot_name(portable: &str) -> String {
@@ -935,6 +1021,10 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>, place: Place) -> R
                 return Err(format!("open branch {branch} holds the saves of the head {head}"));
             }
         }
+    }
+    #[cfg(unix)]
+    if slots_at_the_start(place) == 1 {
+        begin_anew_in_the_prefix(&w).await?;
     }
     Ok(())
 }
@@ -1434,9 +1524,13 @@ proptest! {
     fn nor_where_a_game_has_saves_in_two_places(
         (mode, n, _, ops) in scenario(),
         (plain, agent) in any::<([bool; 3], bool)>(),
+        begins in prop_oneof![Just(Begins::WithBoth), Just(Begins::AtHome), Just(Begins::LeavingHome)],
     ) {
+        // This agent would call the home's save by the way through the link, and a PC that has it
+        // without one could not say where that is.
+        let plain = [plain[0] && (agent || begins != Begins::AtHome), plain[1], plain[2]];
         let runtime = tokio::runtime::Runtime::new().unwrap();
-        let result = runtime.block_on(run(mode, n, true, ops, Place::Two { plain, agent }));
+        let result = runtime.block_on(run(mode, n, true, ops, Place::Two { plain, agent, begins }));
         prop_assert!(result.is_ok(), "{}", result.unwrap_err());
     }
 }
@@ -1528,6 +1622,24 @@ async fn a_state_of_another_pc_is_no_mixture() {
         PowerCut(2, 1, Process::Service, Some([false, true])),
     ];
     assert_eq!(run(Run::Sync, 3, true, ops, Place::Home).await, Ok(()));
+}
+
+/// Another program replaced a version the rebuilt server does not have, and it cannot be sent now: that
+/// is said, and noticed again later.
+#[tokio::test]
+async fn a_replaced_version_that_cannot_be_sent_again_yet_is_no_failure() {
+    use Op::*;
+    for mode in [Run::Backup, Run::Sync] {
+        let ops = vec![
+            Mirror,
+            Play(1, Choice::Theirs, 1, false),
+            Rebuild,
+            ToggleUploads(1),
+            PutBack(1, 0),
+            Observe(1),
+        ];
+        assert_eq!(run(mode, 2, true, ops, Place::Home).await, Ok(()), "{mode:?}");
+    }
 }
 
 /// A state that waits here for its upload is on the server from another PC too, until that is

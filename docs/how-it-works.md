@@ -48,7 +48,11 @@ even where it would be named differently today:
   agent does not know the game's prefix, it asks.
 - **Two places.** A native game saves in the home's documents and its Windows version in a prefix. If
   a PC has both, both are backed up, each under its own name, and a version puts each back where it
-  was. After a load the agent looks where the game's saves are; if one is not where it was written,
+  was. If the home's save goes and the game begins anew in the prefix, or the other way round, that
+  does not follow on the save that went: the web UI asks which one counts. Files moved without a change
+  are no question. A prefix you chose gets what is loaded; a save in the home that only another prefix
+  links to is backed up as well, and goes to the trash when a version without it is loaded.
+  After a load the agent looks where the game's saves are; if one is not where it was written,
   the load is undone.
 
 A PC where a game is new takes the names from the server's current version. Only a save made there

@@ -57,7 +57,7 @@ impl Agent {
                 &FileNames::new(disk.files.iter().map(|f| f.path.clone())),
             )
             .await?;
-        let origins = Origins::of(game, &disk.sources, disk.prefix.as_deref());
+        let origins = Origins::of(self.scanner.as_ref(), game, &disk.sources, disk.prefix.as_deref());
         self.store.set_origins(game, version, &origins).await?;
         if is_new_here {
             self.places_changed.notify_one();

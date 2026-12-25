@@ -73,7 +73,11 @@ impl<'a> Known<'a> {
             twice: HashSet::new(),
             documents: reading.documents.clone(),
         };
-        for (name, path) in targets::places_of(&names.paths, reading) {
+        let mut places = targets::places_of(&names.paths, reading);
+        // Where the prefix links to the home, a name of the home's documents and one of the prefix's can
+        // lead to the same file: it is the home's, and the prefix's save is not here.
+        places.sort_by_key(|(name, _)| documents::is_in_prefix(name));
+        for (name, path) in places {
             known.files.entry(real_path(&path)).or_insert(name);
             let above = std::iter::successors(name.rsplit_once('/'), |(folder, _)| folder.rsplit_once('/'));
             for ((folder, _), place) in above.zip(path.ancestors().skip(1)) {

@@ -220,7 +220,12 @@ async fn record(request: &Request<'_>, capture: Captured) -> anyhow::Result<Vers
         let _ = tokio::fs::remove_file(&target).await;
         return Err(e);
     }
-    let origins = Origins::of(request.game, &found.sources, found.prefix.as_deref());
+    let origins = Origins::of(
+        request.scanner,
+        request.game,
+        &found.sources,
+        found.prefix.as_deref(),
+    );
     request
         .store
         .set_origins(request.game, &meta.id, &origins)
