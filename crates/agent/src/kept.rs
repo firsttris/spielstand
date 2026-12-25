@@ -85,8 +85,10 @@ impl Agent {
         tracing::warn!("{game}: the server never had {id}, sending it from the cache");
         let package = self.cached(id);
         // A person loaded it again, and only what it was exchanged for still waits: it is what this
-        // PC has, not merely kept. Else the PC would take it for left behind, and go back.
-        let is_loaded = self.store.base(game).await?.is_some_and(|b| b.version == id);
+        // PC has, not merely kept. Else the PC would take it for left behind, and go back. Also when it
+        // was another version with the same saves: the server goes by what they hold.
+        let base = self.store.base(game).await?;
+        let is_loaded = base.is_some_and(|b| b.version == id || b.content_hash == meta.content_hash);
         match is_loaded && replaced_by == ReplacedBy::Nothing {
             true => self.store.enqueue(&meta, &package).await?,
             false => self.store.enqueue_set_aside(&meta, &package).await?,

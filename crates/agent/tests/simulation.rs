@@ -1624,6 +1624,28 @@ async fn a_state_of_another_pc_is_no_mixture() {
     assert_eq!(run(Run::Sync, 3, true, ops, Place::Home).await, Ok(()));
 }
 
+/// A PC loads by hand the saves of an older version, which another program put back on another PC, while
+/// a version waits for its upload. The rebuilt server has none of them. Sent again with what waits, the
+/// older version is what the PC has, not one it left behind.
+#[tokio::test]
+async fn a_loaded_state_stays_though_another_version_has_it() {
+    use Op::*;
+    let ops = vec![
+        Play(0, Choice::Mine, 0, false),
+        Play(0, Choice::Mine, 1, false),
+        Play(0, Choice::Mine, 0, false),
+        Mirror,
+        Play(0, Choice::Mine, 0, false),
+        Play(0, Choice::Mine, 0, false),
+        ToggleUploads(0),
+        PutBack(0, 0),
+        PutBackAway(1, 4),
+        LoadByHand(0, 0),
+        Rebuild,
+    ];
+    assert_eq!(run(Run::Sync, 2, true, ops, Place::Home).await, Ok(()));
+}
+
 /// Another program replaced a version the rebuilt server does not have, and it cannot be sent now: that
 /// is said, and noticed again later.
 #[tokio::test]
