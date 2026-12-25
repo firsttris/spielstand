@@ -172,8 +172,12 @@ Everything else is set in the web UI and sent to the agent: the default mode and
 
 ## Limits
 
-The server accepts 10 login attempts and 20 pairing attempts a minute; further ones get
-`429 Too Many Requests` until the minute is over.
+The server accepts 10 login attempts and 20 pairing attempts a minute from one address (an IPv6
+network of 64 bits counts as one), and four times as many from all addresses together; further ones
+get `429 Too Many Requests` until the minute is over. So someone who guesses on one PC does not lock
+you out on another. The address is the one the connection comes from, not what a header such as
+`X-Forwarded-For` claims: behind a reverse proxy everyone has the proxy's address and shares one
+limit.
 
 A request body is limited to 2 MiB, a PC's report about its games to 16 MiB, and a login, the first
 setup and a pairing, which come before the server knows who asks, to 16 KiB; a larger one gets

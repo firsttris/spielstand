@@ -34,7 +34,8 @@ pub async fn start_with(configure: impl FnOnce(&mut Settings)) -> TestServer {
     tokio::fs::create_dir_all(state.settings.tmp_dir()).await.unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
-    tokio::spawn(axum::serve(listener, router(state.clone())).into_future());
+    let app = router(state.clone()).into_make_service_with_connect_info::<std::net::SocketAddr>();
+    tokio::spawn(axum::serve(listener, app).into_future());
     let http = reqwest::Client::new();
     let res = http
         .post(format!("{url}/api/setup"))

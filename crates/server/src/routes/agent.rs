@@ -27,6 +27,7 @@ use crate::{
     framing,
     importer::IMPORT_DEVICE,
     keep_both, known, modes, presence, reports,
+    throttle::Peer,
     versions::{self, NewVersion},
 };
 
@@ -129,11 +130,15 @@ async fn own_prefix(
     Ok(Json(modes::agent_settings(&state, &agent.device_id).await?))
 }
 
-async fn pair(State(state): State<AppState>, Json(req): Json<PairRequest>) -> ApiResult<Json<PairResponse>> {
+async fn pair(
+    State(state): State<AppState>,
+    peer: Peer,
+    Json(req): Json<PairRequest>,
+) -> ApiResult<Json<PairResponse>> {
     let code = req.code.trim().to_uppercase();
     let attempt = state
         .pairings
-        .attempt(std::time::Instant::now())
+        .attempt(peer, std::time::Instant::now())
         .ok_or(AppError::TooManyAttempts)?;
     let used = sqlx::query(
         "UPDATE pair_codes SET used_at = ? WHERE code = ? AND used_at IS NULL AND expires_at > ?",

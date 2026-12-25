@@ -17,7 +17,7 @@ use crate::{
     auth::{self, Admin, SESSION_COOKIE, SESSION_DAYS},
     db,
     error::{ApiResult, AppError},
-    throttle::Attempt,
+    throttle::{Attempt, Peer},
 };
 
 pub fn router() -> Router<AppState> {
@@ -103,15 +103,16 @@ pub(super) fn check_password(password: &str) -> ApiResult<()> {
 
 /// Every password checked or hashed counts from its start: each takes tens of megabytes and a
 /// while of a processor.
-pub(super) fn counted_attempt(state: &AppState) -> ApiResult<Attempt> {
+pub(super) fn counted_attempt(state: &AppState, peer: Peer) -> ApiResult<Attempt> {
     state
         .logins
-        .attempt(std::time::Instant::now())
+        .attempt(peer, std::time::Instant::now())
         .ok_or(AppError::TooManyAttempts)
 }
 
 async fn setup(
     State(state): State<AppState>,
+    peer: Peer,
     jar: CookieJar,
     Json(req): Json<PasswordRequest>,
 ) -> ApiResult<(CookieJar, Json<SessionInfo>)> {
@@ -120,7 +121,7 @@ async fn setup(
         return Err(taken());
     }
     check_password(&req.password)?;
-    let attempt = counted_attempt(&state)?;
+    let attempt = counted_attempt(&state, peer)?;
     let hash = tokio::task::spawn_blocking(move || auth::hash_password(&req.password)).await??;
     // Counted only while it was hashed: whoever comes second is refused above from now on.
     attempt.succeeded();
@@ -143,6 +144,7 @@ async fn setup(
 
 async fn login(
     State(state): State<AppState>,
+    peer: Peer,
     jar: CookieJar,
     Json(req): Json<PasswordRequest>,
 ) -> ApiResult<(CookieJar, Json<SessionInfo>)> {
