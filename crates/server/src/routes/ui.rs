@@ -11,8 +11,8 @@ use chrono::{Duration, Utc};
 use rand::RngExt;
 use spielstand_protocol::{
     Activity, Device, ErrorCode, EventKind, FileEntry, GameDetail, GameSummary, ImportReport, ImportRequest,
-    KeepBothRequest, Overview, PairCode, ResolveRequest, RestoreRequest, ServerMessage, TrashedVersion,
-    VersionPatch,
+    KeepBothRequest, Overview, PairCode, PairCodeState, ResolveRequest, RestoreRequest, ServerMessage,
+    TrashedVersion, VersionPatch,
 };
 
 use crate::{
@@ -40,6 +40,7 @@ pub fn router() -> Router<AppState> {
         .route("/api/devices/{id}", delete(remove_device))
         .route("/api/devices/{id}/update", post(update_device))
         .route("/api/pair-codes", post(pair_code))
+        .route("/api/pair-codes/{code}", get(pair_code_state))
         .route("/api/activity", get(activity))
         .route("/api/import", post(import))
 }
@@ -282,6 +283,21 @@ async fn pair_code(
         code,
         expires_at,
     }))
+}
+
+async fn pair_code_state(
+    State(state): State<AppState>,
+    _admin: Admin,
+    Path(code): Path<String>,
+) -> ApiResult<Json<PairCodeState>> {
+    let row: Option<(Option<String>,)> = sqlx::query_as(
+        "SELECT d.name FROM pair_codes p LEFT JOIN devices d ON d.id = p.device WHERE p.code = ?",
+    )
+    .bind(&code)
+    .fetch_optional(&state.db)
+    .await?;
+    let (paired,) = row.ok_or(AppError::NotFound)?;
+    Ok(Json(PairCodeState { paired }))
 }
 
 #[derive(serde::Deserialize)]

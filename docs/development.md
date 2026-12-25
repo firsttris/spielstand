@@ -94,6 +94,8 @@ docker/       the image: server, agent binaries, rclone
   against its manifest. Only an upload that is wrong itself is a 4xx, after which the agent packs the
   saves again; trouble of the server (a full disk) is a 5xx, and the agent sends the same package later. Validation streams file contents, caps decoder history at 64 MiB and
   runs at most two checks at once. Stored versions are not revalidated.
+- **Pairing** (`routes/agent.rs`, `web/src/components/pair-dialog.tsx`): the server notes which device used
+  a code, and the dialog asks about the code it shows, so it also sees a PC that pairs again.
 - **Leftovers** (`server/src/leftovers.rs`): a package is stored before its version, so an upload cut
   off in between leaves one no version names. The hourly sweep notes such packages in
   `unused_packages` and removes one only after 30 days on that list, so a database that is an older

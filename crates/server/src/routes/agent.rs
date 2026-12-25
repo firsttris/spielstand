@@ -159,6 +159,12 @@ async fn pair(State(state): State<AppState>, Json(req): Json<PairRequest>) -> Ap
         Some(id) => id,
         None => add_device(&state, &req, &name, &token).await?,
     };
+    // Only now: the page that shows the code takes this for a device that is there.
+    sqlx::query("UPDATE pair_codes SET device = ? WHERE code = ?")
+        .bind(&device_id)
+        .bind(&code)
+        .execute(&state.db)
+        .await?;
     db::event(&state.db, Some(&device_id), None, EventKind::Paired).await?;
     Ok(Json(PairResponse { device_id, token }))
 }

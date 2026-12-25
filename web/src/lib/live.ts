@@ -1,7 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 
 /** What the server's changes concern; the rest is loaded once. */
-const CHANGING = new Set(["overview", "games", "game", "devices", "activity", "customGames"]);
+const CHANGING = new Set(["overview", "games", "game", "devices", "activity", "customGames", "pairCode"]);
 /** How often a page still asks while the server tells it of changes: for what it may not notice. */
 const BESIDE = 60_000;
 /** The server says something every 20 seconds; after more than two silences the line is dead. */

@@ -90,6 +90,11 @@ impl TestServer {
 
     /// Pairs with a new code, handing in the pairing the device already has.
     pub async fn pair_again(&self, name: &str, previous: Option<PreviousPairing>) -> TestAgent {
+        let code = self.pair_code().await;
+        self.pair_with(&code, name, previous).await
+    }
+
+    pub async fn pair_code(&self) -> String {
         let code: serde_json::Value = self
             .admin(reqwest::Method::POST, "/api/pair-codes")
             .send()
@@ -98,8 +103,12 @@ impl TestServer {
             .json()
             .await
             .unwrap();
+        code["code"].as_str().unwrap().to_string()
+    }
+
+    pub async fn pair_with(&self, code: &str, name: &str, previous: Option<PreviousPairing>) -> TestAgent {
         let req = PairRequest {
-            code: code["code"].as_str().unwrap().to_string(),
+            code: code.into(),
             name: name.into(),
             hostname: name.into(),
             os: "linux".into(),
