@@ -200,10 +200,11 @@ impl Store {
     }
 
     /// Whether the package of version `id` may be needed on this PC: it is a game's base, or it
-    /// waits for its upload.
+    /// waits for its upload, or a version does that was played on it (see `kept`).
     pub async fn needs_package(&self, id: &str) -> anyhow::Result<bool> {
         let (needed,): (bool,) = sqlx::query_as(
-            "SELECT EXISTS (SELECT 1 FROM bases WHERE version = ?1) OR EXISTS (SELECT 1 FROM outbox WHERE id = ?1)",
+            "SELECT EXISTS (SELECT 1 FROM bases WHERE version = ?1) OR EXISTS (
+                 SELECT 1 FROM outbox WHERE id = ?1 OR json_extract(meta_json, '$.parent') = ?1)",
         )
         .bind(id)
         .fetch_one(&self.pool)

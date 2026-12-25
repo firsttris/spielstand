@@ -234,6 +234,7 @@ impl Agent {
         if !fine {
             self.in_time(self.client.download(&meta.id, &path)).await?;
         }
+        self.note_kept(meta);
         Ok(path)
     }
 

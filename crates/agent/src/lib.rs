@@ -25,6 +25,7 @@ mod held_back;
 pub mod inspect;
 pub mod installs;
 pub mod journal;
+mod kept;
 pub mod lang;
 pub mod listings;
 pub mod locks;

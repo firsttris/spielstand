@@ -413,8 +413,14 @@ async fn a_game_the_mirror_did_not_have_gets_a_current_state_also_when_played_me
     let agent = paired_again(&fresh, &pc).await;
     let outcome = sync(&agent, Mode::Background).await;
     let detail = fresh.game(GAME).await;
-    assert_eq!(server_contents(&fresh, GAME).await, ["second"]);
-    assert!(!detail["head"].is_null(), "{outcome:?}, {detail}");
+    assert_eq!(
+        server_contents(&fresh, GAME).await,
+        ["second", "first"],
+        "what it was played on is kept too, and no more than that"
+    );
+    let second = agent.store.base(GAME).await.unwrap().unwrap().version;
+    assert_eq!(detail["head"], second.as_str());
+    assert_eq!(outcome, Outcome::Uploaded);
     assert_eq!(detail["conflict"], false);
 }
 

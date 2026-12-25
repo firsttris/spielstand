@@ -55,6 +55,8 @@ docker/       the image: server, agent binaries, rclone
   appears).
   `outbox.rs` sends what waits: a flow only its own game's versions (it holds that game's lock), the
   service all of them, and a failure ends the turn of its game, not of the others.
+  `kept.rs` notes what each package in the cache holds, and puts one back into the outbox, set aside, when
+  the server never had it although a version was played on it here (a rebuilt server).
   `client/transfer.rs` moves packages and gives up when nothing moves, not after a total time.
   `expiry.rs` removes old packages and trash, `held_back.rs` checks a first load for other sync
   programs, `conflicts.rs` announces a conflict once. `connection.rs` is the live connection: it

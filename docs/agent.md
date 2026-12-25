@@ -35,7 +35,9 @@ versions, loads new ones from the server and asks when two PCs disagree.
 - **Once a day** it removes what is older than 30 days from its cache of packages and its
   trash. The package of the version a game is at on this PC stays, and so does every one that waits
   for its upload, everything a load that was cut off still needs, and all of `outbox/rejected/`: the
-  server never had those. After more than a month off, or when the clock jumped, it waits a day
+  server never had those. Until then the cache also answers for a server that was
+  [rebuilt](recovery.md#rebuilding-a-lost-server) without a version you played on here: the PC sends that
+  one again. After more than a month off, or when the clock jumped, it waits a day
   before it removes anything.
 
 It stays in the background: the service runs at low CPU and disk priority, and the service file the
