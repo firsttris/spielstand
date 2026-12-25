@@ -3,32 +3,44 @@
 
 use spielstand_protocol::{Alert, EventKind, OverwriteReport};
 
-use crate::{app::AppState, db, known};
+use crate::{
+    app::AppState,
+    db,
+    error::{ApiResult, AppError},
+    known,
+};
 
-pub async fn record(state: &AppState, device: &str, report: &OverwriteReport) -> anyhow::Result<()> {
+/// Refuses only a report that can never be right: the agent forgets it then, and with it the alert.
+/// Any other failure it reports again.
+pub async fn record(state: &AppState, device: &str, report: &OverwriteReport) -> ApiResult<()> {
+    let refused = |why: &str| Err(AppError::BadRequest(why.into()));
     // Dropped on an error, the transaction leaves both where they are.
     let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
     for version in [&report.lost, &report.found] {
         // One can be in the trash: the server learns only now that the PC had it.
-        anyhow::ensure!(known::keep(&mut tx, version).await?, "unknown version");
+        if !known::keep(&mut tx, version).await? {
+            return refused("unknown version");
+        }
         let (game,): (String,) = sqlx::query_as("SELECT game FROM versions WHERE id = ?")
             .bind(version)
             .fetch_one(&mut *tx)
             .await?;
-        anyhow::ensure!(game == report.game, "versions of another game");
+        if game != report.game {
+            return refused("versions of another game");
+        }
     }
     let new = open_one(&mut tx, device, &report.game, &report.lost, &report.found).await?;
     tx.commit().await?;
     if !new {
         return Ok(());
     }
-    db::event(
+    Ok(db::event(
         &state.db,
         Some(device),
         Some(&report.game),
         EventKind::Overwritten,
     )
-    .await
+    .await?)
 }
 
 /// Opens the alert unless it is open already; whether it is new.

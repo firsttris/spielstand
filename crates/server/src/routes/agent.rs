@@ -70,9 +70,7 @@ async fn overwritten(
     agent: Agent,
     Json(req): Json<OverwriteReport>,
 ) -> ApiResult<()> {
-    alerts::record(&state, &agent.device_id, &req)
-        .await
-        .map_err(|e| AppError::BadRequest(format!("{e:#}")))
+    alerts::record(&state, &agent.device_id, &req).await
 }
 
 async fn settings(State(state): State<AppState>, agent: Agent) -> ApiResult<Json<AgentSettings>> {
