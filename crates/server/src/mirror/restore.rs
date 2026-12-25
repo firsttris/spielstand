@@ -113,6 +113,10 @@ async fn restore_one(
     insert(state, record, mirrored).await
 }
 
+fn is_head(mirrored: &MirrorState, game: &str, id: &str) -> bool {
+    mirrored.heads.get(game).is_some_and(|head| head == id)
+}
+
 /// The marks of a version: as the mirror's server last had them, or as they were when the
 /// version was copied, if an older server wrote the mirror.
 fn mark_of(record: &Record, mirrored: &MirrorState) -> Mark {
@@ -123,25 +127,35 @@ fn mark_of(record: &Record, mirrored: &MirrorState) -> Mark {
         ..Mark::default()
     });
     // The current state was chosen; the marks may be from just before.
-    let is_head = mirrored.heads.get(&record.meta.game) == Some(&record.meta.id);
+    let is_head = is_head(mirrored, &record.meta.game, &record.meta.id);
     Mark {
         conflict_since: mark.conflict_since.filter(|_| !is_head),
         ..mark
     }
 }
 
-/// A version imported here before the restore gets the marks it had on the lost server; what was
-/// set here stays. After that it is the mirror's, and a second run leaves it alone.
-async fn mark_import(tx: &mut sqlx::SqliteConnection, id: &str, mark: &Mark) -> anyhow::Result<()> {
+/// Adds the mirror's marks to a version that is here already: imported before the restore, or in a
+/// backup of the server's data that is older than the mirror. What was set here stays. Retention
+/// must not remove what is kept there or the current state, so such a version leaves the trash.
+/// An imported version is the mirror's from then on.
+async fn add_marks(
+    tx: &mut sqlx::SqliteConnection,
+    id: &str,
+    mark: &Mark,
+    is_head: bool,
+) -> anyhow::Result<()> {
     sqlx::query(
-        "UPDATE versions SET pinned = pinned OR ?, label = COALESCE(label, ?), mirrored_at = ?
-         WHERE id = ? AND device = ? AND mirrored_at IS NULL",
+        "UPDATE versions SET pinned = pinned OR ?1, label = COALESCE(label, ?2),
+             deleted_at = CASE WHEN ?1 OR ?3 THEN NULL ELSE deleted_at END,
+             mirrored_at = CASE device WHEN ?4 THEN COALESCE(mirrored_at, ?5) ELSE mirrored_at END
+         WHERE id = ?6",
     )
     .bind(mark.pinned)
     .bind(&mark.label)
+    .bind(is_head)
+    .bind(IMPORT_DEVICE)
     .bind(db::now())
     .bind(id)
-    .bind(IMPORT_DEVICE)
     .execute(&mut *tx)
     .await?;
     Ok(())
@@ -167,7 +181,8 @@ async fn insert(state: &AppState, record: Record, mirrored: &MirrorState) -> any
         .fetch_optional(&mut *tx)
         .await?;
     if known.is_some() {
-        mark_import(&mut tx, &id, &mark).await?;
+        let is_head = is_head(mirrored, &game, &id);
+        add_marks(&mut tx, &id, &mark, is_head).await?;
         tx.commit().await?;
         return Ok(false);
     }

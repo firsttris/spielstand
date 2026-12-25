@@ -98,7 +98,8 @@ newer `blobs/`, the packages it does not know stay for 30 days, then the server 
 
 If you put an old backup back and have a mirror, run `restore-from-mirror` **before** you start the
 server: it adds the versions made since the backup and names the games whose current state in the
-mirror is another one. If a game's mode differs, *Back up only* wins. Started without it, the server goes on from its older states. If the
+mirror is another one. Versions both have get the mirror's marks added: one marked *keep* on either side
+is kept (and leaves the trash), and a label is filled in where there is none. If a game's mode differs, *Back up only* wins. Started without it, the server goes on from its older states. If the
 restore refuses because the backup holds versions the mirror no longer has (retention removed them),
 restore into an empty data folder instead.
 
