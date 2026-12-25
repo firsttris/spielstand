@@ -511,7 +511,7 @@ fn is_from_older_agent(place: Place) -> bool {
 #[cfg(unix)]
 async fn as_older_agent(pc: &Pc, place: Place) {
     if matches!(place, Place::Two { .. }) {
-        common::wine::back_up_two_places_as_before(pc).await;
+        common::wine::back_up_two_places_as_before(pc, SLOTS).await;
         pc.agent.flush().await.unwrap();
         return;
     }

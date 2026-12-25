@@ -10,7 +10,7 @@ use serde::Deserialize;
 use spielstand_core::portable;
 use spielstand_protocol::GameProblem;
 
-use crate::disk::real_path;
+use crate::disk::{in_prefix, real_path};
 
 /// A folder is a Wine prefix when it has `drive_c` and Wine's registry next to it.
 pub fn is_wine_prefix(dir: &Path) -> bool {
@@ -23,6 +23,12 @@ pub fn prefix_of(path: &Path) -> Option<PathBuf> {
     let (prefix, _) = portable::split_at_drive_c(text)?;
     let prefix = PathBuf::from(prefix);
     is_wine_prefix(&prefix).then_some(prefix)
+}
+
+/// `file` really lies in another prefix than `own`. A file outside every prefix does not, whatever
+/// prefix has a link to it: plain Wine's documents are those of the home.
+pub(crate) fn is_in_another_prefix(file: &Path, own: &Path) -> bool {
+    !in_prefix(file, own) && prefix_of(&real_path(file)).is_some()
 }
 
 /// The prefix the saves are in: the one most of them lie in, else the one most reach through a link.

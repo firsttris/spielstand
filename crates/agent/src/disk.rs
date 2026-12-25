@@ -82,7 +82,7 @@ fn only_saves(scanner: &dyn Scanner, game: &str, files: Vec<PathBuf>) -> Vec<Pat
     if let Some(own) = scanner.own_prefix(game)
         && files.iter().any(|f| in_prefix(f, &own))
     {
-        files.retain(|f| prefixes::prefix_of(f).is_none() || in_prefix(f, &own));
+        files.retain(|f| !prefixes::is_in_another_prefix(f, &own));
     }
     files
 }

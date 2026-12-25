@@ -11,12 +11,7 @@ use std::{
 
 use spielstand_core::portable::{Anchors, documents};
 
-use crate::{
-    anchored,
-    disk::{in_prefix, real_path},
-    engine::Scanner,
-    prefixes, targets,
-};
+use crate::{anchored, disk::real_path, engine::Scanner, prefixes, targets};
 
 /// A game on this PC, for working out where the files of a version are.
 #[derive(Clone, Copy)]
@@ -100,11 +95,13 @@ pub(crate) fn standing_for_prefix<'n>(
     let Some(documents) = documents_of(prefix, &anchors.home) else {
         return Ok(None);
     };
-    // What only another prefix leads to is not a save of a game that has one of its own.
+    // A game that was given this prefix gets its saves there, although another one leads to the home's;
+    // until it has some there, and the home's are others.
     let own = here.scanner.own_prefix(here.game);
     let is_own = own.is_some_and(|own| real_path(&own) == real_path(prefix));
-    let counts = |file: &PathBuf| !is_own || prefixes::prefix_of(file).is_none() || in_prefix(file, prefix);
     let saves = (here.saves)()?;
+    let has_own = saves.iter().any(|file| real_path(file).starts_with(&documents));
+    let counts = |file: &PathBuf| !is_own || has_own || prefixes::prefix_of(file).is_none();
     let at_home = saves
         .iter()
         .filter(|file| counts(file))

@@ -9,19 +9,15 @@ mod common;
 use common::{
     GAME, Pc,
     cli::Cli,
-    make_prefix, pc_in_prefix, server, server_contents,
+    pc_in_prefix, server, server_contents,
     wine::{
-        DOCUMENTS, HADES, MANIFEST, back_up_as_before, back_up_two_places_as_before, link_documents,
-        look_in_games, pc_with_two_places, record_as_before,
+        AT_HOME, DOCUMENTS, HADES, MANIFEST, NATIVE_TOO, PROTON, back_up_as_before,
+        back_up_two_places_as_before, link_documents, pc_with_two_places, record_as_before, synced,
+        two_place_pc,
     },
 };
 use spielstand_agent::{Mode, Outcome};
 use spielstand_core::pack::Source;
-
-const NATIVE_TOO: &str = "Hades:\n  files:\n    <home>/Documents/My Games/Hades:\n      tags: [save]\n    \
-                          <winDocuments>/My Games/Hades:\n      tags: [save]\n";
-const AT_HOME: &str = "Documents/My Games/Hades";
-const PROTON: &str = "Games/Proton/pfx/drive_c/users/steamuser/Documents/My Games/Hades";
 
 async fn sync(pc: &Pc) -> Outcome {
     pc.agent.sync_game(GAME, Mode::Background).await.unwrap()
@@ -35,31 +31,6 @@ fn write(pc: &Pc, file: &str, content: &str) {
     let path = pc.home.join(file);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, content).unwrap();
-}
-
-async fn synced(pc: &Cli) {
-    let ran = pc.run(&["sync", HADES]).await;
-    assert!(ran.ok, "{} {}", ran.stdout, ran.stderr);
-}
-
-/// A PC with a prefix of Proton, and with `linked` one of plain Wine as well. With `moved`
-/// the home's documents are a link to another disk.
-async fn two_place_pc(s: &common::Server, name: &str, manifest: &str, linked: bool, moved: bool) -> Cli {
-    let pc = Cli::named(s, name, manifest).await;
-    make_prefix(&pc.home.join("Games/Proton/pfx"), &["steamuser"]);
-    if moved {
-        std::fs::create_dir_all(pc.root.join("disk/docs")).unwrap();
-        std::os::unix::fs::symlink(pc.root.join("disk/docs"), pc.home.join("Documents")).unwrap();
-    }
-    std::fs::create_dir_all(pc.home.join("Documents")).unwrap();
-    if linked {
-        make_prefix(&pc.home.join("Games/Plain/pfx"), &["tristan"]);
-        let link = pc.home.join("Games/Plain/pfx/drive_c/users/tristan/Documents");
-        std::os::unix::fs::symlink(pc.home.join("Documents"), link).unwrap();
-    }
-    look_in_games(s).await;
-    assert!(pc.run(&["games"]).await.ok);
-    pc
 }
 
 /// The prefix's save comes later, so the history starts with the home's alone.
@@ -123,7 +94,7 @@ async fn both_from_before_are_no_new_version_after_the_update() {
             let pc = pc_with_two_places(&s, "pc", plain).await;
             pc.write_slot(0, "one");
             pc.write_slot(1, in_prefix);
-            let before = back_up_two_places_as_before(&pc).await;
+            let before = back_up_two_places_as_before(&pc, 2).await;
             pc.agent.flush().await.unwrap();
             if !online {
                 pc.offline().sync_game(GAME, Mode::Background).await.unwrap();
@@ -262,7 +233,7 @@ async fn new_files_in_a_prefix_keep_an_older_history_together() {
 }
 
 /// The person moved on from plain Wine to a prefix they chose. The old one still leads to the saves in
-/// the home, which are not that game's any more.
+/// the home, so those would be saves of the game, too: an older state beside the one that is loaded.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_chosen_prefix_gets_the_saves_though_another_leads_to_the_home() {
     let s = server().await;
@@ -272,15 +243,52 @@ async fn a_chosen_prefix_gets_the_saves_though_another_leads_to_the_home() {
     wine.save(&home, "day 1");
     synced(&wine).await;
     synced(&moved).await;
-    let prefix = moved.home.join("Games/Proton/pfx");
-    let chosen = moved.run(&["choose", HADES, prefix.to_str().unwrap()]).await;
+    choose_proton(&moved).await;
+    for (versions, day) in [(2, "day 2"), (3, "day 3")] {
+        wine.save(&home, day);
+        synced(&wine).await;
+        for _ in 0..2 {
+            synced(&moved).await;
+        }
+        assert_eq!(moved.read(&format!("{PROTON}/a.sav")).as_deref(), Some(day));
+        assert_eq!(moved.read(&home), None, "no older state beside it");
+        assert_eq!(s.version_count(HADES).await, versions);
+    }
+}
+
+async fn choose_proton(pc: &Cli) {
+    let prefix = pc.home.join("Games/Proton/pfx");
+    let chosen = pc.run(&["choose", HADES, prefix.to_str().unwrap()]).await;
     assert!(chosen.ok, "{}", chosen.stderr);
-    let before = moved.read(&home);
-    wine.save(&home, "day 2");
-    synced(&wine).await;
-    synced(&moved).await;
-    assert_eq!(moved.read(&format!("{PROTON}/a.sav")).as_deref(), Some("day 2"));
-    assert_eq!(moved.read(&home), before);
-    synced(&moved).await;
-    assert_eq!(s.version_count(HADES).await, 2);
+}
+
+/// A file only another prefix's link leads to is outside every prefix, so it was backed up up to
+/// 0.3.23, and has to be from then on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chosen_prefix_does_not_end_the_backup_of_the_homes_save() {
+    for chosen_first in [true, false] {
+        let s = server().await;
+        let pc = two_place_pc(&s, "pc", MANIFEST, true, false).await;
+        let (home, proton) = (format!("{AT_HOME}/a.sav"), format!("{PROTON}/a.sav"));
+        if chosen_first {
+            choose_proton(&pc).await;
+        }
+        pc.save(&home, "home 1");
+        pc.save(&proton, "prefix 1");
+        synced(&pc).await;
+        if !chosen_first {
+            choose_proton(&pc).await;
+        }
+        synced(&pc).await;
+        assert_eq!(s.version_count(HADES).await, 1, "chosen first: {chosen_first}");
+        pc.save(&home, "home 2");
+        synced(&pc).await;
+        pc.save(&proton, "prefix 2");
+        synced(&pc).await;
+        let kept = server_contents(&s, HADES).await;
+        for content in ["home 1", "prefix 1", "home 2", "prefix 2"] {
+            assert!(kept.contains(&content.to_string()), "{chosen_first}: {content}");
+        }
+        assert_eq!(s.version_count(HADES).await, 3, "chosen first: {chosen_first}");
+    }
 }

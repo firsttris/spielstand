@@ -132,7 +132,7 @@ fn extras(disk: Disk<'_>, version: &VersionMeta, places: &[(String, PathBuf)]) -
             .own_prefix(game)
             .is_some_and(|own| real_path(&own) == real_path(p))
     });
-    let elsewhere = |f: &Path| own.is_some_and(|own| prefixes::prefix_of(f).is_some() && !in_prefix(f, own));
+    let elsewhere = |f: &Path| own.is_some_and(|own| prefixes::is_in_another_prefix(f, own));
     // The same save in another real profile of the prefix, or in another Steam library, does not
     // count either (`disk::found`).
     let anchors = disk.scanner.anchors();
@@ -147,7 +147,10 @@ fn extras(disk: Disk<'_>, version: &VersionMeta, places: &[(String, PathBuf)]) -
     let other_copy = |s: &Source| {
         let is_beside = !portable::windows::needs_prefix(&s.portable, &anchors)
             || disk.prefix.is_some_and(|p| in_prefix(&s.path, p));
-        portables.contains(s.portable.as_str()) && is_beside && !is_other_spelling(s)
+        // In the home's documents there is one place for a name. Not the target: here the name means the
+        // prefix's, and the home would keep an older state of the same save.
+        let is_older = documents::folder_of(&s.portable).is_some();
+        portables.contains(s.portable.as_str()) && is_beside && !is_older && !is_other_spelling(s)
     };
     let (sources, _) = disk::sources_of(
         disk.scanner,
@@ -282,7 +285,8 @@ fn swap_in(disk: Disk<'_>, planned: &Planned) -> anyhow::Result<Origins> {
             target.0.display()
         );
     }
-    Ok(Origins::of(&meta.game, &check.sources, check.prefix.as_deref()))
+    let place = check.prefix.as_deref();
+    Ok(Origins::of(disk.scanner, &meta.game, &check.sources, place))
 }
 
 /// Writes `meta` (its package at `blob`) to the disk. The caller has made a version of what is

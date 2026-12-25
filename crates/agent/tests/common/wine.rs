@@ -8,6 +8,10 @@ use spielstand_agent::{engine::FakeScanner, settings::Sources};
 use super::{GAME, Pc, cli::Cli, make_prefix};
 
 pub const MANIFEST: &str = "Hades:\n  files:\n    <winDocuments>/My Games/Hades:\n      tags: [save]\n";
+pub const NATIVE_TOO: &str = "Hades:\n  files:\n    <home>/Documents/My Games/Hades:\n      tags: [save]\n    \
+                          <winDocuments>/My Games/Hades:\n      tags: [save]\n";
+pub const AT_HOME: &str = "Documents/My Games/Hades";
+pub const PROTON: &str = "Games/Proton/pfx/drive_c/users/steamuser/Documents/My Games/Hades";
 pub const PREFIX: &str = "Games/Hades/pfx";
 pub const HADES: &str = "Hades";
 
@@ -25,6 +29,31 @@ pub async fn look_in_games(s: &super::Server) {
         let put = put.json(&serde_json::json!({ "gameFolders": ["~/Games"] }));
         assert!(put.send().await.unwrap().status().is_success());
     }
+}
+
+/// A PC with a prefix of Proton, and with `linked` one of plain Wine as well. With `moved`
+/// the home's documents are a link to another disk.
+pub async fn two_place_pc(s: &super::Server, name: &str, manifest: &str, linked: bool, moved: bool) -> Cli {
+    let pc = Cli::named(s, name, manifest).await;
+    make_prefix(&pc.home.join("Games/Proton/pfx"), &["steamuser"]);
+    if moved {
+        std::fs::create_dir_all(pc.root.join("disk/docs")).unwrap();
+        std::os::unix::fs::symlink(pc.root.join("disk/docs"), pc.home.join("Documents")).unwrap();
+    }
+    std::fs::create_dir_all(pc.home.join("Documents")).unwrap();
+    if linked {
+        make_prefix(&pc.home.join("Games/Plain/pfx"), &["tristan"]);
+        let link = pc.home.join("Games/Plain/pfx/drive_c/users/tristan/Documents");
+        std::os::unix::fs::symlink(pc.home.join("Documents"), link).unwrap();
+    }
+    look_in_games(s).await;
+    assert!(pc.run(&["games"]).await.ok);
+    pc
+}
+
+pub async fn synced(pc: &Cli) {
+    let ran = pc.run(&["sync", HADES]).await;
+    assert!(ran.ok, "{} {}", ran.stdout, ran.stderr);
 }
 
 pub async fn wine_pc(s: &super::Server, name: &str, users: &[&str]) -> Cli {
@@ -136,8 +165,8 @@ pub async fn pc_with_two_places(s: &super::Server, name: &str, plain: bool) -> P
     }
 }
 
-/// Both saves of [`pc_with_two_places`] as an agent up to 0.3.23 backed them up.
-pub async fn back_up_two_places_as_before(pc: &Pc) -> String {
+/// The first `slots` saves of [`pc_with_two_places`] as an agent up to 0.3.23 backed them up.
+pub async fn back_up_two_places_as_before(pc: &Pc, slots: usize) -> String {
     let names = [
         "<home>/Documents/EldenRing/ER0000.sl2",
         "<prefix>/drive_c/users/<user>/Documents/EldenRing/ER0000.sl2",
@@ -146,7 +175,11 @@ pub async fn back_up_two_places_as_before(pc: &Pc) -> String {
         portable: name.into(),
         path: pc.slot_file(slot),
     };
-    record_as_before(pc, names.into_iter().enumerate().map(source).collect()).await
+    record_as_before(
+        pc,
+        names.into_iter().enumerate().take(slots).map(source).collect(),
+    )
+    .await
 }
 
 /// The name in [`Pc::read_slots`] of the file `portable` of a version.
