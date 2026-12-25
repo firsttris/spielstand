@@ -30,7 +30,11 @@ function CoverOptions({
   if (options.data.length === 0)
     return <p className="text-sm text-muted-foreground">{m.cover_no_options()}</p>;
   return (
-    <ul className="grid max-h-80 grid-cols-3 gap-2 overflow-y-auto sm:grid-cols-4" aria-label={hitLabel(hit)}>
+    // -m-1 p-1: the rings around the covers would be cut off where the list scrolls
+    <ul
+      className="-m-1 grid max-h-80 grid-cols-3 gap-2 overflow-y-auto p-1 sm:grid-cols-4"
+      aria-label={hitLabel(hit)}
+    >
       {options.data.map((option, i) => (
         <li key={option.id}>
           <button
