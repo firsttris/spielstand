@@ -113,6 +113,12 @@ enum Place {
     /// In a Wine prefix, where each PC's folder is spelled in its own way.
     #[cfg(unix)]
     Prefix(Older),
+    /// A native version of the game in the home's documents and a Windows one in a prefix that has its
+    /// own, with a file of the same name: slot 0 and slot 1. On the PCs marked here the first is found
+    /// through the link of another prefix. The history begins with both, as an older agent (`agent`)
+    /// or this one saw them.
+    #[cfg(unix)]
+    Two { plain: [bool; 3], agent: bool },
 }
 
 /// What an agent up to 0.3.23 and plain Wine left on the PCs with a prefix.
@@ -287,7 +293,7 @@ impl World {
         };
         for slot in 0..SLOTS {
             let file = self.pcs[p].slot_file(slot);
-            let name = file.file_name().unwrap().to_string_lossy().into_owned();
+            let name = format!("ER000{slot}.sl2");
             // Whatever is there and was not looked at yet is erased, as in `replace`.
             self.replace(p, slot, state.get(&name).map_or("", String::as_str), false);
             if !state.contains_key(&name) {
@@ -440,15 +446,15 @@ impl World {
             Some((id, ..)) => files_of(&self.server, &id).await,
             None => BTreeMap::new(),
         };
-        let expected: BTreeMap<&str, &String> = head
+        let expected: BTreeMap<String, String> = head
             .iter()
-            .map(|(path, sha)| (path.rsplit('/').next().unwrap(), sha))
+            .map(|(path, sha)| (slot_name(path), sha.clone()))
             .collect();
-        let hashes: BTreeMap<&str, String> = after
+        let hashes: BTreeMap<String, String> = after
             .iter()
-            .map(|(name, content)| (name.as_str(), sha256_hex(content.as_bytes())))
+            .map(|(name, content)| (name.clone(), sha256_hex(content.as_bytes())))
             .collect();
-        match hashes.iter().map(|(n, h)| (*n, h)).eq(expected) {
+        match hashes == expected {
             true => Ok(()),
             false => Err("which is not the head".into()),
         }
@@ -494,12 +500,21 @@ async fn start_in_step(w: &mut World, place: Place) -> Result<(), String> {
 
 #[cfg(unix)]
 fn is_from_older_agent(place: Place) -> bool {
-    matches!(place, Place::Prefix(older) if older.agent)
+    match place {
+        Place::Home => false,
+        Place::Prefix(older) => older.agent,
+        Place::Two { agent, .. } => agent,
+    }
 }
 
 /// The start on `pc`, as an older agent sent it.
 #[cfg(unix)]
 async fn as_older_agent(pc: &Pc, place: Place) {
+    if matches!(place, Place::Two { .. }) {
+        common::wine::back_up_two_places_as_before(pc).await;
+        pc.agent.flush().await.unwrap();
+        return;
+    }
     let below = match place {
         Place::Prefix(older) if older.linked[0] => "<home>/Dokumente",
         _ => "<prefix>/drive_c/users/<user>/Documents",
@@ -509,7 +524,7 @@ async fn as_older_agent(pc: &Pc, place: Place) {
 }
 
 #[cfg(unix)]
-use common::wine::forget_names;
+use common::wine::{forget_names, slot_name};
 
 #[cfg(not(unix))]
 fn is_from_older_agent(_: Place) -> bool {
@@ -518,6 +533,11 @@ fn is_from_older_agent(_: Place) -> bool {
 
 #[cfg(not(unix))]
 async fn as_older_agent(_: &Pc, _: Place) {}
+
+#[cfg(not(unix))]
+fn slot_name(portable: &str) -> String {
+    portable.rsplit('/').next().unwrap().to_string()
+}
 
 #[cfg(not(unix))]
 async fn forget_names(_: &Pc) {}
@@ -594,7 +614,7 @@ async fn power_cut(
     let old = old.filter(|_| unsettled.is_empty());
     for slot in (0..SLOTS).filter(|slot| old.is_some_and(|old| old[*slot])) {
         let file = w.pcs[p].slot_file(slot);
-        let name = file.file_name().unwrap().to_string_lossy().to_string();
+        let name = format!("ER000{slot}.sl2");
         match found.get(&name) {
             Some(content) => std::fs::write(file, content).unwrap(),
             None => drop(std::fs::remove_file(file)),
@@ -624,9 +644,7 @@ async fn version_with(s: &common::Server, slots: &Slots) -> Option<String> {
     let taken = versions.filter(|v| v["meta"]["mergedFrom"].is_null());
     for id in taken.filter_map(|v| v["meta"]["id"].as_str()) {
         let files = files_of(s, id).await.into_iter();
-        let by_name: Slots = files
-            .map(|(path, sha)| (path.rsplit('/').next().unwrap().to_string(), sha))
-            .collect();
+        let by_name: Slots = files.map(|(path, sha)| (slot_name(&path), sha)).collect();
         if by_name == wanted {
             return Some(id.to_string());
         }
@@ -681,6 +699,8 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>, place: Place) -> R
                 }
                 pc
             }
+            #[cfg(unix)]
+            Place::Two { plain, .. } => common::wine::pc_with_two_places(&s, &name, plain[i]).await,
         });
     }
     if run == Run::Backup {
@@ -1366,6 +1386,22 @@ proptest! {
     ) {
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let result = runtime.block_on(run(mode, n, in_step, ops, Place::Prefix(Older { linked, agent })));
+        prop_assert!(result.is_ok(), "{}", result.unwrap_err());
+    }
+}
+
+#[cfg(unix)]
+proptest! {
+    #![proptest_config(ProptestConfig { cases: cases().div_ceil(3), max_shrink_iters: 200, ..ProptestConfig::default() })]
+
+    /// The same, for a game that saves in the home's documents and in those of a prefix.
+    #[test]
+    fn nor_where_a_game_has_saves_in_two_places(
+        (mode, n, _, ops) in scenario(),
+        (plain, agent) in any::<([bool; 3], bool)>(),
+    ) {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let result = runtime.block_on(run(mode, n, true, ops, Place::Two { plain, agent }));
         prop_assert!(result.is_ok(), "{}", result.unwrap_err());
     }
 }
