@@ -369,16 +369,23 @@ impl World {
         step(self.agent(p, process))
             .await
             .map_err(|e| format!("{label}: {e}"))?;
-        self.unobserved[p] = Default::default();
         // What half a load brought is in the version it came from, for as long as that is kept.
         let halfway = self.halfway[p].as_ref() == Some(&before);
         // Without the server the agent cannot know that a state it had sent is gone there.
         let died_settling = self.died_settling.take();
-        let asked = self.online[p] && !died_settling.is_some_and(|died| died.load(Ordering::SeqCst));
+        let died_settling = died_settling.is_some_and(|died| died.load(Ordering::SeqCst));
+        if !died_settling {
+            self.unobserved[p] = Default::default();
+        }
+        let asked = self.online[p] && !died_settling;
         let unaware = !asked && self.only_here[p].as_ref() == Some(&before);
         // Nor what retention took; and in sync mode a PC that is behind only leaves it.
         let left = (!self.online[p] || self.run == Run::Sync) && self.let_go[p].as_ref() == Some(&before);
-        for content in before.values().filter(|_| !halfway && !unaware && !left) {
+        // Nor did an agent that died before it looked see what is there.
+        for content in before
+            .values()
+            .filter(|_| !halfway && !unaware && !left && !died_settling)
+        {
             if !self.written.contains(content) {
                 self.written.push(content.clone());
             }
@@ -917,9 +924,36 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>, place: Place) -> R
     Ok(())
 }
 
+/// A version in the trash that holds exactly `slots`: any PC and the web UI can still have it.
+async fn trashed_with(s: &common::Server, slots: &Slots) -> Option<String> {
+    let rows: Vec<(String, String)> =
+        sqlx::query_as("SELECT id, files_json FROM versions WHERE deleted_at IS NOT NULL")
+            .fetch_all(&s.state.db)
+            .await
+            .unwrap();
+    let wanted: BTreeSet<(&str, String)> = slots
+        .iter()
+        .map(|(name, content)| (name.as_str(), sha256_hex(content.as_bytes())))
+        .collect();
+    let holds_them = |files: &str| {
+        let files: Vec<FileEntry> = serde_json::from_str(files).unwrap();
+        let held = files
+            .iter()
+            .map(|f| (f.path.rsplit('/').next().unwrap(), f.sha256.clone()));
+        held.collect::<BTreeSet<_>>() == wanted
+    };
+    rows.into_iter()
+        .find(|(_, files)| holds_them(files))
+        .map(|(id, _)| id)
+}
+
 /// `slots` are a version, and the current state grew from it or no branch that waits for a choice did.
 async fn is_settled(s: &common::Server, slots: &Slots) -> bool {
-    let Some(id) = version_with(s, slots).await else {
+    let live = version_with(s, slots).await;
+    let Some(id) = (match live {
+        None => trashed_with(s, slots).await,
+        live => live,
+    }) else {
         return false;
     };
     let grew_from = async |version: &str| {
@@ -1397,4 +1431,39 @@ async fn a_pc_follows_the_choice_about_a_state_only_it_had() {
     let first = run(Run::Sync, 2, true, sent_again_by_another_pc, Place::Home).await;
     let second = run(Run::Sync, 3, true, sent_again_by_itself, Place::Home).await;
     assert_eq!((first, second), (Ok(()), Ok(())));
+}
+
+/// The state of the first PC is only in the trash of the rebuilt server when a person chooses against
+/// what grew from it.
+#[tokio::test]
+async fn a_pc_follows_the_choice_about_a_state_in_the_trash() {
+    use Op::*;
+    let ops = vec![
+        Play(0, Choice::Mine, 0, false),
+        Mirror,
+        PlayAway(0, 0),
+        Play(1, Choice::Theirs, 1, true),
+        Rebuild,
+        PlayAway(1, 1),
+        Retention(false),
+        OpenChooser,
+        Choose(2),
+    ];
+    assert_eq!(run(Run::Sync, 3, false, ops, Place::Home).await, Ok(()));
+}
+
+/// The power goes twice, the second time before the agent looked; then another program replaces what
+/// it never saw.
+#[tokio::test]
+async fn what_no_agent_saw_need_not_be_a_version() {
+    use Op::*;
+    let ops = vec![
+        PowerCut(1, 0, Process::Service, Some([false, false])),
+        Toggle(1),
+        Play(0, Choice::Mine, 0, false),
+        Retention(false),
+        PowerCut(1, 0, Process::Service, None),
+        PutBack(1, 27),
+    ];
+    assert_eq!(run(Run::Sync, 2, true, ops, Place::Home).await, Ok(()));
 }
