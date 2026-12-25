@@ -88,6 +88,7 @@
   "custom_editing": "{game} bearbeiten",
   "custom_empty": "Noch keine eigenen Spiele. Ein PC schlägt eines mit spielstand-agent custom add vor, zum Beispiel aus Claude Code (spielstand-agent skill install).",
   "custom_everywhere": "Alle PCs",
+  "custom_changed": "Der Vorschlag hat sich inzwischen geändert. Sieh dir die Pfade an und wähle erneut.",
   "custom_extends": "Ergänzt ein bekanntes Spiel",
   "custom_kind": "Art",
   "custom_kind_extend": "Ergänzt ein Spiel des Manifests",

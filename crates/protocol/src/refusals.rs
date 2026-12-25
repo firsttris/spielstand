@@ -7,3 +7,5 @@ pub const KNOWN_GAME: &str =
     "a device proposes only games that are not known yet; places for a known game are added in the web UI";
 /// The head or the open branches changed after the web UI showed them.
 pub const CHANGED: &str = "the game's state changed since it was shown; look again";
+/// A device changed its proposal, or it was taken over, after the web UI showed it.
+pub const PROPOSAL_CHANGED: &str = "the custom game changed since it was shown; look again";

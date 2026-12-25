@@ -132,6 +132,8 @@ export const api = {
   customGames: () => call<CustomGameRow[]>("GET", "/api/custom-games"),
   /** Adds or changes a custom game for every device (a device's proposal is taken over). */
   putCustomGame: (game: CustomGame) => call<CustomGame>("PUT", "/api/custom-games", game),
-  takeOverCustomGame: (name: string) => call<void>("POST", `/api/custom-games/${enc(name)}/take-over`),
+  /** `changedAt`: the proposal the page showed; the server refuses if it changed since. */
+  takeOverCustomGame: ({ game, changedAt }: CustomGameRow) =>
+    call<void>("POST", `/api/custom-games/${enc(game.name)}/take-over`, { changedAt }),
   removeCustomGame: (name: string) => call<void>("DELETE", `/api/custom-games/${enc(name)}`),
 };

@@ -261,12 +261,7 @@ async fn a_proposed_custom_game_stays_on_its_pc_until_it_is_taken_over() {
     assert!(!deck.agent.games_to_follow().await.contains(&GAME.to_string()));
     assert_eq!(deck.read_save(), None, "nothing reached the deck");
 
-    let res = s
-        .admin(reqwest::Method::POST, "/api/custom-games/Elden%20Ring/take-over")
-        .send()
-        .await
-        .unwrap();
-    assert!(res.status().is_success());
+    s.take_over(GAME).await;
     desktop.agent.refresh_settings().await;
     assert_eq!(desktop.agent.effective_mode(GAME).0, SaveMode::Sync);
 }

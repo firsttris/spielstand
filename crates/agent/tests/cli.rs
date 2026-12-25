@@ -85,12 +85,7 @@ async fn an_assistant_tries_a_custom_game_out_and_proposes_it_for_this_pc() {
         "only backed up until taken over"
     );
 
-    let res = server
-        .admin(reqwest::Method::POST, "/api/custom-games/Indie%20Game/take-over")
-        .send()
-        .await
-        .unwrap();
-    assert!(res.status().is_success());
+    server.take_over("Indie Game").await;
     let explained = cli.run(&["explain", "Indie Game", "--json"]).await;
     assert!(explained.ok, "{}", explained.stderr);
     let explained = explained.json();

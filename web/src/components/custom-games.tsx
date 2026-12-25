@@ -11,6 +11,7 @@ import { ErrorNote } from "@/components/ui/error-note";
 import { Skeleton } from "@/components/ui/misc";
 import { PathText } from "@/components/ui/path-text";
 import { api } from "@/lib/api";
+import { otherError, stateChanged } from "@/lib/seen";
 import { m } from "@/paraglide/messages";
 
 /** One custom game: where it is in effect, its paths, and what can be done with it. */
@@ -26,8 +27,8 @@ function CustomGameItem({
   const client = useQueryClient();
   const refresh = () => client.invalidateQueries({ queryKey: ["customGames"] });
   const takeOver = useMutation({
-    mutationFn: () => api.takeOverCustomGame(row.game.name),
-    onSuccess: refresh,
+    mutationFn: () => api.takeOverCustomGame(row),
+    onSettled: refresh,
   });
   const remove = useMutation({
     mutationFn: () => api.removeCustomGame(row.game.name),
@@ -36,7 +37,7 @@ function CustomGameItem({
       return refresh();
     },
   });
-  const error = takeOver.error ?? remove.error;
+  const error = otherError(takeOver.error) ?? remove.error;
   return (
     <li
       className="flex flex-col gap-2 border-t border-border/50 py-3 first:border-0"
@@ -77,6 +78,11 @@ function CustomGameItem({
           </li>
         ))}
       </ul>
+      {row.proposedBy && stateChanged(takeOver.error) && (
+        <p role="alert" className="text-sm text-info">
+          {m.custom_changed()}
+        </p>
+      )}
       <ErrorNote error={error} />
     </li>
   );

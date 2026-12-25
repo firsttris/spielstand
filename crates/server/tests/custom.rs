@@ -32,6 +32,14 @@ async fn propose(s: &TestServer, a: &TestAgent, game: &Value) -> reqwest::Respon
         .unwrap()
 }
 
+async fn take_over(s: &TestServer, shown: &CustomGameRow) -> reqwest::Response {
+    s.admin(Method::POST, "/api/custom-games/Indie%20Game/take-over")
+        .json(&json!({ "changedAt": shown.changed_at }))
+        .send()
+        .await
+        .unwrap()
+}
+
 async fn rows(s: &TestServer) -> Vec<CustomGameRow> {
     s.admin(Method::GET, "/api/custom-games")
         .send()
@@ -72,12 +80,7 @@ async fn a_proposal_is_in_effect_only_on_its_device_until_it_is_taken_over() {
         .unwrap();
     assert_eq!(res.status(), StatusCode::CONFLICT);
 
-    let res = s
-        .admin(Method::POST, "/api/custom-games/Indie%20Game/take-over")
-        .send()
-        .await
-        .unwrap();
-    assert!(res.status().is_success());
+    assert!(take_over(&s, &listed[0]).await.status().is_success());
     let on_deck = settings(&s, &deck).await;
     assert_eq!(on_deck.custom_games.len(), 1, "taken over: on every device");
     assert!(on_deck.proposed_games.is_empty());
@@ -109,6 +112,40 @@ async fn a_proposal_is_in_effect_only_on_its_device_until_it_is_taken_over() {
         .filter(|a| a["kind"] == "customGameChanged")
         .count();
     assert_eq!(changes, 3, "proposed, taken over, removed");
+}
+
+#[tokio::test]
+async fn only_the_proposal_the_page_showed_is_taken_over() {
+    let s = start().await;
+    let desktop = s.pair("desktop").await;
+    let deck = s.pair("deck").await;
+    propose(&s, &desktop, &indie("<xdgData>/Indie")).await;
+    let shown = rows(&s).await.remove(0);
+    // `changedAt` counts milliseconds.
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    let res = propose(&s, &desktop, &indie("<xdgData>/Elsewhere")).await;
+    assert!(res.status().is_success());
+
+    let res = take_over(&s, &shown).await;
+    assert_eq!(res.status(), StatusCode::CONFLICT);
+    assert_eq!(res.json::<Value>().await.unwrap()["code"], "stateChanged");
+    assert!(settings(&s, &deck).await.custom_games.is_empty(), "nobody saw it");
+
+    let shown = rows(&s).await.remove(0);
+    assert!(take_over(&s, &shown).await.status().is_success());
+    assert_eq!(
+        settings(&s, &deck).await.custom_games[0].files,
+        ["<xdgData>/Elsewhere"]
+    );
+    let res = s
+        .agent(&desktop, Method::DELETE, &paths::custom_game(INDIE))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::CONFLICT, "every device's now");
+    let removed = s.admin(Method::DELETE, "/api/custom-games/Indie%20Game").send();
+    assert!(removed.await.unwrap().status().is_success());
+    assert_eq!(take_over(&s, &shown).await.status(), StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]

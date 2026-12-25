@@ -144,7 +144,8 @@ docker/       the image: server, agent binaries, rclone
 - **Custom games** (`core/src/custom.rs` checks the paths, `server/src/custom_games.rs` stores them):
   a device's proposal goes only into that device's `AgentSettings` and is backed up only there until
   the web UI takes it over; a device proposes only names nobody knows yet (`custom_games::is_new`),
-  so its versions reach no other device. `disk.rs` and `write.rs` never read or write a file in the folders for
+  so its versions reach no other device. Taking over sends back the `changedAt` the page showed, so a proposal
+  changed since is refused. `disk.rs` and `write.rs` never read or write a file in the folders for
   keys and passwords (`custom::is_protected_file`), whatever path or version names it. The agent adds them to Ludusavi's manifest (`Scanner::set_custom_games`).
 - **The command line** for people and assistants: `agent/src/inspect.rs` (what `games` and
   `explain` show), `custom.rs` (try out, propose), `choices.rs` (prefix, back up only), `text/` (the

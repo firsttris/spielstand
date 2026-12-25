@@ -33,7 +33,7 @@ shared! {
         /// Changing it: the current one was not given right.
         PasswordWrong,
         AlreadySetUp,
-        /// The head or the open branches changed after the web UI showed them.
+        /// The head, the open branches or a proposed custom game changed after the web UI showed them.
         StateChanged,
         DeviceOffline,
         /// Another device already has the name.

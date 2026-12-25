@@ -68,6 +68,9 @@ const server = {
 const answer = (path: string): unknown => {
   switch (path) {
     case "/api/session":
+  mirror,
+  /** The code the server refuses changes with. */
+  refusal: undefined as string | undefined,
       return { setupRequired: false, loggedIn: true };
     case "/api/overview":
       return { devices: 1, devicesOnline: 1, games: 1, versions: 1, version: "1.0.0", mirror };
@@ -96,12 +99,15 @@ beforeEach(() => {
       server.sent.push({ method, url, body: body && JSON.parse(String(body)) });
       await new Promise((done) => setTimeout(done, server.slow));
     }
+  Object.assign(server, { mirror, refusal: undefined });
     return new Response(JSON.stringify(answer(url.split("?")[0] ?? url)), {
       headers: { "content-type": "application/json" },
     });
   });
 });
 
+      if (server.refusal)
+        return new Response(JSON.stringify({ error: "no", code: server.refusal }), { status: 409 });
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -212,6 +218,43 @@ it("a device's card names the game it plays, not its id", async () => {
   await open("/devices");
   expect(main()).toContain("Zelda");
   expect(main()).not.toContain(id);
+it("the sidebar says that the mirror failed, also when nothing waits", async () => {
+  server.mirror = { ...mirror, lastError: "no quota" };
+  await open("/games");
+  const sidebar = screen.getByRole("complementary").textContent;
+  expect(sidebar).toMatch(/Spiegel: Fehler|mirror: error/);
+  expect(sidebar).not.toMatch(/Spiegel aktuell|mirror current/);
+});
+
+describe("a proposed custom game", () => {
+  const item = () => screen.getByRole("listitem", { name: "Tiny Farm" });
+  const takeOver = async () => {
+    fireEvent.click(within(item()).getByRole("button", { name: /Für alle PCs übernehmen|Take over/ }));
+    await wait(100);
+  };
+
+  it("is taken over as it was shown, and shown anew when it changed", async () => {
+    server.custom = [custom("Tiny Farm", "Deck")];
+    await open("/settings?tab=games");
+    server.custom = [{ ...custom("Tiny Farm", "Deck"), changedAt: "2026-12-23T00:00:00Z" }].map((row) => ({
+      ...row,
+      game: { ...row.game, files: ["<home>/other"] },
+    }));
+    server.refusal = "stateChanged";
+    await takeOver();
+    expect(server.sent[0]).toMatchObject({
+      url: "/api/custom-games/Tiny%20Farm/take-over",
+      body: { changedAt: NOW.toISOString() },
+    });
+    expect(within(item()).getByRole("alert").textContent).toMatch(/inzwischen geändert|has changed/);
+    expect(within(item()).getByTitle("<home>/other")).toBeTruthy();
+    server.refusal = undefined;
+    await takeOver();
+    expect(server.sent[1]?.body).toEqual({ changedAt: "2026-12-23T00:00:00Z" });
+    expect(within(item()).queryByRole("alert")).toBeNull();
+  });
+});
+
 });
 
 describe("editing a custom game", () => {
