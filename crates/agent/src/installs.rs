@@ -8,7 +8,7 @@ use std::{
     time::SystemTime,
 };
 
-use ludusavi::resource::config::Root;
+use ludusavi::resource::{config::Root, manifest::Store};
 
 /// When the places a launcher scan reads last changed, in order.
 pub type Fingerprint = Vec<(PathBuf, Option<SystemTime>)>;
@@ -79,6 +79,17 @@ fn of(root: &Root) -> Fingerprint {
     }
 }
 
+/// When Steam last wrote the non-Steam games of each of its accounts here.
+pub fn shortcuts_written(roots: &[Root]) -> Fingerprint {
+    roots
+        .iter()
+        .filter(|root| root.store() == Store::Steam)
+        .filter_map(|root| root.path().as_std_path_buf().ok())
+        .flat_map(|steam| folders_in(&steam.join("userdata")))
+        .map(|(account, _)| modified(account.join("config/shortcuts.vdf")))
+        .collect()
+}
+
 /// The fingerprint of all `roots`.
 pub fn fingerprint(roots: &[Root]) -> Fingerprint {
     roots
@@ -90,8 +101,6 @@ pub fn fingerprint(roots: &[Root]) -> Fingerprint {
 
 #[cfg(test)]
 mod tests {
-    use ludusavi::resource::manifest::Store;
-
     use super::*;
 
     #[test]

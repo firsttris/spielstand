@@ -181,7 +181,7 @@ impl Scanner for Ludusavi {
     }
 
     fn is_shortcut(&self, game: &str) -> bool {
-        self.steam_shortcuts.get(game).is_some()
+        self.steam_shortcuts.get().get(game).is_some()
     }
 
     fn in_manifest(&self, game: &str) -> bool {

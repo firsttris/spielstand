@@ -18,7 +18,7 @@ use ludusavi::{
         config::{self, Config, Integration, Root},
         manifest::{Game, Manifest, Store},
     },
-    scan::{Launchers, SteamShortcuts, TitleFinder},
+    scan::{Launchers, TitleFinder},
 };
 use spielstand_protocol::CustomGame;
 
@@ -27,11 +27,13 @@ mod idle;
 mod manifest;
 mod scan;
 mod scanner;
+mod shortcuts;
 pub use fake::{Dies, FakeScanner};
 pub use manifest::Download;
 pub use scanner::{ScanPass, Scanner, normalize_title};
 
 use idle::only_when_idle;
+use shortcuts::Shortcuts;
 
 use crate::{
     installs::{self, Fingerprint},
@@ -93,7 +95,7 @@ pub struct Ludusavi {
     downloads: bool,
     known: RwLock<Arc<Known>>,
     app_dir: StrictPath,
-    steam_shortcuts: SteamShortcuts,
+    steam_shortcuts: Shortcuts,
     /// The launcher scan, and what it read then (see `installs`).
     launchers: Mutex<Option<(Fingerprint, Arc<Launchers>)>>,
     /// Held while the launchers are scanned, so that it happens once at a time; never together
@@ -148,7 +150,11 @@ impl Ludusavi {
 
     pub fn with(config: Config, manifest: Manifest, app_dir: StrictPath) -> Self {
         let title_finder = TitleFinder::new(&config, &manifest, Default::default());
-        let steam_shortcuts = SteamShortcuts::scan(&title_finder);
+        let steam_shortcuts = Shortcuts::default();
+        steam_shortcuts.read(
+            installs::shortcuts_written(&config.expanded_roots()),
+            &title_finder,
+        );
         let steam_ids = manifest.map_steam_ids_to_names();
         let known = Known {
             manifest: manifest.clone(),
@@ -258,9 +264,15 @@ impl Ludusavi {
         launchers
     }
 
-    /// Forgets the launcher scan when a launcher installed or removed a game since.
+    /// Forgets the launcher scan when a launcher installed or removed a game since, and reads Steam's
+    /// non-Steam games again when Steam wrote them.
     fn notice_installs(&self) {
         self.later_roots.look();
+        let written = installs::shortcuts_written(&self.found_roots());
+        if self.steam_shortcuts.is_older_than(&written) {
+            self.steam_shortcuts.read(written, &self.known().title_finder);
+            self.places.forget();
+        }
         let read = installs::fingerprint(&self.launcher_roots());
         let stale = self
             .launchers
@@ -319,7 +331,7 @@ impl Ludusavi {
             launchers: &self.launchers(),
             filter: &self.config.backup.filter,
             ignored: &self.config.backup.toggled_paths,
-            steam_shortcuts: &self.steam_shortcuts,
+            steam_shortcuts: &self.steam_shortcuts.get(),
             wine: &wine,
             listings,
         })
@@ -335,6 +347,8 @@ impl Ludusavi {
             manifest.add_custom_game(to_ludusavi(game));
         }
         let title_finder = TitleFinder::new(&self.config, &manifest, Default::default());
+        let written = installs::shortcuts_written(&self.found_roots());
+        self.steam_shortcuts.read(written, &title_finder);
         *self.known.write().unwrap() = Arc::new(Known {
             manifest,
             title_finder,

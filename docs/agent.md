@@ -48,8 +48,8 @@ exist (a Steam game only where its id is in `compatdata` and `userdata`, a Wine 
 prefixes that have its first folder), and never in fewer places than Ludusavi itself would. It runs
 at most every 6 hours, also across restarts and updates, not at the 6 hours while a game it knows
 runs, and when the game folders, custom games or prefix choices change in the web UI. Which games
-the launchers have installed is read again when a launcher installs or removes one (looked at every
-10 minutes), so a newly installed game counts as running the first time it is started. Catching up rests between the
+the launchers have installed is read again when a launcher installs or removes one or Steam's non-Steam
+games change (looked at every 10 minutes), so a newly installed game counts as running the first time it is started. Catching up rests between the
 games and reads only the save files that changed since it last read them (and each once a day).
 Reports and the save watcher go by the places the last look at a game's saves found. The agent
 connects first, so the web UI shows it online with its version right away, also during that scan.
