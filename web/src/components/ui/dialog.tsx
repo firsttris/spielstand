@@ -24,13 +24,16 @@ export function DialogContent({
       <DialogPrimitive.Overlay className={cn("fixed inset-0 z-50", overlay)} />
       <DialogPrimitive.Content
         className={cn(
-          "fixed top-1/2 left-1/2 z-50 grid w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl border bg-card p-6 shadow-lg",
+          "fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col rounded-xl border bg-card shadow-lg",
           className,
         )}
         {...props}
       >
-        <InDialog value={true}>{children}</InDialog>
-        <DialogPrimitive.Close className="absolute top-3 right-3 inline-flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring">
+        {/* Only this scrolls, the close button stays. relative: sr-only texts are absolute. */}
+        <div className="relative grid gap-4 overflow-y-auto p-6">
+          <InDialog value={true}>{children}</InDialog>
+        </div>
+        <DialogPrimitive.Close className="absolute top-3 right-3 bg-card inline-flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring">
           <XIcon className="size-4" />
           <span className="sr-only">{m.close()}</span>
         </DialogPrimitive.Close>

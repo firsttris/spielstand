@@ -23,7 +23,7 @@ const answers: { status: StatusAnswer; answer: unknown; sync: unknown } = {
           game: "Hades",
           title: null,
           mineAt: null,
-          theirs: { device: "1", deviceName: "Office", createdAt: "2026-12-24T19:00:00Z" },
+          theirs: { id: "v2", device: "1", deviceName: "Office", createdAt: "2026-12-24T19:00:00Z" },
         },
       ],
     },
@@ -104,10 +104,27 @@ test("a conflict is answered only after a question", async () => {
   expect(question?.props.strDescription).toContain("stays a version");
   await act(async () => question?.props.onOK());
   expect(calls.slice(1)).toEqual([
-    ["answer", "en", "Hades", "theirs"],
+    ["answer", "en", "Hades", "theirs", "v2"],
     ["status", "en"],
   ]);
   expect(toasts).toEqual(["Done"]);
+});
+
+test("an answer about a state that is no longer the current one shows the new one", async () => {
+  const { act, press } = await open();
+  const { status } = answers.status;
+  if (!status) throw new Error("no status");
+  await press("Load the state of Office");
+  const changed = "Hades: another state is the current one by now";
+  answers.answer = { ok: false, problem: "failed", text: changed };
+  const [conflict] = status.conflicts;
+  if (!conflict) throw new Error("no conflict");
+  const theirs = { ...conflict.theirs, id: "v3", deviceName: "Laptop" };
+  answers.status = { ...answers.status, status: { ...status, conflicts: [{ ...conflict, theirs }] } };
+  await act(async () => modals.at(-1)?.props.onOK());
+  expect(calls.at(-2)).toEqual(["answer", "en", "Hades", "theirs", "v2"]);
+  expect(toasts.at(-1)).toBe(changed);
+  expect(document.body.textContent).toContain("Load the state of Laptop");
 });
 
 test("a sync that fails says why", async () => {

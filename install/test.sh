@@ -40,6 +40,17 @@ install() {
 }
 devices() { api "$URL/api/devices" | grep -o '"name":"install-test"' | wc -l; }
 
+# A download cut off anywhere does nothing, not even make a folder.
+curl -fsS "$URL/install.sh" >"$WORK/install.sh"
+SIZE="$(wc -c <"$WORK/install.sh")"
+for PART in 25 50 75 90 99; do
+  mkdir "$WORK/cut"
+  head -c "$((SIZE * PART / 100))" "$WORK/install.sh" |
+    HOME="$WORK/cut" XDG_CONFIG_HOME="$WORK/cut/.config" SPIELSTAND_NO_SYSTEMD=1 SPIELSTAND_NAME=cut \
+      sh -s -- "$CODE" >/dev/null 2>&1 || true
+  rmdir "$WORK/cut" || { echo "a script cut off at $PART % did something" >&2; exit 1; }
+done
+
 # The script and the agent speak the session's language.
 OUT="$(install env SPIELSTAND_NAME="install-test" LC_ALL=de_DE.UTF-8)"
 case "$OUT" in *'"install-test" ist gekoppelt.'*Fertig:*) ;; *) echo "not in German: $OUT" >&2; exit 1 ;; esac

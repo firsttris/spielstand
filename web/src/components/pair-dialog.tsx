@@ -1,5 +1,5 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { skipToken, useMutation, useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { ErrorNote } from "@/components/ui/error-note";
@@ -51,30 +51,27 @@ function InstallCommand({
   );
 }
 
-/** Shows the one-line install command and waits until the new device shows up. */
+/** Shows the one-line install command and waits until a device was paired with its code. */
 export function PairDialog({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
-  const known = useRef<Set<string>>(new Set());
   const code = useMutation({ mutationFn: api.pairCode });
-  const devices = useQuery({
-    queryKey: ["devices"],
-    queryFn: api.devices,
-    ...live(open ? 2_000 : 10_000),
+  const shown = code.data?.code;
+  // The server says what became of this code: the list of devices looks the same after one that is
+  // in it already paired again.
+  const state = useQuery({
+    queryKey: ["pairCode", shown],
+    queryFn: shown === undefined ? skipToken : () => api.pairCodeState(shown),
+    enabled: open,
+    ...live(2_000),
   });
-  const fresh = (devices.data ?? []).find((d) => !known.current.has(d.id));
-  const { mutate } = code;
-
-  // Only when the dialog opens: snapshot the devices known before pairing.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: devices are read once on open
-  useEffect(() => {
-    if (open) {
-      known.current = new Set((devices.data ?? []).map((d) => d.id));
-      mutate();
-    }
-  }, [open, mutate]);
+  const paired = state.data?.paired;
+  const change = (next: boolean) => {
+    setOpen(next);
+    if (next) code.mutate();
+  };
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={change}>
       <DialogTrigger asChild>{children}</DialogTrigger>
       <DialogContent className="max-w-2xl">
         <DialogTitle>{m.pair_title()}</DialogTitle>
@@ -103,9 +100,9 @@ export function PairDialog({ children }: { children: React.ReactNode }) {
         </Tabs>
         <ErrorNote error={code.error} />
         <div role="status">
-          {fresh ? (
+          {paired ? (
             <p className="flex items-center gap-2 text-sm text-success">
-              <Dot className="bg-success" /> {m.pair_done({ device: fresh.name })}
+              <Dot className="bg-success" /> {m.pair_done({ device: paired })}
             </p>
           ) : (
             <p className="flex items-center gap-2 text-[13px] text-muted-foreground">

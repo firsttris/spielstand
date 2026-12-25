@@ -105,7 +105,8 @@ it has, then writes the version.
 The page keeps the version and the PC it shows, or that you chose, while PCs upload, connect and
 disconnect, so a click never loads another version or on another PC. Nothing can be loaded on a PC
 that is offline or plays the game right now: *Load this version* is then disabled and the page says
-why. The server refuses it too, before anything changes, if the game was started a moment ago. The files the load replaces, adds or removes are listed, the ones that stay the same are folded into one line.
+why. The server refuses it too, before anything changes, if the game was started a moment ago. The files the load replaces, adds or removes on that PC are listed, the ones that stay the same are folded
+into one line. If it is not known what the PC has (a save it never synced), the page says so.
 
 Loading means *continue from here*: the loaded version becomes the current state, so what you
 play next builds on it. If a PC uploaded a new state after the page was shown, nothing is loaded
@@ -148,7 +149,11 @@ Two ways back to an older state are meant, and work as before:
 If you play on from an older save that another program put back while the PC was offline, the page
 asks as well: both states are kept, neither replaces the other on its own.
 
-The alert offers to load the newer state back onto that PC, or to dismiss it. It goes away on its
+The alert offers to load the newer state back onto that PC, or to dismiss it. If the current state
+builds on the newer one, because another PC played on from it, that PC gets the current state instead.
+Otherwise the newer state becomes the current one, as with any [version you load](#loading-a-version);
+the page asks first if that takes the place of a state that does not build on it, or settles an open
+conflict. The alert goes away on its
 own once the PC holds the newer state again, or a state built on it.
 
 ![An older save over a newer one](screenshots/overwritten.png)

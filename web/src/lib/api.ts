@@ -16,6 +16,7 @@ import type { NotifyStatus } from "@/bindings/NotifyStatus";
 import type { NotifyTarget } from "@/bindings/NotifyTarget";
 import type { Overview } from "@/bindings/Overview";
 import type { PairCode } from "@/bindings/PairCode";
+import type { PairCodeState } from "@/bindings/PairCodeState";
 import type { SaveMode } from "@/bindings/SaveMode";
 import type { SeenState } from "@/bindings/SeenState";
 import type { ServerSettings } from "@/bindings/ServerSettings";
@@ -112,6 +113,8 @@ export const api = {
   renameDevice: (id: string, name: string) => call<void>("PUT", `/api/devices/${enc(id)}/name`, { name }),
   updateDevice: (id: string) => call<void>("POST", `/api/devices/${enc(id)}/update`),
   pairCode: () => call<PairCode>("POST", "/api/pair-codes"),
+  /** Whether a device was paired with the code by now. */
+  pairCodeState: (code: string) => call<PairCodeState>("GET", `/api/pair-codes/${enc(code)}`),
   activity: (limit = 50) => call<Activity[]>("GET", `/api/activity?limit=${limit}`),
   importLudusavi: (source: string) => call<ImportReport>("POST", "/api/import", { source }),
   settings: () => call<ServerSettings>("GET", "/api/settings"),
@@ -129,6 +132,8 @@ export const api = {
   customGames: () => call<CustomGameRow[]>("GET", "/api/custom-games"),
   /** Adds or changes a custom game for every device (a device's proposal is taken over). */
   putCustomGame: (game: CustomGame) => call<CustomGame>("PUT", "/api/custom-games", game),
-  takeOverCustomGame: (name: string) => call<void>("POST", `/api/custom-games/${enc(name)}/take-over`),
+  /** `changedAt`: the proposal the page showed; the server refuses if it changed since. */
+  takeOverCustomGame: ({ game, changedAt }: CustomGameRow) =>
+    call<void>("POST", `/api/custom-games/${enc(game.name)}/take-over`, { changedAt }),
   removeCustomGame: (name: string) => call<void>("DELETE", `/api/custom-games/${enc(name)}`),
 };

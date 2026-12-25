@@ -10,6 +10,7 @@ import { Input, Label } from "@/components/ui/input";
 import { Separator } from "@/components/ui/misc";
 import { api } from "@/lib/api";
 import { dateTime } from "@/lib/format";
+import { onDisk } from "@/lib/on-disk";
 import { otherError, seenOf, stateChanged } from "@/lib/seen";
 import { m } from "@/paraglide/messages";
 import { LoadVersion, type Target } from "./load-version";
@@ -29,8 +30,7 @@ export function VersionPanel({
 }) {
   const client = useQueryClient();
   const { device } = target;
-  const onTarget = game.versions.find((v) => device && v.onDevices.includes(device.name));
-  const compareTo = onTarget ?? game.versions.find((v) => v.isHead);
+  const compareTo = onDisk(game, device);
   const [label, setLabel] = useState(row.label ?? "");
 
   const refresh = () => client.invalidateQueries({ queryKey: ["game", game.id] });
@@ -49,7 +49,9 @@ export function VersionPanel({
   });
 
   return (
-    <Card className="flex min-w-0 flex-[1_1_360px] flex-col gap-4 p-5" aria-labelledby="selected-version">
+    // Next to the list it scrolls on its own when it is higher than the window. relative: the sr-only
+    // texts are absolute and must stay inside the scrolled box.
+    <Card className="relative flex flex-col gap-4 p-5 @min-[780px]:max-h-[calc(100dvh-3rem)] @min-[780px]:overflow-y-auto">
       <div className="flex flex-col gap-0.5">
         <span className="text-xs text-muted-foreground">{m.selected_version()}</span>
         <h2 id="selected-version" className="text-base font-semibold">
@@ -63,7 +65,11 @@ export function VersionPanel({
         <span className="font-medium">
           {device ? m.what_happens_on({ device: device.name }) : m.what_happens()}
         </span>
-        <LoadedFiles onDisk={compareTo?.meta} version={row.meta} />
+        {device && compareTo === undefined ? (
+          <p className="text-[13px] text-muted-foreground">{m.files_unknown({ device: device.name })}</p>
+        ) : (
+          <LoadedFiles onDisk={compareTo?.meta} version={row.meta} />
+        )}
       </div>
 
       <p role="note" className="flex gap-2.5 rounded-lg border p-3 text-[13px] text-muted-foreground">

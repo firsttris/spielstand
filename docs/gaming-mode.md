@@ -26,7 +26,8 @@ In the quick access menu (**…**), under Decky's plug:
 - **Played on two devices**: every open [conflict](how-it-works.md#conflicts) of this Deck, with both
   states and when they were saved. *Keep this device's state* or *Load the state of …* asks once more
   and then does it. The other state always stays a version. Nothing is loaded while the
-  game runs.
+  game runs, and nothing happens if another PC has uploaded since the page was shown: it then shows the
+  new state.
 - **Status**: how many games this Deck keeps in sync, what waits for its upload, and whether the server
   is reachable.
 - **Sync now**: every game that is not running, right away.

@@ -2,29 +2,74 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { HistoryIcon } from "lucide-react";
 import type { Alert } from "@/bindings/Alert";
 import type { Device } from "@/bindings/Device";
-import type { SeenState } from "@/bindings/SeenState";
+import type { GameDetail } from "@/bindings/GameDetail";
 import { Button } from "@/components/ui/button";
+import { ConfirmButton } from "@/components/ui/confirm-button";
 import { ErrorNote } from "@/components/ui/error-note";
 import { api } from "@/lib/api";
+import { type BringBack, bringBack } from "@/lib/bring-back";
 import { dateTime } from "@/lib/format";
-import { otherError, stateChanged } from "@/lib/seen";
+import { otherError, seenOf, stateChanged } from "@/lib/seen";
 import { m } from "@/paraglide/messages";
 
-/** A newer save another program replaced with an older one, and the way back. */
-type Props = { devices: Device[]; seen: SeenState; onStateChanged: () => void };
+type Props = { game: GameDetail; devices: Device[]; onStateChanged: () => void };
 
-function AlertRow({ alert, devices, seen, onStateChanged }: Props & { alert: Alert }) {
+/** What bringing the state back ends for the other PCs, to be confirmed; nothing if it ends nothing. */
+function question({ replaces, endsConflict }: BringBack): string {
+  return [
+    replaces && m.alert_replaces({ when: dateTime(replaces.meta.createdAt), device: replaces.deviceName }),
+    endsConflict && m.alert_ends_conflict(),
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+/** The way back to the newer state, with what it means for the other PCs. */
+function Restore({ alert, game, devices, onStateChanged }: Props & { alert: Alert }) {
   const client = useQueryClient();
-  const refresh = () => client.invalidateQueries({ queryKey: ["game", alert.game] });
+  const back = bringBack(game, alert.lostVersion);
   const restore = useMutation({
-    mutationFn: () => api.restore(alert.game, alert.deviceId, alert.lostVersion, seen),
+    mutationFn: () => api.restore(game.id, alert.deviceId, back.version, seenOf(game)),
     onError: (e) => stateChanged(e) && onStateChanged(),
-    onSettled: refresh,
+    onSettled: () => client.invalidateQueries({ queryKey: ["game", game.id] }),
   });
+  const device = alert.deviceName;
   // The agent loads nothing into a running game, but the server would already move the state.
-  const running = devices.some((d) => d.id === alert.deviceId && d.playing === alert.game);
+  const running = devices.some((d) => d.id === alert.deviceId && d.playing === game.id);
   const reasonId = `alert-${alert.id}-blocked`;
-  const dismiss = useMutation({ mutationFn: () => api.dismissAlert(alert.id), onSuccess: refresh });
+  const asks = question(back);
+  const label = back.playedOn ? m.alert_restore_head({ device }) : m.alert_restore({ device });
+  const button = {
+    disabled: running || restore.isPending,
+    "aria-describedby": running ? reasonId : undefined,
+    children: label,
+  };
+  return (
+    <>
+      {asks ? (
+        <ConfirmButton question={asks} confirm={label} onConfirm={() => restore.mutate()} {...button} />
+      ) : (
+        <Button size="sm" onClick={() => restore.mutate()} {...button} />
+      )}
+      {running && (
+        <span id={reasonId} className="text-[13px] text-muted-foreground">
+          {m.restore_running({ device })}
+        </span>
+      )}
+      {restore.isSuccess && <span className="text-[13px] text-success">{m.alert_sent({ device })}</span>}
+      <ErrorNote error={otherError(restore.error)} />
+    </>
+  );
+}
+
+function AlertRow({ alert, ...props }: Props & { alert: Alert }) {
+  const client = useQueryClient();
+  const { game } = props;
+  const dismiss = useMutation({
+    mutationFn: () => api.dismissAlert(alert.id),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["game", game.id] }),
+  });
+  const { playedOn, version } = bringBack(game, alert.lostVersion);
   return (
     <section
       role="alert"
@@ -33,48 +78,35 @@ function AlertRow({ alert, devices, seen, onStateChanged }: Props & { alert: Ale
     >
       <div className="flex gap-3">
         <HistoryIcon className="mt-0.5 size-4 shrink-0 text-warning" />
-        <div className="flex flex-col gap-0.5">
-          <h2 className="text-sm font-medium text-warning">{m.alert_title()}</h2>
-          <p className="text-sm text-muted-foreground">
+        <div className="flex flex-col gap-0.5 text-sm text-muted-foreground">
+          <h2 className="font-medium text-warning">{m.alert_title()}</h2>
+          <p>
             {m.alert_text({
               device: alert.deviceName,
               when: alert.lostAt ? dateTime(alert.lostAt) : "–",
             })}
           </p>
+          {playedOn && <p>{m.alert_played_on()}</p>}
+          {/* The current state changes only if another one is loaded. */}
+          {game.mode === "sync" && version !== game.head && <p>{m.restore_continues()}</p>}
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-2 pl-7">
-        <Button
-          size="sm"
-          disabled={running || restore.isPending || restore.isSuccess}
-          aria-describedby={running ? reasonId : undefined}
-          onClick={() => restore.mutate()}
-        >
-          {m.alert_restore({ device: alert.deviceName })}
-        </Button>
+        <Restore alert={alert} {...props} />
         <Button size="sm" variant="ghost" disabled={dismiss.isPending} onClick={() => dismiss.mutate()}>
           {m.alert_dismiss()}
         </Button>
-        {running && (
-          <span id={reasonId} className="text-[13px] text-muted-foreground">
-            {m.restore_running({ device: alert.deviceName })}
-          </span>
-        )}
-        {restore.isSuccess && (
-          <span className="text-[13px] text-success">{m.alert_sent({ device: alert.deviceName })}</span>
-        )}
-        <ErrorNote error={otherError(restore.error)} />
         <ErrorNote error={dismiss.error} />
       </div>
     </section>
   );
 }
 
-/** `seen`: the game's state the page shows, which loading the lost state starts from. */
-export function OverwriteAlerts({ alerts, ...props }: Props & { alerts: Alert[] }) {
+/** Newer saves another program replaced with older ones, and the way back. */
+export function OverwriteAlerts(props: Props) {
   return (
     <>
-      {alerts.map((a) => (
+      {props.game.alerts.map((a) => (
         <AlertRow key={a.id} alert={a} {...props} />
       ))}
     </>

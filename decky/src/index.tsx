@@ -14,7 +14,7 @@ import { choice, type Lang, langOf, means, nameOf, stateLines, texts, trouble } 
 
 const fetchStatus = callable<[lang: Lang], StatusAnswer>("status");
 const syncAll = callable<[lang: Lang], Answer>("sync");
-const answerConflict = callable<[lang: Lang, game: string, keep: Keep], Answer>("answer");
+const answerConflict = callable<[lang: Lang, game: string, keep: Keep, seen: string], Answer>("answer");
 
 /** Steam's language, as Decky itself takes it (decky-loader, frontend/src/start.tsx). */
 const lang = langOf(navigator.language);
@@ -107,7 +107,7 @@ function Content() {
               key={c.game}
               conflict={c}
               busy={busy}
-              onAnswer={(keep) => void run(() => answerConflict(lang, c.game, keep), t.answered)}
+              onAnswer={(keep) => void run(() => answerConflict(lang, c.game, keep, c.theirs.id), t.answered)}
             />
           ))}
         </PanelSection>

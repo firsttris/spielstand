@@ -216,6 +216,14 @@ shared! {
         pub windows_update_command: String,
     }
 
+    /// Whether a pairing code was used, for the page that shows it.
+    #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub struct PairCodeState {
+        /// The name of the device paired with it, a new one or one that paired again.
+        pub paired: Option<String>,
+    }
+
     #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
     #[serde(rename_all = "camelCase")]
     pub struct MirrorStatus {

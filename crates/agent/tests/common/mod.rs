@@ -363,6 +363,19 @@ impl Server {
             .header("x-spielstand-csrf", "1")
     }
 
+    /// Takes a proposed custom game over in the web UI, as its page lists it.
+    pub async fn take_over(&self, name: &str) {
+        let path = "/api/custom-games";
+        let listed = self.admin(reqwest::Method::GET, path).send().await.unwrap();
+        let listed: Vec<spielstand_protocol::CustomGameRow> = listed.json().await.unwrap();
+        let shown = listed.iter().find(|row| row.game.name == name).unwrap();
+        let path = format!("{path}/{}/take-over", name.replace(' ', "%20"));
+        let request = self.admin(reqwest::Method::POST, &path);
+        let changed_at = shown.changed_at;
+        let request = request.json(&spielstand_protocol::TakeOverRequest { changed_at });
+        assert!(request.send().await.unwrap().status().is_success());
+    }
+
     /// Sets a game's mode in the web UI and lets `pcs` pick it up.
     pub async fn set_mode(&self, game: &str, mode: Option<&str>, pcs: &[&Pc]) {
         let res = self

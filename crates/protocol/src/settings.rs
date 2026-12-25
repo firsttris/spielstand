@@ -66,6 +66,13 @@ shared! {
         pub changed_at: DateTime<Utc>,
     }
 
+    /// Takes over the proposal the page showed: `changed_at` of its [`CustomGameRow`].
+    #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub struct TakeOverRequest {
+        pub changed_at: DateTime<Utc>,
+    }
+
     /// A device asks for one game to be only backed up (the safe direction; syncing again is
     /// switched on in the web UI).
     #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

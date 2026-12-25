@@ -147,7 +147,8 @@ You need a Linux server, NAS or Raspberry Pi with Docker or Podman, and PCs with
 Pick the way that suits your server:
 
 - **Docker Compose:** take [`deploy/docker-compose.yml`](deploy/docker-compose.yml), set
-  `SPIELSTAND_PUBLIC_URL`, then `docker compose up -d`. See [The server](https://firsttris.github.io/spielstand/installation.html#1-the-server).
+  `SPIELSTAND_PUBLIC_URL`, then `mkdir -p data && sudo chown 1000:1000 data` (once; the container does
+  not run as root) and `docker compose up -d`. See [The server](https://firsttris.github.io/spielstand/installation.html#1-the-server).
 - **Podman Quadlet:** [`deploy/spielstand.container`](deploy/spielstand.container) into
   `~/.config/containers/systemd/`, then `systemctl --user daemon-reload && systemctl --user start spielstand`.
 - **Just try it:** `docker run -d -p 8467:8467 -v spielstand:/data tristanteu/spielstand`

@@ -94,6 +94,8 @@ docker/       the image: server, agent binaries, rclone
   against its manifest. Only an upload that is wrong itself is a 4xx, after which the agent packs the
   saves again; trouble of the server (a full disk) is a 5xx, and the agent sends the same package later. Validation streams file contents, caps decoder history at 64 MiB and
   runs at most two checks at once. Stored versions are not revalidated.
+- **Pairing** (`routes/agent.rs`, `web/src/components/pair-dialog.tsx`): the server notes which device used
+  a code, and the dialog asks about the code it shows, so it also sees a PC that pairs again.
 - **Leftovers** (`server/src/leftovers.rs`): a package is stored before its version, so an upload cut
   off in between leaves one no version names. The hourly sweep notes such packages in
   `unused_packages` and removes one only after 30 days on that list, so a database that is an older
@@ -142,7 +144,8 @@ docker/       the image: server, agent binaries, rclone
 - **Custom games** (`core/src/custom.rs` checks the paths, `server/src/custom_games.rs` stores them):
   a device's proposal goes only into that device's `AgentSettings` and is backed up only there until
   the web UI takes it over; a device proposes only names nobody knows yet (`custom_games::is_new`),
-  so its versions reach no other device. `disk.rs` and `write.rs` never read or write a file in the folders for
+  so its versions reach no other device. Taking over sends back the `changedAt` the page showed, so a proposal
+  changed since is refused. `disk.rs` and `write.rs` never read or write a file in the folders for
   keys and passwords (`custom::is_protected_file`), whatever path or version names it. The agent adds them to Ludusavi's manifest (`Scanner::set_custom_games`).
 - **The command line** for people and assistants: `agent/src/inspect.rs` (what `games` and
   `explain` show), `custom.rs` (try out, propose), `choices.rs` (prefix, back up only), `text/` (the

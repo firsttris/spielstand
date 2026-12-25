@@ -133,7 +133,7 @@ what is unclear; the game's page shows it.
 | `spielstand-agent custom list` / `add` / `remove` | [custom games](custom-games.md): list, try out (`--dry-run`) and propose, withdraw |
 | `spielstand-agent choose GAME PATH` | the game's Wine prefix (or emulator save folder) on this PC, when several fit |
 | `spielstand-agent backup-only GAME` | back a game up only, on every PC |
-| `spielstand-agent conflict GAME mine\|theirs` | answer this PC's open [conflict](how-it-works.md#conflicts): keep its state, or load the current one (not while the game runs) |
+| `spielstand-agent conflict GAME mine\|theirs` | answer this PC's open [conflict](how-it-works.md#conflicts): keep its state, or load the current one (not while the game runs); `--seen VERSION` only if that is still the current state |
 | `spielstand-agent skill install` | the skill for [Claude Code](custom-games.md#with-claude-code); the service keeps it up to date |
 | `spielstand-agent sync [game]` | sync one game, or all, now; running games are left alone, and one that fails does not hold up the others |
 | `spielstand-agent launch [--game NAME] %command%` | Steam launch option: load before, back up after |
@@ -142,7 +142,8 @@ what is unclear; the game's page shows it.
 
 `status`, `scan`, `games`, `explain` and `custom list` and `custom add` print JSON with `--json`, for
 scripts and assistants. `games` and `explain` show an open conflict of this PC (`conflict`: this
-PC's state and the server's current one, with the PC it came from).
+PC's state and the server's current one, with the PC it came from). Its `theirs.id` is what `conflict
+--seen` takes: if another PC has uploaded since you looked, nothing is done.
 
 The service: `systemctl --user status spielstand-agent`, logs with
 `journalctl --user -u spielstand-agent`.

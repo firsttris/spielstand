@@ -338,10 +338,10 @@ pub fn answered(game: &str, outcome: &Outcome) -> String {
             "{game}: the current state is loaded; the state this PC had stays as a version."
         ),
         Outcome::Conflict { .. } => say!(
-            "{game}: Inzwischen gibt es einen neueren Stand auf dem Server; nichts geändert. Sieh nach mit: \
-             spielstand-agent explain \"{game}\"",
-            "{game}: the server has a newer state by now; nothing was changed. Look with: \
-             spielstand-agent explain \"{game}\""
+            "{game}: Inzwischen ist ein anderer Stand der aktuelle; es wurde nichts geändert. Sieh ihn dir an \
+             und wähle erneut.",
+            "{game}: another state is the current one by now; nothing was changed. Look at it and choose \
+             again."
         ),
         other => format!("{game}: {other:?}"),
     }

@@ -110,6 +110,32 @@ test("pairing shows a one-line install command and the update without a code", a
   expect(await script.text()).toContain("spielstand-agent");
 });
 
+test("pairing is over once a PC used the code", async ({ page, request }) => {
+  await login(page, "/devices");
+  await page.getByRole("button", { name: "Gerät hinzufügen" }).click();
+  const dialog = page.getByRole("dialog", { name: "Neues Gerät koppeln" });
+  const command = dialog.locator("code").first();
+  await expect(command).toContainText("sh -s -- ");
+  await expect(dialog.getByRole("status")).toContainText("Warte auf das neue Gerät");
+  const code = (await command.textContent())?.split(" ").at(-1);
+  const pc = {
+    code,
+    name: "Dachboden",
+    hostname: "attic",
+    os: "linux",
+    agentVersion: "0.1.0",
+    previous: null,
+  };
+  const paired = await request.post("/api/agent/pair", { data: pc });
+  expect(paired.ok()).toBeTruthy();
+  await expect(dialog.getByRole("status")).toHaveText("Dachboden ist gekoppelt.");
+  // Other tests count the devices.
+  await dialog.getByRole("button", { name: "Schließen" }).click();
+  const { deviceId } = await paired.json();
+  const csrf = { "x-spielstand-csrf": "1" };
+  expect((await page.request.delete(`/api/devices/${deviceId}`, { headers: csrf })).ok()).toBeTruthy();
+});
+
 test("an older version can be loaded on a connected PC", async ({ page }) => {
   await login(page, "/games/ELDEN%20RING");
   await expect(page.getByRole("heading", { name: "ELDEN RING", level: 1 })).toBeVisible();
