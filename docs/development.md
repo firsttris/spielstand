@@ -161,7 +161,9 @@ docker/       the image: server, agent binaries, rclone
   (`components/app-switches.tsx`, `lib/theme.ts`) and the status box, built like Haul's and Namarr's; the login card has the same head.
 - **Ludusavi** is used as a library, pinned to one version (`ludusavi = "=0.31.0"`), behind the
   `Scanner` trait in `agent/src/engine.rs` with tests against the real crate; `engine/manifest.rs`
-  says when its manifest is downloaded.
+  says when its manifest is downloaded. `lookup.rs` finds a game's files; `lookup/on_the_way.rs` says
+  what it cannot see (an unreadable folder, a name that is not Unicode), which is an error and never
+  "no saves".
 
 The types in `web/src/bindings` are generated:
 

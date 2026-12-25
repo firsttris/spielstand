@@ -8,7 +8,7 @@ use ludusavi::resource::manifest::Game;
 use spielstand_core::portable::Anchors;
 use spielstand_protocol::CustomGame;
 
-use crate::{listings::Listings, pace::Pace};
+use crate::{listings::Listings, lookup::OddName, pace::Pace};
 
 use super::{BACKGROUND_PERCENT, Ludusavi, Scanner, normalize_title, store_key};
 
@@ -86,7 +86,8 @@ impl Scanner for Ludusavi {
                     for (name, game) in rest.by_ref() {
                         let mut any = false;
                         lookup.visit(name, game, |file| {
-                            any = file.is_ok();
+                            // One with an odd name is one: backing up says what is wrong with it.
+                            any = file.map_or_else(|e| OddName::is_in(&e), |_| true);
                             match any {
                                 true => ControlFlow::Break(()),
                                 false => ControlFlow::Continue(()),

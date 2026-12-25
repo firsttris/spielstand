@@ -208,8 +208,11 @@ why:
 - The same save lies in two libraries with different contents, and Steam's records do not say
   which one the game is in.
 - A folder of the game's saves cannot be read: the files in it do not count as deleted. The same
-  goes for a folder on the way to them, such as one with a folder per account. This one, like any
-  other backup that fails, is shown when it happens twice in a row.
+  goes for a folder on the way to them, such as one with a folder per account, and for any reason: no
+  permission, a drive that fails, a network folder that is not reachable. This one, like any other
+  backup that fails, is shown when it happens twice in a row.
+- The name of a save is not valid UTF-8, so it could not be stored under it. The game is not backed up
+  without it; the message names the file, and once you renamed it the backup goes on.
 
 The agent also remembers where a game's saves were. If that place is gone and it finds other saves
 somewhere else (an old prefix after the new one was deleted, or only a part of the files while a

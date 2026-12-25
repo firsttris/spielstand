@@ -100,6 +100,10 @@ pub fn refusal(r: &Refusal) -> String {
              anyway.",
         )
         .into(),
+        Refusal::Unreadable(why) => say!(
+            "Was die Pfade treffen, lässt sich nicht lesen: {why}",
+            "What the paths match cannot be read: {why}"
+        ),
         Refusal::TooMuch(TooMuch::Files(n)) => say!(
             "{n} Dateien sind zu viele (höchstens {MAX_FILES}); der Pfad fasst mehr als Spielstände.",
             "{n} files are too many (at most {MAX_FILES}); the path catches more than saves."

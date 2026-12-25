@@ -398,6 +398,47 @@ fn the_lost_and_found_of_a_drive_is_no_folder_of_saves() {
     assert_eq!(found.unwrap(), [drive.join("7/1.sav")]);
 }
 
+/// Ludusavi's paths are text, and its glob leaves such a name out: the file is never missing without
+/// a word, wherever the manifest names it.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_save_whose_name_is_not_unicode_is_an_error_that_names_it() {
+    use std::os::unix::ffi::OsStrExt;
+    let odd = |name: &[u8]| std::path::PathBuf::from(std::ffi::OsStr::from_bytes(name));
+    for (files, saves) in [
+        ("<home>/Indie", "Indie/slots"),
+        ("<home>/Indie/*.sav", "Indie"),
+        ("<home>/*/accounts/<storeUserId>/a.sav", "Indie/accounts"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        std::fs::create_dir_all(home.join(saves)).unwrap();
+        let config = Config {
+            roots: vec![Root::new(home.to_string_lossy().to_string(), Store::OtherHome)],
+            ..Config::default()
+        };
+        let manifest: Manifest =
+            serde_yaml::from_str(&format!("Indie: {{ files: {{ {files}: {{}} }} }}")).unwrap();
+        let engine = Ludusavi::with(config, manifest, StrictPath::from(dir.path().join("app")));
+        let of_no_interest = home.join(saves).join(odd(b"p\xe4th.bak"));
+        if !files.ends_with("Indie") {
+            std::fs::write(&of_no_interest, "x").unwrap();
+        }
+        assert!(engine.save_files("Indie").unwrap().is_empty(), "{files}");
+        assert!(engine.games_with_saves().is_empty(), "{files}");
+
+        let save = match files.ends_with("a.sav") {
+            true => home.join(saves).join(odd(b"M\xfcller")).join("a.sav"),
+            false => home.join(saves).join(odd(b"M\xfcller.sav")),
+        };
+        std::fs::create_dir_all(save.parent().unwrap()).unwrap();
+        std::fs::write(&save, "x").unwrap();
+        let error = engine.save_files("Indie").unwrap_err();
+        assert!(error.to_string().contains("M\u{fffd}ller"), "{files}: {error}");
+        assert_eq!(engine.games_with_saves(), ["Indie"], "{files}");
+    }
+}
+
 /// While a game runs, looking through the whole manifest waits, also at the start.
 #[test]
 fn the_full_scan_waits_while_a_game_runs() {

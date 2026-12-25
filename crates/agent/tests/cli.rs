@@ -264,3 +264,25 @@ async fn an_english_session_gets_english_answers() {
         "{said}"
     );
 }
+
+/// `explain` says what is wrong with the saves instead of that there are none.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn explain_names_a_save_that_cannot_be_read() {
+    use std::os::unix::ffi::OsStrExt;
+    let s = common::server().await;
+    let cli = Cli::paired(&s).await;
+    cli.save(".local/share/Hades/1.sav", "level 1");
+    let odd = std::ffi::OsStr::from_bytes(b"M\xfcller.sav");
+    std::fs::write(cli.home.join(".local/share/Hades").join(odd), "level 2").unwrap();
+    let words = cli.run(&["explain", "Hades"]).await;
+    assert!(words.ok, "{}", words.stderr);
+    assert!(words.stdout.contains("M\u{fffd}ller.sav"), "{}", words.stdout);
+    assert!(
+        !words.stdout.contains("Keine Spielstand-Dateien"),
+        "{}",
+        words.stdout
+    );
+    let explained = cli.run(&["explain", "Hades", "--json"]).await.json();
+    assert_eq!(explained["problem"]["kind"], "backupFailed");
+}

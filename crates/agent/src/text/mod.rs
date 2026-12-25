@@ -256,7 +256,10 @@ pub fn explained(e: &Explained) -> String {
         };
         out.push(stands.into());
     }
-    if e.files.is_empty() {
+    let is_unread = matches!(v.report.problem, Some(GameProblem::BackupFailed { .. }));
+    if e.files.is_empty() && is_unread {
+        // Not "no files": the problem says why they are not listed.
+    } else if e.files.is_empty() {
         out.push(
             pick(
                 "Keine Spielstand-Dateien auf diesem PC.",
