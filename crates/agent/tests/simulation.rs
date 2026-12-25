@@ -394,16 +394,21 @@ impl World {
                 false => Err(format!("{label}: {e}")),
             }
         })?;
-        self.unobserved[p] = Default::default();
+        // An agent that died while it settled an earlier load had not looked at the saves yet.
+        let died_settling = self.died_settling.take();
+        let died_settling = died_settling.is_some_and(|died| died.load(Ordering::SeqCst));
+        if !died_settling {
+            self.unobserved[p] = Default::default();
+        }
         // What half a load brought is in the version it came from, for as long as that is kept.
         let halfway = self.halfway[p].as_ref() == Some(&before);
         // Without the server the agent cannot know that a state it had sent is gone there.
-        let died_settling = self.died_settling.take();
-        let asked = self.online[p] && !died_settling.is_some_and(|died| died.load(Ordering::SeqCst));
+        let asked = self.online[p] && !died_settling;
         let unaware = !asked && self.only_here[p].as_ref() == Some(&before);
         // Nor what retention took; and in sync mode a PC that is behind only leaves it.
         let left = (!self.online[p] || self.run == Run::Sync) && self.let_go[p].as_ref() == Some(&before);
-        for content in before.values().filter(|_| !halfway && !unaware && !left) {
+        let looked = !died_settling && !halfway && !unaware && !left;
+        for content in before.values().filter(|_| looked) {
             if !self.written.contains(content) {
                 self.written.push(content.clone());
             }
@@ -720,24 +725,30 @@ async fn power_cut(
     Ok(())
 }
 
-/// The version that holds exactly `slots`.
+/// The newest version that holds exactly `slots`.
 async fn version_with(s: &common::Server, slots: &Slots) -> Option<String> {
+    versions_with(s, slots).await.into_iter().next()
+}
+
+/// Every version that holds exactly `slots`, the newest first.
+async fn versions_with(s: &common::Server, slots: &Slots) -> Vec<String> {
     let wanted: Slots = slots
         .iter()
         .map(|(name, content)| (name.clone(), sha256_hex(content.as_bytes())))
         .collect();
     let detail = s.game(GAME).await;
     // "Keep both" makes a mixture on purpose.
-    let versions = detail["versions"].as_array()?.iter();
+    let versions = detail["versions"].as_array().into_iter().flatten();
     let taken = versions.filter(|v| v["meta"]["mergedFrom"].is_null());
+    let mut found = vec![];
     for id in taken.filter_map(|v| v["meta"]["id"].as_str()) {
         let files = files_of(s, id).await.into_iter();
         let by_name: Slots = files.map(|(path, sha)| (slot_name(&path), sha)).collect();
         if by_name == wanted {
-            return Some(id.to_string());
+            found.push(id.to_string());
         }
     }
-    None
+    found
 }
 
 async fn service_looks(w: &mut World, p: usize, label: &str) -> Result<(), String> {
@@ -1043,19 +1054,22 @@ async fn trashed_with(s: &common::Server, slots: &Slots) -> Option<String> {
 }
 
 /// `slots` are a version, and the current state grew from it or no branch that waits for a choice did.
+/// Several can hold them: one the current state grew from is enough.
 async fn is_settled(s: &common::Server, slots: &Slots) -> bool {
-    let live = version_with(s, slots).await;
-    let Some(id) = (match live {
-        None => trashed_with(s, slots).await,
-        live => live,
-    }) else {
-        return false;
+    let live = versions_with(s, slots).await;
+    let ids = match live.is_empty() {
+        true => Vec::from_iter(trashed_with(s, slots).await),
+        false => live,
     };
     let grew_from = async |version: &str| {
         let mut conn = s.state.db.acquire().await.unwrap();
-        version == id || known::ancestors(&mut conn, version).await.unwrap().contains(&id)
+        let line = known::ancestors(&mut conn, version).await.unwrap();
+        ids.iter().any(|id| version == id || line.contains(id))
     };
     let (head, open) = state(&s.game(GAME).await);
+    if ids.is_empty() {
+        return false;
+    }
     if let Some(head) = head.as_str()
         && grew_from(head).await
     {
@@ -1642,6 +1656,39 @@ async fn a_loaded_state_stays_though_another_version_has_it() {
         PutBackAway(1, 4),
         LoadByHand(0, 0),
         Rebuild,
+    ];
+    assert_eq!(run(Run::Sync, 2, true, ops, Place::Home).await, Ok(()));
+}
+
+/// The power goes twice, the second time while the agent settles the load cut off before: it never saw
+/// the save that another program replaces next.
+#[tokio::test]
+async fn what_an_agent_that_died_settling_did_not_see_is_not_lost() {
+    use Op::*;
+    let ops = vec![
+        PowerCut(1, 0, Process::Service, None),
+        Missed(1, 1),
+        PowerCut(1, 1, Process::Service, None),
+        PutBack(1, 0),
+    ];
+    assert_eq!(run(Run::Sync, 2, true, ops, Place::Home).await, Ok(()));
+}
+
+/// Two versions hold what was only on the second PC: the current state grew from one, what waits for a
+/// choice from the other. The PC is behind like any other.
+#[tokio::test]
+async fn a_state_the_head_grew_from_is_settled_though_a_branch_has_it_too() {
+    use Op::*;
+    let ops = vec![
+        Mirror,
+        ToggleUploads(0),
+        Play(0, Choice::Mine, 0, false),
+        Play(0, Choice::Mine, 0, false),
+        PutBackAway(1, 4),
+        Rebuild,
+        Play(0, Choice::Mine, 0, false),
+        Copy(1, 0),
+        Play(0, Choice::Mine, 0, false),
     ];
     assert_eq!(run(Run::Sync, 2, true, ops, Place::Home).await, Ok(()));
 }
