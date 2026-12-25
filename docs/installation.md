@@ -91,7 +91,8 @@ every other distribution with systemd:
 
 On a Windows PC, take the command under **Windows**: [Windows](windows.md).
 
-A download that does not run here as the agent (a proxy's error page) replaces nothing.
+A download that does not run here as the agent (a proxy's error page) replaces nothing, and a script
+that arrives only in part does nothing.
 
 !!! warning "Plain `http` is not protected"
     With an `http://` address, anyone on the way (in the same Wi-Fi, for example) can read a PC's

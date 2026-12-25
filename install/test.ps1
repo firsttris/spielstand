@@ -57,6 +57,17 @@ try {
   $refused = try { Invoke-Expression $pair.windowsUpdateCommand; $false } catch { $true }
   Assert "a broken agent was installed" $refused
   Assert "the working agent was replaced" ((& $installed --version) -like "spielstand-agent *")
+
+  # The new one cannot take its place (a virus scanner holds it): the old agent is back.
+  Copy-Item -Force "$Bin\spielstand-agent.exe" $served
+  function Move-Item($from, $to) {
+    if ($from -like "*.download.exe") { throw "held by another program" }
+    Microsoft.PowerShell.Management\Move-Item $from $to
+  }
+  $refused = try { Invoke-Expression $pair.windowsUpdateCommand; $false } catch { "$_" -like "*held by*" }
+  Remove-Item function:Move-Item
+  Assert "a failed swap was not said" $refused
+  Assert "no agent is left after a failed swap" ((& $installed --version) -like "spielstand-agent *")
   Write-Host "install test passed"
 } finally {
   Get-Process spielstand-agent -ErrorAction SilentlyContinue |
