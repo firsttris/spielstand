@@ -16,9 +16,9 @@ use std::{
 use spielstand_core::{
     custom,
     pack::{self, Source},
-    portable,
+    portable::{self, documents},
 };
-use spielstand_protocol::VersionMeta;
+use spielstand_protocol::{FileEntry, GameProblem, VersionMeta};
 
 use crate::{
     config::Dirs,
@@ -33,6 +33,7 @@ use crate::{
     prefixes,
     swap::{self, Seen, staged_name},
     targets::targets,
+    unclear::Unclear,
 };
 
 /// The disk a version is written to; `prefix` is the game's prefix here.
@@ -238,11 +239,18 @@ fn swap_in(disk: Disk<'_>, planned: &Planned) -> anyhow::Result<Origins> {
     swap::apply(&planned.changes)?;
     let meta = &planned.load.version;
     let check = disk::read(disk.scanner, &meta.game, &FileNames::of(meta))?;
-    anyhow::ensure!(
-        check.content_hash.as_deref() == Some(meta.content_hash.as_str()),
-        "after writing, the disk does not hold {}",
-        meta.id
-    );
+    if check.content_hash.as_deref() != Some(meta.content_hash.as_str()) {
+        // The documents of the home are not where the game reads: those of a prefix nobody named.
+        let is_in_documents = |f: &FileEntry| documents::in_prefix(&f.path).is_some();
+        let unnamed = disk.prefix.is_none() && !cfg!(windows) && meta.files.iter().any(is_in_documents);
+        return match unnamed && check.files.is_empty() {
+            true => Err(Unclear(GameProblem::NoPrefix).into()),
+            false => Err(anyhow::anyhow!(
+                "after writing, the disk does not hold {}",
+                meta.id
+            )),
+        };
+    }
     Ok(Origins::of(&meta.game, &check.sources, check.prefix.as_deref()))
 }
 

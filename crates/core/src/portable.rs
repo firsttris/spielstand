@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use crate::steam::{library_of, split_at_game};
 
+pub mod documents;
 pub mod windows;
 
 /// The places a device anchors portable paths to.

@@ -1,11 +1,16 @@
 //! Wine prefixes on this device: the ones Laufzeit knows, the ones in the game folders set in the
 //! web UI, and the rule that picks a game's prefix when a save has to be written into it.
 
-use std::path::{Path, PathBuf};
+use std::{
+    collections::{BTreeMap, HashSet},
+    path::{Path, PathBuf},
+};
 
 use serde::Deserialize;
 use spielstand_core::portable;
 use spielstand_protocol::GameProblem;
+
+use crate::disk::real_path;
 
 /// A folder is a Wine prefix when it has `drive_c` and Wine's registry next to it.
 pub fn is_wine_prefix(dir: &Path) -> bool {
@@ -18,6 +23,27 @@ pub fn prefix_of(path: &Path) -> Option<PathBuf> {
     let (prefix, _) = portable::split_at_drive_c(text)?;
     let prefix = PathBuf::from(prefix);
     is_wine_prefix(&prefix).then_some(prefix)
+}
+
+/// The prefix the saves are in: the one most of them lie in, else the one most reach through a link.
+/// What is found outside the prefixes as well is a save of the home, whatever prefix links there.
+pub(crate) fn main_of(files: &[PathBuf]) -> Option<PathBuf> {
+    let real: Vec<PathBuf> = files.iter().map(|f| real_path(f)).collect();
+    let is_outside = |file: &Path| prefix_of(file).is_none();
+    let of_the_home: HashSet<&PathBuf> = files
+        .iter()
+        .zip(&real)
+        .filter_map(|(file, real)| is_outside(file).then_some(real))
+        .collect();
+    let most = |counts: &dyn Fn(&PathBuf) -> bool| {
+        let mut found: BTreeMap<PathBuf, usize> = BTreeMap::new();
+        let counted = files.iter().zip(&real).filter(|(_, real)| counts(real));
+        for prefix in counted.filter_map(|(file, _)| prefix_of(file)) {
+            *found.entry(prefix).or_default() += 1;
+        }
+        found.into_iter().max_by_key(|(_, n)| *n).map(|(p, _)| p)
+    };
+    most(&|real| !is_outside(real)).or_else(|| most(&|real| !of_the_home.contains(real)))
 }
 
 /// The profile folders in `drive_c/users` (`steamuser`, the Linux user name, `Public`).

@@ -4,6 +4,7 @@ use spielstand_core::{
     decide::{Local, Remote},
     plan::{self, Known, Plan, SyncMode},
 };
+use spielstand_protocol::KnownResponse;
 
 use crate::{
     agent::Agent,
@@ -11,7 +12,7 @@ use crate::{
     disk,
     lang::pick,
     origin::{self, Here},
-    say,
+    other_names, say,
     store::Base,
 };
 
@@ -39,24 +40,46 @@ impl Agent {
         Ok(known?.is_some())
     }
 
-    /// The plan for a disk with content `disk`, after asking the server whether it knows it.
-    pub(super) async fn plan(
+    /// The state on the disk as a version has it, if the server knows one: under the names it was
+    /// found with, else under the others its files may have (see `other_names`). With what the server
+    /// says, when it had to be asked.
+    pub(super) async fn recognised(
+        &self,
+        game: &str,
+        base: Option<&Base>,
+        disk: disk::DiskState,
+    ) -> anyhow::Result<(disk::DiskState, Option<KnownResponse>)> {
+        let is_base = disk.content_hash.as_deref() == base.map(|b| b.content_hash.as_str());
+        let Some(hash) = disk.content_hash.clone().filter(|_| !is_base) else {
+            return Ok((disk, None));
+        };
+        let base = base.map(|b| b.version.as_str());
+        let answer = self.client.known(game, &hash, base).await?;
+        if answer.version.is_some() {
+            return Ok((disk, Some(answer)));
+        }
+        for other in other_names::of(self.scanner.as_ref(), game, &disk) {
+            let Some(hash) = other.content_hash.clone() else {
+                continue;
+            };
+            let found = self.client.known(game, &hash, base).await?;
+            if found.version.is_some() {
+                return Ok((other, Some(found)));
+            }
+        }
+        Ok((disk, Some(answer)))
+    }
+
+    /// The plan for a disk with content `disk`, which the server says is `known`.
+    pub(super) fn plan(
         &self,
         game: &str,
         asked: Asked<'_>,
-        disk: Option<&str>,
+        (disk, known): (Option<&str>, Option<&KnownResponse>),
         save_mode: SyncMode,
-    ) -> anyhow::Result<Plan> {
+    ) -> Plan {
         let base = asked.base.map(|(b, _)| b);
         let head = asked.heads.heads.get(game);
-        let known = match disk.filter(|d| Some(*d) != base.map(|b| b.content_hash.as_str())) {
-            Some(hash) => Some(
-                self.client
-                    .known(game, hash, base.map(|b| b.version.as_str()))
-                    .await?,
-            ),
-            None => None,
-        };
         let local = Local {
             base: base.map(|b| b.version.as_str()),
             base_hash: base.map(|b| b.content_hash.as_str()),
@@ -73,14 +96,14 @@ impl Agent {
         if local.disk_hash.is_some() && local.disk_hash == remote.head_hash {
             self.set_problem(game, None);
         }
-        let known = known.as_ref().and_then(|k| {
+        let known = known.and_then(|k| {
             Some(Known {
                 version: k.version.as_deref()?,
                 descends_from_base: k.descends_from_base,
                 is_open_branch: k.is_open_branch,
             })
         });
-        Ok(plan::plan(local, known, remote, save_mode))
+        plan::plan(local, known, remote, save_mode)
     }
 
     /// The disk turned out to hold a version the server knows: remembers it, and says so if that

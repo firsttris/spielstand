@@ -2,6 +2,8 @@
 
 pub mod cli;
 pub mod front;
+#[cfg(unix)]
+pub mod wine;
 
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
@@ -257,10 +259,17 @@ pub async fn pc_in_prefix(server: &Server, name: &str, folder: &str) -> Pc {
                 windows: None,
             },
             games: BTreeMap::from([(GAME.to_string(), vec![home.join(documents)])]),
-            own_prefixes: BTreeMap::from([(GAME.to_string(), home.join("pfx"))]).into(),
             ..Default::default()
         };
-        (scanner, Sources::default())
+        // Laufzeit says whose prefix it is.
+        let library = home.join("laufzeit.json");
+        let game = serde_json::json!({ "name": GAME, "prefix_path": home.join("pfx") });
+        std::fs::write(&library, serde_json::json!({ "games": [game] }).to_string()).unwrap();
+        let sources = Sources {
+            laufzeit_configs: vec![library],
+            ..Default::default()
+        };
+        (scanner, sources)
     })
     .await;
     let saves = Path::new(documents).join(folder);

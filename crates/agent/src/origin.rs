@@ -34,12 +34,16 @@ impl Origins {
     pub fn of(game: &str, sources: &[Source], place: Option<&Path>) -> Self {
         let switch = place.filter(|_| emulators::title_id(game).is_some());
         let switch = switch.map(|dir| (portable::SWITCH.to_string(), real_path(dir)));
+        let is_switch = switch.is_some();
         let found = sources.iter().filter_map(|s| {
+            // Whatever it is called; not a file a link in the prefix leads to, which is where it is
+            // whatever the prefix.
+            let prefix = place.filter(|_| !is_switch).map(real_path);
+            if let Some(prefix) = prefix.filter(|prefix| real_path(&s.path).starts_with(prefix)) {
+                return Some((portable::PREFIX.to_string(), prefix));
+            }
             if portable::is_in_prefix(&s.portable) {
-                // A file a link in the prefix leads to is where it is whatever the prefix.
-                let prefix = real_path(place?);
-                let is_inside = real_path(&s.path).starts_with(&prefix);
-                return is_inside.then(|| (portable::PREFIX.to_string(), prefix));
+                return None;
             }
             let (anchor, below) = steam::split_at_root(&s.portable)?;
             let up = below.split('/').filter(|part| !part.is_empty()).count();

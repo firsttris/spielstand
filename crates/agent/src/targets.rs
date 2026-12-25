@@ -11,7 +11,7 @@ use spielstand_protocol::{GameProblem, VersionMeta};
 use crate::{
     anchored,
     disk::real_path,
-    prefixes,
+    prefixes, say,
     spelling::{self, Unknown},
     unclear::Unclear,
 };
@@ -35,12 +35,44 @@ fn several(places: &[PathBuf]) -> anyhow::Error {
     Unclear(GameProblem::SeveralPlaces { candidates }).into()
 }
 
+/// The version is from a PC that has a folder in two spellings, this one has it once: the game would
+/// read only one of the two.
+fn made_twice(folders: &[PathBuf]) -> anyhow::Error {
+    let folders: Vec<String> = folders.iter().map(|p| p.display().to_string()).collect();
+    let message = say!(
+        "dieser Stand hat denselben Ordner in zwei Schreibweisen, hier gibt es ihn einmal: {}; verschiebe auf \
+         dem PC, von dem er stammt, den Ordner, den das Spiel nicht benutzt, und sichere dort neu",
+        "this version has the same folder in two spellings, here it is there once: {}; on the PC it is from, \
+         move away the folder the game does not use and back up again there",
+        folders.join(", ")
+    );
+    Unclear(GameProblem::Failed { message }).into()
+}
+
+/// Where a file called after the home's documents is for a game in `prefix`, or on Windows: in the
+/// documents there (see `portable::documents`). `None` where it is the home's after all, as for a game
+/// that is not in a prefix, or one that has its folder there and none in the prefix.
+fn in_own_documents(path: &str, anchors: &Anchors, prefix: Option<&Path>) -> Option<PathBuf> {
+    let there = portable::documents::in_prefix(path)?;
+    if anchors.windows.is_some() {
+        return portable::from_portable(&there, anchors);
+    }
+    let prefix = prefix.filter(|dir| prefixes::is_wine_prefix(dir))?;
+    let there = target_in_prefix(&there, prefix, &anchors.home)?;
+    let at_home = portable::from_portable(path, anchors)?;
+    let has_folder = |file: &Path| spelling::folder_is_there(prefix, file);
+    (has_folder(&there) || !at_home.parent()?.is_dir()).then_some(there)
+}
+
 /// Where `path` goes, spelled as the version has it; `prefix` is the prefix of `game` here.
 fn as_named(path: &str, game: &str, anchors: &Anchors, prefix: Option<&Path>) -> anyhow::Result<PathBuf> {
     let unplaced = || anyhow::anyhow!("no place for {path} on this device");
     if portable::is_in_save_dir(path) {
         let dir = prefix.ok_or_else(|| anyhow::anyhow!("no save folder for {game} here"))?;
         return portable::resolve_in_save_dir(path, dir).ok_or_else(unplaced);
+    }
+    if let Some(in_documents) = in_own_documents(path, anchors, prefix) {
+        return Ok(in_documents);
     }
     if portable::windows::needs_prefix(path, anchors) {
         let prefix = prefix.ok_or_else(|| anyhow::anyhow!("no Wine prefix for {game} here"))?;
@@ -94,6 +126,7 @@ pub fn targets(
         .map(|target| {
             let target = target.map_err(|unknown| match unknown {
                 Unknown::Several(places) => several(&places),
+                Unknown::Twice(folders) => made_twice(&folders),
                 Unknown::Unreadable(why) => anyhow::anyhow!(why),
             })?;
             anyhow::ensure!(

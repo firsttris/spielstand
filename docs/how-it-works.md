@@ -33,17 +33,24 @@ even where it would be named differently today:
 
 - **Upper and lower case.** In a Wine prefix, as on Windows, `My Games` and `my games` are the same
   folder. Saves are loaded into the folder that is there, however it is spelled. If a prefix has both
-  spellings with different saves in them, only you know which one the game uses: the game shows both
-  places, and nothing is backed up or loaded for it until you moved one of them away.
+  spellings, only you know which one the game uses: the game shows both places, and nothing is backed
+  up or loaded for it until you moved one of them away. Only if one folder has everything that is in the
+  other, with the same content, the fuller one counts. A version that has both spellings already is not
+  loaded on a PC that has the folder once, as the game would read only a part of it; the message says
+  what to do.
 - **A game folder added later.** Saves below it keep the names they had, so older versions still
   load.
-- **Linked folders.** Plain Wine links a profile's `Documents` to the one in your home. New saves
+- **Linked folders.** Plain Wine links a profile's `Documents` to the one in your home. Saves
   found through the link are named by their place in the prefix, where a PC with Proton or Windows
-  has them. Those an older agent named after the home folder get that name with their next change.
+  has them. Older agents named them after the home folder (`<home>/Documents/…`). Such a history keeps
+  its names, and a PC on which the game has documents of its own loads it into those. If the agent
+  does not know the game's prefix, it asks. A documents folder moved to a place of its own
+  (`~/data/docs`) is not recognised; loading such an older version there fails and changes nothing.
 
 A PC where a game is new takes the names from the server's current version. Only a save made there
 without the server, before it ever had one of the versions, can look like another state although the
-files are the same.
+files are the same. Saves that are new to the server are looked up under the other names they may have
+had as well, so an older save another program put back is recognised.
 
 ## The safety rules
 

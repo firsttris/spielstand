@@ -9,42 +9,13 @@ mod common;
 
 use std::path::Path;
 
-use common::{GAME, Pc, cli::Cli, make_prefix, pc_in_prefix, server, server_contents};
+use common::{
+    GAME, Pc,
+    cli::Cli,
+    make_prefix, server, server_contents,
+    wine::{HADES, documents, look_in_games, wine_pc},
+};
 use spielstand_agent::{Mode, Outcome};
-use spielstand_core::pack::{self, Source};
-
-const MANIFEST: &str = "Hades:\n  files:\n    <winDocuments>/My Games/Hades:\n      tags: [save]\n";
-const PREFIX: &str = "Games/Hades/pfx";
-const HADES: &str = "Hades";
-
-/// Sets the folders every PC looks for games in.
-async fn look_in_games(s: &common::Server) {
-    let get = s
-        .admin(reqwest::Method::GET, "/api/devices")
-        .send()
-        .await
-        .unwrap();
-    let devices: serde_json::Value = get.json().await.unwrap();
-    for device in devices.as_array().unwrap() {
-        let path = format!("/api/devices/{}/settings", device["id"].as_str().unwrap());
-        let put = s.admin(reqwest::Method::PUT, &path);
-        let put = put.json(&serde_json::json!({ "gameFolders": ["~/Games"] }));
-        assert!(put.send().await.unwrap().status().is_success());
-    }
-}
-
-async fn wine_pc(s: &common::Server, name: &str, users: &[&str]) -> Cli {
-    let pc = Cli::named(s, name, MANIFEST).await;
-    make_prefix(&pc.home.join(PREFIX), users);
-    look_in_games(s).await;
-    // Fetches these settings, which `sync` leaves to the service.
-    assert!(pc.run(&["games"]).await.ok);
-    pc
-}
-
-fn documents(user: &str) -> String {
-    format!("{PREFIX}/drive_c/users/{user}/Documents")
-}
 
 async fn sync(pc: &Cli) -> String {
     let ran = pc.run(&["sync", HADES]).await;
@@ -198,46 +169,6 @@ async fn a_game_folder_added_later_renames_nothing() {
         files.iter().all(|f| f.path.starts_with("<home>/Games/")),
         "{files:?}"
     );
-}
-
-/// The agent before did not note the names, and called a linked file after the home.
-#[tokio::test]
-async fn a_base_from_before_is_not_renamed_until_the_saves_change() {
-    let s = server().await;
-    let deck = pc_in_prefix(&s, "deck", "my games").await;
-    let docs = deck.home.join("pfx/drive_c/users/steamuser/Documents");
-    std::fs::rename(&docs, deck.home.join("Documents")).unwrap();
-    std::os::unix::fs::symlink(deck.home.join("Documents"), &docs).unwrap();
-    deck.write_save("day 1");
-    deck.agent.sync_game(GAME, Mode::Background).await.unwrap();
-    // As the older agent backed it up: called by its real path only.
-    let base = deck.agent.store.base(GAME).await.unwrap().unwrap().version;
-    let mut meta = deck.agent.client.meta(&base).await.unwrap();
-    let source = Source {
-        portable: "<home>/Documents/my games/ER0000.sl2".into(),
-        path: deck.save_file(),
-    };
-    let blob = deck.home.join("blob");
-    let packed = pack::pack(&[source], &blob).unwrap();
-    meta.parent = Some(base);
-    meta.id = spielstand_core::new_version_id(chrono::Utc::now());
-    meta.files = packed.files;
-    meta.content_hash = packed.content_hash;
-    meta.blob_sha256 = packed.blob_sha256;
-    meta.blob_size = packed.blob_size;
-    deck.agent.store.record(&meta, &blob).await.unwrap();
-    let db = format!("sqlite://{}", deck.agent.dirs.db().display());
-    let db = sqlx::SqlitePool::connect(&db).await.unwrap();
-    sqlx::query("DELETE FROM file_names").execute(&db).await.unwrap();
-
-    let base = || async { deck.agent.store.base(GAME).await.unwrap().unwrap().version };
-    let synced = deck.agent.sync_game(GAME, Mode::Background).await.unwrap();
-    assert_eq!((synced, base().await), (Outcome::UpToDate, meta.id));
-
-    deck.write_save("day 2");
-    deck.agent.sync_game(GAME, Mode::Background).await.unwrap();
-    let files = s.files(&base().await).await;
-    assert!(files[0].path.starts_with("<prefix>/"), "{files:?}");
 }
 
 /// Every plain prefix links to the same documents; the game's saves are in one of them.

@@ -105,9 +105,6 @@ async fn attempt(request: &Request<'_>, mut hook: impl FnMut(Phase)) -> anyhow::
     if files.is_empty() || base.as_ref().map(|b| &b.content_hash) == content_hash.as_ref() {
         return Ok(None);
     }
-    let names = names.renewed();
-    let before = disk::called(request.scanner, request.game, &before, &names)?;
-    let stamps = pack::fingerprints(&before.sources)?;
     tokio::fs::create_dir_all(request.dirs.outbox()).await?;
     let tmp = tempfile::NamedTempFile::new_in(request.dirs.outbox())?.into_temp_path();
     let sources = before.sources.clone();

@@ -8,7 +8,7 @@
 //! up is what a load replaces.
 
 use std::{
-    collections::{BTreeMap, HashMap, hash_map::Entry},
+    collections::{HashMap, hash_map::Entry},
     io,
     path::{Path, PathBuf},
 };
@@ -31,7 +31,7 @@ use crate::{
     engine::Scanner,
     file_names::{FileNames, Known},
     hashes::Hashes,
-    prefixes, targets,
+    prefixes, spelled_twice, targets,
     unclear::Unclear,
 };
 
@@ -101,15 +101,6 @@ pub fn real_path(path: &Path) -> PathBuf {
     }
 }
 
-/// The prefix most save files lie in.
-fn main_prefix(files: &[PathBuf]) -> Option<PathBuf> {
-    let mut counts: BTreeMap<PathBuf, usize> = BTreeMap::new();
-    for prefix in files.iter().filter_map(|f| prefixes::prefix_of(f)) {
-        *counts.entry(prefix).or_default() += 1;
-    }
-    counts.into_iter().max_by_key(|(_, n)| *n).map(|(p, _)| p)
-}
-
 /// Where a save file's place is: a Switch title's save folder, or the Wine prefix most save
 /// files lie in.
 #[derive(Clone, Copy)]
@@ -119,7 +110,17 @@ enum Place<'a> {
     None,
 }
 
-fn portable_of(path: &Path, place: Place<'_>, anchors: &Anchors) -> String {
+/// The place of the saves of `game`, whose main prefix is `prefix`.
+fn place_of<'a>(scanner: &dyn Scanner, game: &str, prefix: Option<&'a Path>) -> Place<'a> {
+    let is_save_dir = scanner.emulator_place(game).is_some_and(|place| place.is_ok());
+    match prefix {
+        Some(dir) if is_save_dir => Place::SaveDir(dir),
+        Some(prefix) => Place::Prefix(prefix),
+        None => Place::None,
+    }
+}
+
+fn portable_of(path: &Path, place: Place<'_>, anchors: &Anchors, links: Links) -> String {
     let found = match place {
         Place::SaveDir(dir) => portable::to_portable_in_save_dir(path, dir),
         Place::Prefix(prefix) => {
@@ -127,7 +128,7 @@ fn portable_of(path: &Path, place: Place<'_>, anchors: &Anchors) -> String {
             // Plain Wine links the profile's folders to the home's (`Documents` to `~/Documents`):
             // on a PC where the prefix has its own, only the way through the prefix leads there.
             let linked = || {
-                in_prefix(path, prefix)
+                (links == Links::Inside && in_prefix(path, prefix))
                     .then(|| prefixes::prefix_of(path))
                     .flatten()
             };
@@ -135,7 +136,33 @@ fn portable_of(path: &Path, place: Place<'_>, anchors: &Anchors) -> String {
         }
         Place::None => None,
     };
-    found.unwrap_or_else(|| anchored::portable_path(path, anchors))
+    found.unwrap_or_else(|| match links {
+        Links::Inside => anchored::portable_path(path, anchors),
+        // Their lookup gave them real paths only.
+        Links::Outside => anchored::portable_path(&real_path(path), anchors),
+    })
+}
+
+/// What a file is called that a link in the prefix leads to.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Links {
+    /// By the way through the prefix.
+    Inside,
+    /// By where it is, as agents up to 0.3.23 did.
+    Outside,
+}
+
+/// The names the files of `disk` would get here if no version had them, with these `anchors`.
+pub(crate) fn derived_names(
+    scanner: &dyn Scanner,
+    game: &str,
+    disk: &DiskState,
+    anchors: &Anchors,
+    links: Links,
+) -> Vec<String> {
+    let place = place_of(scanner, game, disk.prefix.as_deref());
+    let name = |source: &Source| portable_of(&source.path, place, anchors, links);
+    disk.sources.iter().map(name).collect()
 }
 
 /// The save files of `game`, called as in `names` where they are there already.
@@ -209,17 +236,6 @@ pub(crate) fn fresh(scanner: &dyn Scanner, game: &str, names: &FileNames) -> any
     Ok(found(scanner, game, save_files(scanner, game)?, names).clear()?)
 }
 
-/// The files of `found` once more, called as in `names`.
-pub(crate) fn called(
-    scanner: &dyn Scanner,
-    game: &str,
-    before: &Found,
-    names: &FileNames,
-) -> anyhow::Result<Found> {
-    let files = before.sources.iter().map(|s| s.path.clone()).collect();
-    Ok(found(scanner, game, files, names).clear()?)
-}
-
 /// The prefix the game is assigned to is not there (a drive that is not mounted): what lies
 /// elsewhere is not its save, and nothing replaces it there.
 fn missing_prefix(scanner: &dyn Scanner, game: &str) -> Option<GameProblem> {
@@ -230,7 +246,7 @@ fn missing_prefix(scanner: &dyn Scanner, game: &str) -> Option<GameProblem> {
     })
 }
 
-fn same_content(a: &Path, b: &Path) -> bool {
+pub(crate) fn same_content(a: &Path, b: &Path) -> bool {
     let [a, b] = [a, b].map(pack::sha256_file);
     a.is_ok_and(|a| b.is_ok_and(|b| a == b))
 }
@@ -289,17 +305,13 @@ fn named<'a>(
 ) -> (Vec<Source>, Option<PathBuf>, Known<'a>) {
     let anchors = scanner.anchors();
     let save_dir = scanner.emulator_place(game).and_then(Result::ok).map(|p| p.dir);
-    let prefix = save_dir.clone().or_else(|| main_prefix(&files));
-    let place = match (&save_dir, &prefix) {
-        (Some(dir), _) => Place::SaveDir(dir),
-        (None, Some(prefix)) => Place::Prefix(prefix),
-        (None, None) => Place::None,
-    };
+    let prefix = save_dir.or_else(|| prefixes::main_of(&files));
+    let place = place_of(scanner, game, prefix.as_deref());
     let known = Known::on_disk(names, game, &anchors, prefix.as_deref());
     let sources = once(scanner, game, files, prefix.as_deref())
         .into_iter()
         .map(|path| Source {
-            portable: known.name(&path, portable_of(&path, place, &anchors)),
+            portable: known.name(&path, portable_of(&path, place, &anchors, Links::Inside)),
             path,
         })
         .collect();
@@ -336,15 +348,16 @@ fn found(scanner: &dyn Scanner, game: &str, files: Vec<PathBuf>, names: &FileNam
         if same_name && written(first) {
             return Rival::First;
         }
-        // Also a folder that is there in two spellings, of which the game uses one: which one is
-        // the save is for the person to say, unless it makes no difference.
+        // Also a file that is there in two spellings, of which the game uses one: which one is the
+        // save is for the person to say, unless it makes no difference.
         match same_content(&first.path, &second.path) {
             true if known.has(&second.portable) => Rival::Second,
             true => Rival::First,
             false => Rival::Unclear,
         }
     };
-    let mut unclear = missing_prefix(scanner, game);
+    let (all, twice) = spelled_twice::one_folder(all, prefix.as_deref(), &known);
+    let mut unclear = missing_prefix(scanner, game).or(twice);
     let mut places: HashMap<String, Vec<usize>> = HashMap::new();
     let mut sources: Vec<Source> = vec![];
     for source in all {

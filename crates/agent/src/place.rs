@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use spielstand_core::portable;
+use spielstand_core::portable::{self, documents};
 use spielstand_protocol::{GameProblem, VersionMeta};
 
 use crate::{agent::Agent, disk, file_names::FileNames, prefixes, settings, unclear};
@@ -18,22 +18,27 @@ impl Agent {
         }
     }
 
-    /// The prefix of `game` on this device, for a version with saves inside a prefix.
+    /// The prefix of `game` on this device, for a version with saves inside a prefix. For one with
+    /// saves in the home's documents, which are the prefix's where the game is in one, that is asked
+    /// too, but there may be none.
     pub fn prefix_for(&self, game: &str, meta: &VersionMeta) -> Result<Option<PathBuf>, GameProblem> {
         // A Switch game: the title's save folder in this device's emulator.
         if let Some(place) = self.scanner.emulator_place(game) {
             return place.map(|p| Some(p.dir));
         }
         let anchors = self.scanner.anchors();
-        if !meta
-            .files
-            .iter()
-            .any(|f| portable::windows::needs_prefix(&f.path, &anchors))
-        {
+        let has = |is_so: &dyn Fn(&str) -> bool| meta.files.iter().any(|f| is_so(&f.path));
+        let needs_one = has(&|path| portable::windows::needs_prefix(path, &anchors));
+        let may_have = anchors.windows.is_none() && has(&|path| documents::in_prefix(path).is_some());
+        if !needs_one && !may_have {
             return Ok(None);
         }
         let existing = |p: PathBuf| prefixes::is_wine_prefix(&p).then_some(p);
         let found = disk::fresh(self.scanner.as_ref(), game, &FileNames::of(meta)).ok();
+        let is_at_home = |f: &disk::Found| f.prefix.is_none() && !f.sources.is_empty();
+        if !needs_one && found.as_ref().is_some_and(is_at_home) {
+            return Ok(None);
+        }
         let found = found.and_then(|f| Some((f.prefix?, f.sources)));
         // Saves a link leads to are in every prefix with that link: they only tell when nothing else
         // does.
@@ -61,7 +66,7 @@ impl Agent {
             self.scanner.as_ref(),
             game,
         );
-        prefixes::choose(prefixes::Candidates {
+        let prefix = prefixes::choose(prefixes::Candidates {
             current,
             chosen,
             hinted,
@@ -70,8 +75,11 @@ impl Agent {
         .or_else(|problem| match problem {
             GameProblem::NoPrefix => by_link.ok_or(problem),
             _ => Err(problem),
-        })
-        .and_then(|prefix| match prefixes::is_wine_prefix(&prefix) {
+        });
+        if !needs_one && prefix == Err(GameProblem::NoPrefix) {
+            return Ok(None);
+        }
+        prefix.and_then(|prefix| match prefixes::is_wine_prefix(&prefix) {
             true => Ok(Some(prefix)),
             false => Err(GameProblem::PlaceMissing {
                 place: prefix.display().to_string(),

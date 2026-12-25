@@ -6,7 +6,7 @@
 //! its own, in the folders that have one.
 
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeSet, HashMap, HashSet},
     path::{Path, PathBuf},
 };
 
@@ -14,16 +14,17 @@ use serde::{Deserialize, Serialize};
 use spielstand_core::portable::{self, Anchors};
 use spielstand_protocol::VersionMeta;
 
-use crate::{agent::Agent, disk::real_path, targets};
+use crate::{
+    agent::Agent,
+    disk::{self, real_path},
+    other_names, targets,
+};
 
 /// The names in a version.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct FileNames {
     paths: Vec<String>,
-    /// For a version that is made anyway: see [`FileNames::renewed`].
-    #[serde(skip)]
-    renew: bool,
 }
 
 impl FileNames {
@@ -34,15 +35,7 @@ impl FileNames {
     pub fn new(paths: impl IntoIterator<Item = String>) -> Self {
         Self {
             paths: paths.into_iter().collect(),
-            renew: false,
         }
-    }
-
-    /// The same, but a file in a prefix is not called after the home folder a link leads to, as
-    /// agents did before: with that name it has no place in the prefix of another PC. Only for a
-    /// new version, as a name alone is no reason for one.
-    pub(crate) fn renewed(self) -> Self {
-        Self { renew: true, ..self }
     }
 }
 
@@ -51,7 +44,8 @@ pub(crate) struct Known<'a> {
     names: BTreeSet<&'a str>,
     files: HashMap<PathBuf, &'a str>,
     folders: HashMap<PathBuf, &'a str>,
-    renew: bool,
+    /// Folders that are in the version in another spelling as well.
+    twice: HashSet<PathBuf>,
 }
 
 /// A folder inherits its name down to what is new in it, unless that is in a launcher's folder,
@@ -72,7 +66,7 @@ impl<'a> Known<'a> {
             names: names.paths.iter().map(String::as_str).collect(),
             files: HashMap::new(),
             folders: HashMap::new(),
-            renew: names.renew,
+            twice: HashSet::new(),
         };
         for (name, path) in targets::places_of(&names.paths, game, anchors, prefix) {
             known.files.entry(real_path(&path)).or_insert(name);
@@ -87,7 +81,24 @@ impl<'a> Known<'a> {
                 known.folders.insert(real, folder);
             }
         }
+        let mut spellings: HashMap<String, Vec<&PathBuf>> = HashMap::new();
+        for folder in known.folders.keys() {
+            let name = folder.to_string_lossy().to_lowercase();
+            spellings.entry(name).or_default().push(folder);
+        }
+        let twice = spellings.into_values().filter(|folders| folders.len() > 1);
+        known.twice = twice.flatten().cloned().collect();
         known
+    }
+
+    /// Whether a version has files in `folder`, a real path.
+    pub(crate) fn has_folder(&self, folder: &Path) -> bool {
+        self.folders.contains_key(folder)
+    }
+
+    /// Whether `file`, a real path, is in a folder the version has in several spellings.
+    pub(crate) fn has_in_two_spellings(&self, file: &Path) -> bool {
+        !self.twice.is_empty() && file.ancestors().any(|folder| self.twice.contains(folder))
     }
 
     /// Whether a version has a file of exactly this name.
@@ -111,12 +122,7 @@ impl<'a> Known<'a> {
                 .replace('\\', "/");
             inherits(&derived, name).then(|| normal(&format!("{name}/{below}")))
         });
-        let is_old =
-            |name: &str| self.renew && portable::is_in_prefix(&derived) && !portable::is_in_prefix(name);
-        match named {
-            Some(name) if !is_old(&name) => name,
-            _ => derived,
-        }
+        named.unwrap_or(derived)
     }
 }
 
@@ -155,12 +161,41 @@ impl Agent {
         if self.store.named_by(game).await?.as_deref() == Some(wanted) {
             return Ok(());
         }
-        match self.names_in(wanted).await {
-            Ok(names) => self.store.set_file_names(game, wanted, &names).await,
-            Err(e) => {
+        match (self.names_in(wanted).await, &base) {
+            (Ok(names), _) => self.store.set_file_names(game, wanted, &names).await,
+            (Err(e), None) => {
                 tracing::debug!("{game}: the names in {wanted}: {e:#}");
                 Ok(())
             }
+            (Err(e), Some(_)) => {
+                tracing::debug!("{game}: the names in {wanted}, told by the disk: {e:#}");
+                self.tell_file_names(game).await
+            }
+        }
+    }
+
+    /// Without the server after an update of the agent: nothing noted what the files are called in
+    /// the base of `game`. If its hash fits a name an older agent gave them, they have that; if none
+    /// fits, the saves changed, and are called as the older agent would until the server is asked.
+    async fn tell_file_names(&self, game: &str) -> anyhow::Result<()> {
+        let Some(base) = self.store.base(game).await? else {
+            return Ok(());
+        };
+        let (agent, name) = (self.clone(), game.to_string());
+        let looked = tokio::task::spawn_blocking(move || {
+            let scanner = agent.scanner.as_ref();
+            let disk = disk::read(scanner, &name, &FileNames::default())?;
+            let older = other_names::older_agents(scanner, &name, &disk);
+            anyhow::Ok(std::iter::once(disk).chain(older).collect::<Vec<_>>())
+        });
+        // Why the disk is not clear says the flow that asks for the names, when it reads it.
+        let Ok(states) = looked.await? else { return Ok(()) };
+        let of = |disk: &disk::DiskState| FileNames::new(disk.files.iter().map(|f| f.path.clone()));
+        let is_base = |disk: &&disk::DiskState| disk.content_hash.as_ref() == Some(&base.content_hash);
+        match (states.iter().find(is_base), states.get(1)) {
+            (Some(disk), _) => self.store.set_file_names(game, &base.version, &of(disk)).await,
+            (None, Some(older)) => self.store.set_file_names(game, "", &of(older)).await,
+            (None, None) => Ok(()),
         }
     }
 }

@@ -23,6 +23,9 @@ fn lower(name: &OsStr) -> String {
 pub(crate) enum Unknown {
     /// It could be each of these.
     Several(Vec<PathBuf>),
+    /// It is in a folder the version has in these spellings, of which not all are here: the game would
+    /// not read what the others hold.
+    Twice(Vec<PathBuf>),
     /// This folder cannot be listed: taken for empty, it would get a second spelling.
     Unreadable(String),
 }
@@ -116,16 +119,22 @@ fn settle(dir: &Path, below: Below<'_>, out: &mut [Spelled]) {
     for name in &names {
         there.entry(lower(name)).or_default().push(name);
     }
-    let mut spellings: HashMap<String, usize> = HashMap::new();
+    let mut spellings: HashMap<String, Vec<&OsStr>> = HashMap::new();
     for name in asked.keys() {
-        *spellings.entry(lower(name)).or_default() += 1;
+        spellings.entry(lower(name)).or_default().push(name);
     }
     for (name, below) in asked {
         let folded = lower(name);
-        // The version itself has both spellings, as two folders or files: so they stay.
-        let at = match spellings[&folded] > 1 {
-            true => Ok(dir.join(name)),
-            false => one_of(dir, name, there.get(&folded).map_or(&[], Vec::as_slice), &below),
+        let here = there.get(&folded).map_or(&[] as &[_], Vec::as_slice);
+        let is_folder = below.iter().any(|(_, rest)| rest.clone().next().is_some());
+        // The version itself has both spellings, as two folders or files: so they stay, unless the
+        // game has one folder here.
+        let at = match spellings[&folded].as_slice() {
+            [_] => one_of(dir, name, here, &below),
+            both if is_folder && !here.is_empty() && !both.iter().all(|s| here.iter().any(|h| h == s)) => {
+                Err(Unknown::Twice(both.iter().map(|s| dir.join(s)).collect()))
+            }
+            _ => Ok(dir.join(name)),
         };
         match at {
             Ok(at) => settle(&at, below, out),
@@ -159,6 +168,13 @@ pub(crate) fn on_disk(base: &Path, paths: &[PathBuf]) -> Vec<Spelled> {
     });
     settle(base, below.collect(), &mut out);
     out
+}
+
+/// Whether the folder `file` goes into is in `base` already, in any spelling.
+pub(crate) fn folder_is_there(base: &Path, file: &Path) -> bool {
+    let folder = file.parent().map(Path::to_path_buf);
+    let spelled = folder.and_then(|folder| on_disk(base, &[folder]).pop());
+    spelled.is_some_and(|folder| folder.map_or(true, |folder| folder.is_dir()))
 }
 
 /// Where a pattern goes into a Wine prefix.
@@ -296,12 +312,16 @@ mod tests {
         }
     }
 
-    /// A version made on a PC that has both folders: they stay two, whatever is here.
+    /// A version made on a PC that has both folders: they stay two, unless this one has one.
     #[test]
     fn two_spellings_in_one_version_are_two_files() {
         let both = ["My Games/G/a", "my games/G/a"];
-        for here in [vec![], vec!["my games/G/b"], vec!["MY GAMES/G/a"], both.to_vec()] {
+        for here in [vec![], both.to_vec()] {
             assert_eq!(on(&here, &both), both, "{here:?}");
+        }
+        // The game has one of them here, and goes on in that.
+        for here in [vec!["my games/G/b"], vec!["MY GAMES/G/a"]] {
+            assert_eq!(on(&here, &both), ["?", "?"], "{here:?}");
         }
         assert_eq!(on(&["g/A"], &["G/a", "G/A"]), ["g/a", "g/A"]);
     }
