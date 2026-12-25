@@ -86,3 +86,37 @@ for (const percent of [150, 200]) {
     for (const [i, dot] of dots.entries()) expect(Math.abs(dot - (rows[i]?.middle ?? 0))).toBeLessThan(2);
   });
 }
+
+test.describe("in a low window", () => {
+  test.use({ viewport: { width: 700, height: 320 } });
+
+  test("a dialog scrolls, and its close button stays", async ({ page }) => {
+    await login(page, "/devices");
+    await page.getByRole("button", { name: "Gerät hinzufügen" }).click();
+    const dialog = page.getByRole("dialog", { name: "Neues Gerät koppeln" });
+    const close = dialog.getByRole("button", { name: "Schließen" });
+    await expect(dialog.getByRole("heading")).toBeInViewport({ ratio: 1 });
+    const waiting = dialog.getByRole("status");
+    await expect(waiting).not.toBeInViewport();
+    await dialog.getByRole("heading").hover();
+    await page.mouse.wheel(0, 2_000);
+    await expect(waiting).toBeInViewport({ ratio: 1 });
+    await expect(close).toBeInViewport({ ratio: 1 });
+    await close.click();
+    await expect(dialog).toBeHidden();
+  });
+
+  test("a select's list is no higher than the room it has", async ({ page }) => {
+    await login(page, "/settings");
+    await expect(page.getByRole("combobox", { name: "Standardmodus" })).toBeVisible();
+    await page.addStyleTag({ content: "html { font-size: 250% }" });
+    await page.getByRole("combobox", { name: "Standardmodus" }).click();
+    const list = page.getByRole("listbox");
+    await expect(list).toBeVisible();
+    const { bottom, top } = await list.evaluate((e) => e.getBoundingClientRect().toJSON());
+    expect(bottom).toBeLessThanOrEqual(320);
+    expect(top).toBeGreaterThanOrEqual(0);
+    await page.keyboard.press("End");
+    await expect(page.getByRole("option").last()).toBeInViewport({ ratio: 1 });
+  });
+});
