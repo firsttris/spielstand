@@ -20,17 +20,17 @@ use spielstand_agent::{
     engine::{Ludusavi, Scanner},
     settings::Sources,
 };
-use spielstand_protocol::GameProblem;
+use spielstand_protocol::{CustomGame, GameProblem};
 
 const GAME: &str = "Hades";
 const ID: u32 = 0x8a8b_8c8d;
 
 /// As in `lookup_index.rs`.
-fn shortcut(start_dir: &str) -> Vec<u8> {
+fn shortcut(name: &str, start_dir: &str) -> Vec<u8> {
     let mut out = b"\0shortcuts\0\0\0\x02appid\0".to_vec();
     out.extend(ID.to_le_bytes());
     for (field, value) in [
-        ("AppName", GAME),
+        ("AppName", name),
         ("Exe", "\"/x/Hades.exe\""),
         ("StartDir", start_dir),
     ] {
@@ -61,7 +61,7 @@ async fn a_non_steam_game_in_steam_is_not_absent() {
     let start_dir = format!("\"{}\"", tmp.path().join("Hades").display());
     std::fs::write(
         steam.join("userdata/1/config/shortcuts.vdf"),
-        shortcut(&start_dir),
+        shortcut(GAME, &start_dir),
     )
     .unwrap();
 
@@ -109,4 +109,27 @@ async fn a_non_steam_game_in_steam_is_not_absent() {
     let hades = report.games.iter().find(|g| g.game == GAME).unwrap();
     assert_eq!(hades.problem, Some(GameProblem::NoPrefix));
     assert!(!hades.absent, "Steam has it in its library as a non-Steam game");
+
+    // A game added to Steam while the agent runs, which only the settings know.
+    let engine = &deck.agent.scanner;
+    let indie = CustomGame {
+        name: "Indie".into(),
+        files: vec!["<winAppData>/Indie".into()],
+        ..Default::default()
+    };
+    engine.set_custom_games(std::slice::from_ref(&indie));
+    assert!(!engine.is_shortcut("Indie"));
+    let vdf = steam.join("userdata/1/config/shortcuts.vdf");
+    let written = std::fs::metadata(&vdf).unwrap().modified().unwrap();
+    std::fs::write(&vdf, shortcut("Indie", &start_dir)).unwrap();
+    let vdf = std::fs::File::options().write(true).open(&vdf).unwrap();
+    vdf.set_modified(written + std::time::Duration::from_secs(2))
+        .unwrap();
+    engine.install_dirs();
+    assert!(engine.is_shortcut("Indie"), "read again when Steam wrote them");
+    assert!(!engine.is_shortcut(GAME));
+    engine.set_custom_games(&[]);
+    assert!(!engine.is_shortcut("Indie"));
+    engine.set_custom_games(&[indie]);
+    assert!(engine.is_shortcut("Indie"), "read again for the games known now");
 }

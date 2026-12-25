@@ -60,6 +60,8 @@ pub struct Agent {
     pub(crate) held_back: Arc<Mutex<BTreeMap<String, HeldBack>>>,
     /// Shared by the writes under way, see [`Agent::no_write_under_way`].
     pub(crate) writes: Arc<tokio::sync::RwLock<()>>,
+    /// Held while the scanner is configured, so that what was read last is what counts.
+    pub(crate) configuring: Arc<Mutex<()>>,
 }
 
 /// The games Laufzeit has with a prefix: by the manifest's titles, and by their names normalized.
@@ -109,6 +111,7 @@ impl Agent {
             conflicts_told: Arc::default(),
             held_back: Arc::default(),
             writes: Arc::default(),
+            configuring: Arc::default(),
         };
         agent.configure_scanner();
         agent
@@ -127,8 +130,25 @@ impl Agent {
     }
 
     pub fn configure_scanner(&self) {
+        let _alone = self.configuring.lock().unwrap();
         let settings = self.settings();
         settings::configure(self.scanner.as_ref(), &settings, &self.sources, &self.home());
+    }
+
+    /// Laufzeit's library and the game folders change while the service runs (a game added or moved);
+    /// what is backed up and loaded next goes by them as they are now. Little work when they did not
+    /// change.
+    pub(crate) async fn look_at_prefixes(&self) {
+        let agent = self.clone();
+        let look = move || {
+            // Laufzeit writes it right now: half a library would take the games' prefixes away.
+            if !agent.sources.is_laufzeit_unreadable() {
+                agent.configure_scanner();
+            }
+        };
+        if let Err(e) = tokio::task::spawn_blocking(look).await {
+            tracing::warn!("looking at the prefixes: {e}");
+        }
     }
 
     /// New settings from the server: kept on disk, the scanner looks in the new places.
@@ -234,6 +254,7 @@ impl Agent {
         if !fine {
             self.in_time(self.client.download(&meta.id, &path)).await?;
         }
+        self.note_kept(meta);
         Ok(path)
     }
 
@@ -324,8 +345,10 @@ impl Agent {
     /// The games to keep in step: the ones this device knows, and the ones with a state on the
     /// server that are installed here but have no saves yet (a new PC, a fresh install).
     pub async fn games_to_follow(&self) -> Vec<String> {
-        let mut games = self.store.tracked_games().await.unwrap_or_default();
-        if let Ok(heads) = self.client.heads().await {
+        let heads = self.heads().await;
+        let tracked = self.store.tracked_games().await.unwrap_or_default();
+        let mut games: Vec<String> = tracked.iter().map(|g| self.scanner.goes_by(g)).collect();
+        if let Ok(heads) = heads {
             let agent = self.clone();
             let here = tokio::task::spawn_blocking(move || {
                 let installed = agent.scanner.installed_games();
@@ -338,6 +361,16 @@ impl Agent {
         games.sort();
         games.dedup();
         games
+    }
+
+    /// Whether `game`, which has a state on the server, is among [`Agent::games_to_follow`].
+    pub async fn follows_game(&self, game: &str) -> bool {
+        if matches!(self.store.base(game).await, Ok(Some(_))) {
+            return true;
+        }
+        let (agent, game) = (self.clone(), game.to_string());
+        let is_here = move || agent.installed_here(&game, &agent.scanner.installed_games());
+        tokio::task::spawn_blocking(is_here).await.unwrap_or_default()
     }
 
     /// Install folders to recognise running games: the launchers' and Laufzeit's (the folder of

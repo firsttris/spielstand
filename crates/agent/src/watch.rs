@@ -12,19 +12,21 @@ use notify::RecursiveMode;
 use spielstand_core::stamp::Stamp;
 use tokio::sync::mpsc;
 
-/// Which game a changed path belongs to: the game of the deepest watched folder containing it.
-pub fn game_for<'a>(path: &Path, folders: &'a [(PathBuf, String)]) -> Option<&'a str> {
+/// Which games a changed path belongs to: those of the deepest watched folder containing it. Several
+/// games may keep their saves in one folder.
+pub fn games_for<'a>(path: &Path, folders: &'a [(PathBuf, String)]) -> Vec<&'a str> {
     if path
         .file_name()
         .is_some_and(|n| n.to_string_lossy().contains(".spielstand-"))
     {
-        return None;
+        return vec![];
     }
-    folders
-        .iter()
-        .filter(|(dir, _)| path.starts_with(dir))
-        .max_by_key(|(dir, _)| dir.as_os_str().len())
+    let around = || folders.iter().filter(|(dir, _)| path.starts_with(dir));
+    let deepest = around().map(|(dir, _)| dir.components().count()).max();
+    around()
+        .filter(|(dir, _)| Some(dir.components().count()) == deepest)
         .map(|(_, game)| game.as_str())
+        .collect()
 }
 
 /// Games whose files changed, each due once it was quiet for `quiet`.
@@ -190,16 +192,26 @@ mod tests {
             (PathBuf::from("/h/.local/share"), "A".to_string()),
             (PathBuf::from("/h/.local/share/B"), "B".to_string()),
         ];
-        assert_eq!(
-            game_for(Path::new("/h/.local/share/B/s.sav"), &folders),
-            Some("B")
-        );
-        assert_eq!(game_for(Path::new("/h/.local/share/x.sav"), &folders), Some("A"));
-        assert_eq!(game_for(Path::new("/elsewhere/x"), &folders), None);
-        assert_eq!(
-            game_for(Path::new("/h/.local/share/B/.s.sav.spielstand-new"), &folders),
-            None,
+        assert_eq!(games_for(Path::new("/h/.local/share/B/s.sav"), &folders), ["B"]);
+        assert_eq!(games_for(Path::new("/h/.local/share/x.sav"), &folders), ["A"]);
+        assert!(games_for(Path::new("/elsewhere/x"), &folders).is_empty());
+        assert!(
+            games_for(Path::new("/h/.local/share/B/.s.sav.spielstand-new"), &folders).is_empty(),
             "the agent's own staging files"
+        );
+    }
+
+    #[test]
+    fn a_path_in_a_folder_two_games_share_belongs_to_both() {
+        let folder = |dir: &str, game: &str| (PathBuf::from(dir), game.to_string());
+        let folders = [
+            folder("/h/saves", "Part 1"),
+            folder("/h", "Other"),
+            folder("/h/saves", "Part 2"),
+        ];
+        assert_eq!(
+            games_for(Path::new("/h/saves/slot.sav"), &folders),
+            ["Part 1", "Part 2"]
         );
     }
 

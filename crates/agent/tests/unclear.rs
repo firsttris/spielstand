@@ -407,3 +407,43 @@ async fn a_save_left_behind_in_another_library_stays_where_it_is() {
     assert_eq!(read(&here[1]).as_deref(), Some("level 4"));
     assert_eq!(read(&here[0]).as_deref(), Some("left behind"));
 }
+
+/// Said with the first backup that comes across it, by name; it does not go away by itself.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_save_that_cannot_be_stored_is_named() {
+    use ludusavi::{
+        path::StrictPath,
+        resource::config::{Config, Root},
+    };
+    use std::os::unix::ffi::OsStrExt;
+    let s = server().await;
+    let pc = common::pc_with_scanner(&s, "desktop", |home| {
+        let manifest = serde_yaml::from_str("Hades: { files: { <home>/Hades: {} } }").unwrap();
+        let root = Root::new(
+            home.to_string_lossy().to_string(),
+            ludusavi::resource::manifest::Store::OtherHome,
+        );
+        let config = Config {
+            roots: vec![root],
+            ..Config::default()
+        };
+        let engine =
+            spielstand_agent::engine::Ludusavi::with(config, manifest, StrictPath::from(home.join("app")));
+        (std::sync::Arc::new(engine), Sources::default())
+    })
+    .await;
+    let saves = pc.home.join("Hades");
+    let odd = saves.join(std::ffi::OsStr::from_bytes(b"M\xfcller.sav"));
+    write(&saves.join("1.sav"), "level 1");
+    write(&odd, "level 2");
+    pc.agent.sync_game(HADES, Mode::Background).await.unwrap_err();
+    assert_eq!(said(&pc, HADES).await, "backupFailed");
+    let message = serde_json::to_string(&pc.agent.problem(HADES)).unwrap();
+    assert!(message.contains("M\u{fffd}ller.sav"), "{message}");
+    assert_eq!(server_contents(&s, HADES).await, Vec::<String>::new());
+
+    std::fs::rename(&odd, saves.join("2.sav")).unwrap();
+    pc.agent.sync_game(HADES, Mode::Background).await.unwrap();
+    assert_eq!(said(&pc, HADES).await, "nothing");
+}

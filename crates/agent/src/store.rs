@@ -139,6 +139,25 @@ impl Store {
     }
 
     /// Where the saves of the game's base were found, if that is known (see `origin`).
+    /// The manifest has the places of the saves of `game`, which has a base.
+    pub(crate) async fn note_in_manifest(&self, game: &str) -> anyhow::Result<()> {
+        if !self.was_in_manifest(game).await? {
+            sqlx::query("UPDATE bases SET in_manifest = 1 WHERE game = ?")
+                .bind(game)
+                .execute(&self.pool)
+                .await?;
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn was_in_manifest(&self, game: &str) -> anyhow::Result<bool> {
+        let row: Option<(bool,)> = sqlx::query_as("SELECT in_manifest FROM bases WHERE game = ?")
+            .bind(game)
+            .fetch_optional(&self.pool)
+            .await?;
+        Ok(row.is_some_and(|(was,)| was))
+    }
+
     pub(crate) async fn origins(&self, game: &str) -> anyhow::Result<Option<Origins>> {
         let row: Option<(Option<String>,)> = sqlx::query_as("SELECT origins FROM bases WHERE game = ?")
             .bind(game)
@@ -200,10 +219,11 @@ impl Store {
     }
 
     /// Whether the package of version `id` may be needed on this PC: it is a game's base, or it
-    /// waits for its upload.
+    /// waits for its upload, or a version does that was played on it (see `kept`).
     pub async fn needs_package(&self, id: &str) -> anyhow::Result<bool> {
         let (needed,): (bool,) = sqlx::query_as(
-            "SELECT EXISTS (SELECT 1 FROM bases WHERE version = ?1) OR EXISTS (SELECT 1 FROM outbox WHERE id = ?1)",
+            "SELECT EXISTS (SELECT 1 FROM bases WHERE version = ?1) OR EXISTS (
+                 SELECT 1 FROM outbox WHERE id = ?1 OR json_extract(meta_json, '$.parent') = ?1)",
         )
         .bind(id)
         .fetch_one(&self.pool)

@@ -26,6 +26,7 @@ pub(super) async fn flush(agent: &Agent, sending: &tokio::sync::Mutex<()>) {
 
 /// Syncs every game to follow that is not running; uploads changes, fetches new heads.
 pub(super) async fn catch_up(agent: &Agent, playing: &Playing) {
+    agent.look_at_prefixes().await;
     let games = agent.games_to_follow().await;
     let pass = agent.pass();
     for game in games.iter().filter(|g| !busy(agent, g, playing)) {
@@ -59,6 +60,8 @@ pub(super) fn full_scan_done(dirs: &Dirs) {
 /// Games with saves this agent does not know yet.
 pub(super) async fn discover(agent: &Agent, playing: &Playing) {
     let started = Instant::now();
+    // A game found is new only if the server does not have it under an older name.
+    let _ = agent.heads().await;
     let scanner = agent.scanner.clone();
     let Ok(found) = tokio::task::spawn_blocking(move || scanner.games_with_saves()).await else {
         return;
@@ -96,7 +99,7 @@ pub(super) async fn keep_looking(agent: &Agent, playing: &Playing, timings: &Tim
             () = tokio::time::sleep(timings.catch_up) => {
                 let due = !any_game_runs(agent, playing) && is_due();
                 if due {
-                    agent.configure_scanner();
+                    agent.look_at_prefixes().await;
                 }
                 due
             }

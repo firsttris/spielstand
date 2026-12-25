@@ -9,7 +9,7 @@ use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
     io,
     ops::ControlFlow,
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
 use ludusavi::{
@@ -26,6 +26,10 @@ use crate::{
     listings::{Listings, is_drive},
     wine_index::{Where, WineIndex},
 };
+
+mod on_the_way;
+pub use on_the_way::OddName;
+use on_the_way::{left_out, unreadable};
 
 /// What a lookup needs besides the game.
 pub struct Lookup<'a> {
@@ -85,56 +89,11 @@ impl Wine {
     }
 }
 
-/// The error for a folder that is there but cannot be read; not for one that went meanwhile, a link
-/// to nothing or links in a circle.
-fn unreadable(e: walkdir::Error) -> Option<io::Error> {
-    let kind = e.io_error()?.kind();
-    (kind != io::ErrorKind::NotFound).then(|| io::Error::new(kind, e))
-}
-
-/// The error for a folder on the way to what `pattern` matches that cannot be read: the glob leaves
-/// out what is in it. Looked at are the folders a wildcard has to list, and the names after it.
-fn unreadable_on_the_way(pattern: &str, case_sensitive: bool) -> Option<io::Error> {
-    let refused = |e: io::Error| (e.kind() == io::ErrorKind::PermissionDenied).then_some(e);
-    let is_wildcard = |part: &str| part.contains(['*', '?', '[']);
-    let parts: Vec<&str> = pattern.trim_end_matches('/').split('/').collect();
-    let mut from = 0;
-    let ends = (1..parts.len()).filter(|i| is_wildcard(parts[*i]));
-    for end in ends.chain([parts.len()]) {
-        let folders = match from {
-            // `/`, or a drive (`C:/`)
-            0 => vec![PathBuf::from(format!("{}/", parts[0]))],
-            _ => StrictPath::new(parts[..=from].join("/"))
-                .glob_case_sensitive(case_sensitive)
-                .iter()
-                .filter_map(|p| p.as_std_path_buf().ok())
-                .collect(),
-        };
-        let below: PathBuf = parts[from + 1..end].iter().collect();
-        for folder in folders {
-            // A drive's own folder, only for root; no saves are in it.
-            if folder.ends_with("lost+found") {
-                continue;
-            }
-            let folder = folder.join(&below);
-            let looked = match end < parts.len() {
-                true => std::fs::read_dir(&folder).map(|_| ()),
-                false => std::fs::metadata(&folder).map(|_| ()),
-            };
-            if let Some(e) = looked.err().and_then(refused) {
-                return Some(io::Error::new(e.kind(), format!("{}: {e}", folder.display())));
-            }
-        }
-        from = end;
-    }
-    None
-}
-
 type Candidates = HashSet<(StrictPath, Option<bool>)>;
 
 impl Lookup<'_> {
     /// Calls `found` with every save file, and with the error for every folder among them that
-    /// cannot be read, until it says to stop.
+    /// cannot be read and every file whose name cannot be stored, until it says to stop.
     pub fn visit(
         &self,
         name: &str,
@@ -145,10 +104,16 @@ impl Lookup<'_> {
             if self.filter.is_path_ignored(&path) {
                 continue;
             }
-            if let Some(listings) = self.listings
-                && !listings.may_match(&path.render())
-            {
-                continue;
+            if let Some(listings) = self.listings {
+                let pattern = path.render();
+                if !listings.may_match(&pattern) {
+                    continue;
+                }
+                if let Some(e) = self.left_out(name, &pattern, case_sensitive)
+                    && found(Err(e)).is_break()
+                {
+                    return;
+                }
             }
             let matches = match case_sensitive {
                 None => path.glob(),
@@ -168,11 +133,7 @@ impl Lookup<'_> {
             .candidates(name, game)
             .iter()
             .filter(|(path, _)| !self.filter.is_path_ignored(path))
-            .map(|(path, cs)| (path.render(), cs.unwrap_or(cfg!(target_os = "linux"))))
-            .filter(|(pattern, _)| {
-                pattern.starts_with('/') || pattern.split('/').next().is_some_and(is_drive)
-            })
-            .find_map(|(pattern, cs)| unreadable_on_the_way(&pattern, cs));
+            .find_map(|(path, cs)| self.left_out(name, &path.render(), *cs));
         if let Some(e) = refused {
             return Err(e);
         }
@@ -192,6 +153,21 @@ impl Lookup<'_> {
             Some(e) => Err(e),
             None => Ok(files.into_iter().collect()),
         }
+    }
+
+    /// The error for what the glob `pattern` leaves out without a word (see `on_the_way`).
+    fn left_out(&self, name: &str, pattern: &str, case_sensitive: Option<bool>) -> Option<io::Error> {
+        let is_absolute = pattern.starts_with('/') || pattern.split('/').next().is_some_and(is_drive);
+        let is_excluded = |path: &Path| self.kept(name, &StrictPath::from(path)).is_none();
+        is_absolute
+            .then(|| {
+                left_out(
+                    pattern,
+                    case_sensitive.unwrap_or(cfg!(target_os = "linux")),
+                    is_excluded,
+                )
+            })
+            .flatten()
     }
 
     fn visit_match(
@@ -226,7 +202,7 @@ impl Lookup<'_> {
                 continue;
             }
             if let Some(file) = self.kept(name, &StrictPath::from(child.path())) {
-                found(Ok(file))?;
+                found(OddName::of(child.path()).map_or(Ok(file), Err))?;
             }
         }
         ControlFlow::Continue(())

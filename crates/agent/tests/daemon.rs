@@ -9,6 +9,8 @@ use common::{GAME, Pc, pc, pc_with, server, server_contents};
 use spielstand_agent::{
     client::Client,
     daemon::{Timings, run_with},
+    engine::FakeScanner,
+    settings::Sources,
     sync::Outcome,
 };
 use spielstand_protocol::SaveMode;
@@ -89,6 +91,109 @@ async fn a_new_head_is_pushed_and_loaded_on_the_other_pc() {
         deck.read_save().as_deref() == Some("v2")
     })
     .await;
+    daemon.abort();
+}
+
+/// A game added to Laufzeit is new to the scanner; each catch-up looks, not only the scan every 6 h.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_catch_up_follows_what_changed_in_laufzeit() {
+    const SAVE: &str = "drive_c/users/steamuser/AppData/Roaming/Hades/1.sav";
+    let s = server().await;
+    let mut config = std::path::PathBuf::new();
+    let desktop = pc_with(&s, "desktop", |home| {
+        config = home.join("laufzeit.json");
+        std::fs::write(&config, r#"{ "games": [] }"#).unwrap();
+        let scanner = FakeScanner {
+            anchors: spielstand_core::portable::Anchors {
+                home: home.to_path_buf(),
+                ..Default::default()
+            },
+            profile_saves: [("Hades".to_string(), "AppData/Roaming/Hades".to_string())].into(),
+            ..Default::default()
+        };
+        let sources = Sources {
+            laufzeit_configs: vec![config.clone()],
+            stellwerk_dir: None,
+        };
+        (scanner, sources)
+    })
+    .await;
+    // Known from another PC, so the catch-up follows it once it is here.
+    let prefix = desktop.home.join("Hades/prefix");
+    let library = |prefix: &std::path::Path| {
+        let games = serde_json::json!([
+            { "name": "Hades", "prefix_path": prefix, "exe_path": prefix.join("drive_c/game.exe") }
+        ]);
+        std::fs::write(&config, serde_json::json!({ "games": games }).to_string()).unwrap();
+    };
+    let play = |prefix: &std::path::Path, state: &str| {
+        common::make_prefix(prefix, &["steamuser"]);
+        std::fs::create_dir_all(prefix.join(SAVE).parent().unwrap()).unwrap();
+        std::fs::write(prefix.join(SAVE), state).unwrap();
+    };
+    play(&prefix, "run 1");
+    library(&prefix);
+    desktop.agent.after_session("Hades", 60).await.unwrap();
+    let agent = desktop.agent.clone();
+    let timings = Timings {
+        catch_up: Duration::from_millis(500),
+        ..fast()
+    };
+    let daemon = tokio::spawn(async move {
+        let _ = run_with(agent, timings).await;
+    });
+    eventually("the daemon is there", || async {
+        desktop.agent.status.subscribe().borrow().connected
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    let moved = desktop.home.join("sd/Hades/prefix");
+    play(&moved, "run 2");
+    library(&moved);
+    eventually("the save in the new prefix is backed up", || async {
+        server_contents(&s, "Hades").await.contains(&"run 2".into())
+    })
+    .await;
+    daemon.abort();
+}
+
+/// The same rule as for the catch-up: only a game that is here, or was, has a place for it.
+#[tokio::test]
+async fn a_pushed_head_of_a_game_that_is_not_installed_is_not_loaded() {
+    let s = server().await;
+    let desktop = pc(&s, "desktop", false).await;
+    let deck = pc_with(&s, "deck", |home| {
+        let scanner = FakeScanner {
+            anchors: spielstand_core::portable::Anchors {
+                home: home.to_path_buf(),
+                ..Default::default()
+            },
+            games: [GAME, "Hades"]
+                .map(|game| {
+                    (
+                        game.to_string(),
+                        vec![home.join(".local/share/EldenRing").join(game)],
+                    )
+                })
+                .into(),
+            not_installed: vec![GAME.into()],
+            ..Default::default()
+        };
+        (scanner, Sources::default())
+    })
+    .await;
+    let daemon = start(&deck);
+    eventually("the deck is online", || async {
+        deck.agent.status.subscribe().borrow().connected
+    })
+    .await;
+    desktop.write_save("v1");
+    desktop.agent.after_session(GAME, 60).await.unwrap();
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(deck.read_slots().is_empty());
+    assert_eq!(deck.agent.store.base(GAME).await.unwrap(), None);
+    assert_eq!(deck.agent.problem(GAME), None);
     daemon.abort();
 }
 

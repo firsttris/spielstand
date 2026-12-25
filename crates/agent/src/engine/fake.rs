@@ -22,6 +22,8 @@ pub struct FakeScanner {
     pub steam_cloud: Vec<String>,
     /// Where games are installed, to recognise a running one.
     pub install_dirs: Vec<(String, PathBuf)>,
+    /// Games it knows that are not installed here; the others are.
+    pub not_installed: Vec<String>,
     pub wine_prefixes: RwLock<Vec<PathBuf>>,
     pub game_folders: RwLock<Vec<PathBuf>>,
     pub own_prefixes: RwLock<BTreeMap<String, PathBuf>>,
@@ -145,9 +147,11 @@ impl Scanner for FakeScanner {
     fn install_dirs(&self) -> Vec<(String, PathBuf)> {
         self.install_dirs.clone()
     }
-    /// A fake disk lists the games installed on it.
+    /// A fake disk lists the games installed on it, but for `not_installed`.
     fn installed_games(&self) -> std::collections::BTreeSet<String> {
-        self.games.keys().cloned().collect()
+        let mut installed: std::collections::BTreeSet<String> = self.games.keys().cloned().collect();
+        installed.retain(|game| !self.not_installed.contains(game));
+        installed
     }
     fn configure(
         &self,

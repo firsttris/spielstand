@@ -61,7 +61,9 @@ different.
     So does a state the server never had although it had confirmed it: the server lost its data and was
     [rebuilt](recovery.md#rebuilding-a-lost-server) from a mirror or backup that ends earlier. The PC
     uploads it again, and if the server has another state, you choose. If several PCs have it, it stays
-    on all of them until then. One case cannot be told apart: if you had just started over and the new
+    on all of them until then. A state that is no longer on the disk either, because you played on from it
+    offline or another program replaced it, comes from the PC's cache of packages (30 days): it becomes a
+    version again, and never the current state or one to choose. One case cannot be told apart: if you had just started over and the new
     save is byte for byte an old one, the PC follows the current state; load the new game by hand.
 
 4. **The server moves the current state only by compare-and-swap.** An upload says which version it
@@ -213,8 +215,13 @@ why:
 - The same save lies in two libraries with different contents, and Steam's records do not say
   which one the game is in.
 - A folder of the game's saves cannot be read: the files in it do not count as deleted. The same
-  goes for a folder on the way to them, such as one with a folder per account. This one, like any
-  other backup that fails, is shown when it happens twice in a row.
+  goes for a folder on the way to them, such as one with a folder per account, and for any reason: no
+  permission, a drive that fails, a network folder that is not reachable. This one, like any other
+  backup that fails, is shown when it happens twice in a row.
+- The name of a save is not valid UTF-8, so it could not be stored under it. The game is not backed up
+  without it; the message names the file, and once you renamed it the backup goes on.
+- The manifest no longer names any places for a game this PC keeps in step (see
+  [Games the manifest renames or drops](ludusavi.md#games-the-manifest-renames-or-drops)).
 
 The agent also remembers where a game's saves were. If that place is gone and it finds other saves
 somewhere else (an old prefix after the new one was deleted, or only a part of the files while a

@@ -6,7 +6,7 @@ use std::fmt;
 
 use spielstand_protocol::{DeviceReport, GameProblem};
 
-use crate::{agent::Agent, disk::UnstableSnapshot, text};
+use crate::{agent::Agent, disk::UnstableSnapshot, lookup::OddName, text};
 
 /// Where a game's saves are, or go, is missing or not clear.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -22,7 +22,14 @@ impl std::error::Error for Unclear {}
 
 /// The problem an error stands for, if it is one.
 pub(crate) fn problem_of(e: &anyhow::Error) -> Option<GameProblem> {
-    e.downcast_ref::<Unclear>().map(|u| u.0.clone())
+    let is_odd_name = |e: &(dyn std::error::Error + 'static)| {
+        e.downcast_ref::<std::io::Error>().is_some_and(OddName::is_in)
+    };
+    if let Some(unclear) = e.downcast_ref::<Unclear>() {
+        return Some(unclear.0.clone());
+    }
+    let message = e.chain().any(is_odd_name).then(|| format!("{e:#}"))?;
+    Some(GameProblem::BackupFailed { message })
 }
 
 /// The first failure may be chance: a file that was just being replaced, a drive waking up.

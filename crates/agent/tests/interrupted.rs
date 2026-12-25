@@ -10,7 +10,9 @@ use spielstand_agent::{
     Mode, Outcome,
     daemon::{Timings, run_with},
     gate::{Refusal, refusal},
-    journal, running,
+    journal,
+    lang::pick,
+    running,
 };
 
 type Slots = BTreeMap<String, String>;
@@ -118,7 +120,8 @@ async fn a_save_played_on_since_the_crash_stays_and_becomes_a_version() {
         let versions = server_contents(&s, GAME).await;
         assert!(versions.contains(&"played since".to_string()), "{slot}");
         let notices = desktop.ui.notices.lock().unwrap().clone();
-        assert!(notices.iter().any(|n| n.contains("unterbrochen")), "{notices:?}");
+        let interrupted = pick("Laden wurde unterbrochen", "loading was interrupted");
+        assert!(notices.iter().any(|n| n.contains(interrupted)), "{notices:?}");
     }
 }
 
@@ -347,4 +350,48 @@ async fn a_load_that_cannot_be_settled_yet_is_not_forgotten() {
     assert_eq!(outcome, Outcome::Loaded(head));
     assert_eq!(s.version_count(GAME).await, 2, "the mixture is no version");
     nothing_left(&desktop);
+}
+
+/// The one file in the folder of the loads under way.
+fn record(pc: &Pc) -> std::path::PathBuf {
+    let mut files = std::fs::read_dir(pc.agent.dirs.loads()).unwrap();
+    files.next().unwrap().unwrap().path()
+}
+
+/// A drive that fails for a moment: the record is still what says that the disk holds a mixture.
+#[tokio::test]
+async fn a_record_that_cannot_be_read_now_is_not_forgotten() {
+    let s = server().await;
+    let desktop = pc(&s, "desktop", false).await;
+    died_halfway(&s, &desktop).await;
+    let versions = s.version_count(GAME).await;
+    let record = record(&desktop);
+    let text = std::fs::read(&record).unwrap();
+    // A folder in its place cannot be read as a file.
+    std::fs::remove_file(&record).unwrap();
+    std::fs::create_dir(&record).unwrap();
+    assert!(desktop.agent.sync_game(GAME, Mode::Background).await.is_err());
+    assert!(record.exists());
+    assert_eq!(s.version_count(GAME).await, versions, "the mixture is no version");
+    assert!(desktop.agent.problem(GAME).is_some(), "it is said");
+
+    std::fs::remove_dir(&record).unwrap();
+    std::fs::write(&record, text).unwrap();
+    desktop.agent.sync_game(GAME, Mode::Background).await.unwrap();
+    assert_eq!(saves(&desktop), slots(&[(0, "new 0"), (1, "new 1")]));
+    assert_eq!(s.version_count(GAME).await, versions);
+    assert_eq!(desktop.agent.problem(GAME), None);
+    nothing_left(&desktop);
+}
+
+#[tokio::test]
+async fn a_record_that_makes_no_sense_is_put_aside() {
+    let s = server().await;
+    let desktop = pc(&s, "desktop", false).await;
+    died(&s, &desktop, &OLD, STAGED).await;
+    std::fs::write(record(&desktop), "{\"from\": \"a later version\"}").unwrap();
+    desktop.agent.sync_game(GAME, Mode::Background).await.unwrap();
+    nothing_left(&desktop);
+    let aside = std::fs::read_to_string(record(&desktop)).unwrap();
+    assert!(aside.contains("a later version"));
 }

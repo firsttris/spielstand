@@ -56,6 +56,10 @@ impl Dirs {
     pub fn cache(&self) -> PathBuf {
         self.data.join("cache")
     }
+    /// What the packages in the cache hold, a file for each (see `kept`).
+    pub fn cached_versions(&self) -> PathBuf {
+        self.data.join("cached-versions")
+    }
     pub fn trash(&self) -> PathBuf {
         self.data.join("trash")
     }

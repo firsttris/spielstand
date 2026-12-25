@@ -120,9 +120,18 @@ impl Agent {
     }
 
     pub(super) async fn report_overwritten(&self, game: &str, lost: &str, found: &str) -> anyhow::Result<()> {
-        match self.client.overwritten(game, lost, found).await {
-            // It will not take it next time either (it no longer has that version).
-            Err(e) if e.downcast_ref::<Refused>().is_some_and(|r| r.status == 400) => {
+        let is_refused = |e: &anyhow::Error| e.downcast_ref::<Refused>().is_some_and(|r| r.status == 400);
+        let reported = match self.client.overwritten(game, lost, found).await {
+            // The server lost it, and the disk no longer holds it: the cache may.
+            Err(e) if is_refused(&e) && self.send_if_lost(game, lost).await? => {
+                self.send_of(game).await;
+                self.client.overwritten(game, lost, found).await
+            }
+            reported => reported,
+        };
+        match reported {
+            // It will not take it next time either (it does not have that version).
+            Err(e) if is_refused(&e) => {
                 tracing::warn!("{game}: replaced by an older state, not reported: {e:#}");
                 Ok(())
             }

@@ -25,9 +25,31 @@ pub(super) async fn write_waiting(
     Ok(())
 }
 
+async fn write_set_aside(db: impl SqliteExecutor<'_>, id: &str) -> sqlx::Result<()> {
+    sqlx::query("UPDATE outbox SET meta_json = json_set(meta_json, '$.setAside', json('true')) WHERE id = ?")
+        .bind(id)
+        .execute(db)
+        .await
+        .map(|_| ())
+}
+
 impl Store {
     pub async fn enqueue(&self, meta: &VersionMeta, blob: &std::path::Path) -> anyhow::Result<()> {
         write_waiting(&self.pool, meta, blob).await?;
+        self.changed();
+        Ok(())
+    }
+
+    /// [`Store::enqueue`] for a version that is not this PC's state (any more), from the start.
+    pub(crate) async fn enqueue_set_aside(
+        &self,
+        meta: &VersionMeta,
+        blob: &std::path::Path,
+    ) -> anyhow::Result<()> {
+        let mut tx = self.pool.begin().await?;
+        write_waiting(&mut *tx, meta, blob).await?;
+        write_set_aside(&mut *tx, &meta.id).await?;
+        tx.commit().await?;
         self.changed();
         Ok(())
     }
@@ -48,12 +70,7 @@ impl Store {
 
     /// [`Store::set_aside`] for one version.
     pub async fn set_aside_version(&self, id: &str) -> anyhow::Result<()> {
-        sqlx::query(
-            "UPDATE outbox SET meta_json = json_set(meta_json, '$.setAside', json('true')) WHERE id = ?",
-        )
-        .bind(id)
-        .execute(&self.pool)
-        .await?;
+        write_set_aside(&self.pool, id).await?;
         self.changed();
         Ok(())
     }
@@ -69,6 +86,14 @@ impl Store {
         .await?;
         self.changed();
         Ok(())
+    }
+
+    pub(crate) async fn is_waiting(&self, id: &str) -> anyhow::Result<bool> {
+        let (waits,): (bool,) = sqlx::query_as("SELECT EXISTS (SELECT 1 FROM outbox WHERE id = ?)")
+            .bind(id)
+            .fetch_one(&self.pool)
+            .await?;
+        Ok(waits)
     }
 
     pub async fn is_set_aside(&self, id: &str) -> anyhow::Result<bool> {

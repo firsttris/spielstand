@@ -55,6 +55,8 @@ docker/       the image: server, agent binaries, rclone
   appears).
   `outbox.rs` sends what waits: a flow only its own game's versions (it holds that game's lock), the
   service all of them, and a failure ends the turn of its game, not of the others.
+  `kept.rs` notes what each package in the cache holds, and puts one back into the outbox, set aside, when
+  the server never had it although a version was played on it here (a rebuilt server).
   `client/transfer.rs` moves packages and gives up when nothing moves, not after a total time.
   `expiry.rs` removes old packages and trash, `held_back.rs` checks a first load for other sync
   programs, `conflicts.rs` announces a conflict once. `connection.rs` is the live connection: it
@@ -164,7 +166,10 @@ docker/       the image: server, agent binaries, rclone
   (`components/app-switches.tsx`, `lib/theme.ts`) and the status box, built like Haul's and Namarr's; the login card has the same head.
 - **Ludusavi** is used as a library, pinned to one version (`ludusavi = "=0.31.0"`), behind the
   `Scanner` trait in `agent/src/engine.rs` with tests against the real crate; `engine/manifest.rs`
-  says when its manifest is downloaded.
+  says when its manifest is downloaded, `engine/names.rs` which name a renamed game goes by (`names.rs`
+  tells it the names in use). `lookup.rs` finds a game's files; `lookup/on_the_way.rs` says
+  what it cannot see (an unreadable folder, a name that is not Unicode), which is an error and never
+  "no saves".
 
 The types in `web/src/bindings` are generated:
 

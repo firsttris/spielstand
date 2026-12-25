@@ -110,7 +110,9 @@ impl Agent {
     /// processes, or a Switch game while an emulator runs (which title it plays is not visible).
     /// Looks at the processes afresh, so it blocks for a moment.
     pub fn is_running(&self, game: &str) -> bool {
-        running::wrapped(&self.dirs).iter().any(|g| g == game)
+        running::wrapped(&self.dirs)
+            .iter()
+            .any(|g| self.is_same_game(g, game))
             || self.has_process(game)
             || emulator_runs_for(game)
     }
@@ -121,7 +123,8 @@ impl Agent {
     }
 
     fn folders_of(&self, game: &str) -> InstallDirs {
-        self.installs().into_iter().filter(|(g, _)| g == game).collect()
+        let installs = self.installs().into_iter();
+        installs.filter(|(g, _)| self.is_same_game(g, game)).collect()
     }
 
     /// The game was started without the launch option and runs still.
@@ -135,7 +138,9 @@ impl Agent {
     fn runs_for(&self, game: &str, mode: Mode) -> bool {
         match mode {
             Mode::Launch => {
-                running::wrapped_by_others(&self.dirs).iter().any(|g| g == game)
+                running::wrapped_by_others(&self.dirs)
+                    .iter()
+                    .any(|g| self.is_same_game(g, game))
                     || self.runs_unwrapped(game)
                     || emulator_runs_for(game)
             }

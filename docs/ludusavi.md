@@ -43,6 +43,17 @@ people's home folders. If they differ, the one in the profile `steamuser` is tak
 names the other. Without such a profile nothing tells which one is meant: that backup is not taken
 over, and the import names both files.
 
+## Games the manifest renames or drops
+
+The manifest sometimes renames a game and keeps the old name as an alias. In Spielstand such a game
+goes on under the name it already has versions under, on every PC, so its timeline does not end; a game
+nobody has versions of yet gets the new name. If an older agent already began a second game under the
+new name, every PC goes on with that one, and the old one stays as it is.
+
+If the manifest no longer has any places for a game that a PC keeps in step, the game's page says so,
+instead of backing up nothing without a word. Add the places as a
+[custom game](custom-games.md) of the same name, and it goes on.
+
 ## Ludusavi alongside
 
 Nothing stops you from keeping Ludusavi for other things; Spielstand neither reads nor writes its
