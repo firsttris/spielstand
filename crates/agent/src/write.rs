@@ -27,6 +27,7 @@ use crate::{
     file_names::FileNames,
     flush,
     gate::Refusal,
+    home_documents,
     journal::{self, Change, Load, Place},
     locks::Held,
     origin::Origins,
@@ -148,8 +149,9 @@ fn extras(disk: Disk<'_>, version: &VersionMeta, places: &[(String, PathBuf)]) -
         let is_beside = !portable::windows::needs_prefix(&s.portable, &anchors)
             || disk.prefix.is_some_and(|p| in_prefix(&s.path, p));
         // In the home's documents there is one place for a name. Not the target: here the name means the
-        // prefix's, and the home would keep an older state of the same save.
-        let is_older = documents::folder_of(&s.portable).is_some();
+        // prefix's, and the home would keep an older state of the same save. Asked by where the file is:
+        // one in another profile can have the same name, and is in no version.
+        let is_older = home_documents::has_saves([s.path.as_path()], &anchors);
         portables.contains(s.portable.as_str()) && is_beside && !is_older && !is_other_spelling(s)
     };
     let (sources, _) = disk::sources_of(

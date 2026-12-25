@@ -8,7 +8,7 @@
 //! before anything is backed up at all.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
 };
 
@@ -127,10 +127,20 @@ fn relation(scanner: &dyn Scanner, game: &str, known: &Origins, now: &Origins) -
         // Deleted, or on a drive that is not there.
         None => old.exists(),
     });
-    match same {
+    match same && !has_moved_documents(known, now) {
         true => Relation::Follows,
         false => Relation::Apart,
     }
+}
+
+/// None of the documents the saves were in has one now, but others do: begun anew there, also where the
+/// names differ and the old folder is still there.
+fn has_moved_documents(known: &Origins, now: &Origins) -> bool {
+    let [old, new] = [known, now].map(|origins| {
+        let dirs = [HOME_DOCUMENTS, PREFIX_DOCUMENTS].map(|key| origins.0.get(key));
+        dirs.into_iter().flatten().collect::<BTreeSet<_>>()
+    });
+    !old.is_empty() && !new.is_empty() && old.is_disjoint(&new)
 }
 
 /// The disk as a flow found it.

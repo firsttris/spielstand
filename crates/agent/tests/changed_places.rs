@@ -50,6 +50,30 @@ async fn a_save_begun_in_a_prefix_does_not_follow_on_one_gone_from_the_home() {
     }
 }
 
+/// The same in a history that began in the prefix, whose names are the prefix's own.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_save_begun_in_the_home_does_not_follow_on_one_gone_from_the_prefix() {
+    let s = server().await;
+    let pc = two_place_pc(&s, "pc", NATIVE_TOO, false, false).await;
+    let other = two_place_pc(&s, "other", NATIVE_TOO, false, false).await;
+    let (home, proton) = (format!("{AT_HOME}/a.sav"), format!("{PROTON}/a.sav"));
+    pc.save(&proton, "day 1");
+    synced(&pc).await;
+    synced(&other).await;
+    assert_eq!(other.read(&proton).as_deref(), Some("day 1"));
+
+    std::fs::remove_file(pc.home.join(&proton)).unwrap();
+    pc.save(&home, "begun anew");
+    for _ in 0..2 {
+        pc.run(&["sync", HADES]).await;
+        synced(&other).await;
+    }
+    assert_eq!(other.read(&proton).as_deref(), Some("day 1"));
+    assert_eq!(pc.read(&home).as_deref(), Some("begun anew"));
+    assert_eq!(s.game(HADES).await["conflict"], true);
+    assert!(server_contents(&s, HADES).await.contains(&"begun anew".into()));
+}
+
 /// The same where plain Wine linked a prefix to the home, by which the home's save has the name of one in
 /// a prefix.
 #[tokio::test(flavor = "multi_thread")]

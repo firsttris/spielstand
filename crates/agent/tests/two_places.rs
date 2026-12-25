@@ -292,3 +292,24 @@ async fn a_chosen_prefix_does_not_end_the_backup_of_the_homes_save() {
         assert_eq!(s.version_count(HADES).await, 3, "chosen first: {chosen_first}");
     }
 }
+
+/// The same save in another profile of the chosen prefix counts in no version, so a load leaves it alone.
+#[tokio::test(flavor = "multi_thread")]
+async fn another_profiles_save_stays_when_a_state_named_by_the_home_is_loaded() {
+    let s = server().await;
+    let native = Cli::named(&s, "native", NATIVE_TOO).await;
+    let pc = two_place_pc(&s, "pc", NATIVE_TOO, false, false).await;
+    let prefix = pc.home.join("Games/Proton/pfx");
+    assert!(pc.run(&["choose", HADES, prefix.to_str().unwrap()]).await.ok);
+    let (home, own) = (format!("{AT_HOME}/a.sav"), format!("{PROTON}/a.sav"));
+    let other = own.replace("steamuser", "tristan");
+    native.save(&home, "day 1");
+    synced(&native).await;
+    synced(&pc).await;
+    pc.save(&other, "the other profile's");
+    native.save(&home, "day 2");
+    synced(&native).await;
+    synced(&pc).await;
+    assert_eq!(pc.read(&own).as_deref(), Some("day 2"));
+    assert_eq!(pc.read(&other).as_deref(), Some("the other profile's"));
+}
