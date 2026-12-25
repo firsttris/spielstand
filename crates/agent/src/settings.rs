@@ -68,6 +68,35 @@ pub fn save(dirs: &Dirs, settings: &AgentSettings) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// `settings` with what was chosen for a renamed game under the name it goes by now. A choice for that
+/// name itself counts first; of two others, *Back up only*: no disk may be written because of a name.
+pub fn under_names(settings: AgentSettings, goes_by: impl Fn(&str) -> String) -> AgentSettings {
+    let of_others = |name: &String| goes_by(name) != *name;
+    let (others, mut game_modes): (BTreeMap<_, _>, BTreeMap<_, _>) = settings
+        .game_modes
+        .into_iter()
+        .partition(|(name, _)| of_others(name));
+    let (backed_up, synced): (Vec<_>, Vec<_>) = others
+        .into_iter()
+        .partition(|(_, mode)| *mode == SaveMode::Backup);
+    for (name, mode) in backed_up.into_iter().chain(synced) {
+        game_modes.entry(goes_by(&name)).or_insert(mode);
+    }
+    let (others, mut prefix_choices): (BTreeMap<_, _>, BTreeMap<_, _>) = settings
+        .prefix_choices
+        .into_iter()
+        .partition(|(name, _)| of_others(name));
+    for (name, prefix) in others {
+        prefix_choices.entry(goes_by(&name)).or_insert(prefix);
+    }
+    AgentSettings {
+        game_modes,
+        prefix_choices,
+        proposed_games: settings.proposed_games.iter().map(|g| goes_by(g)).collect(),
+        ..settings
+    }
+}
+
 pub fn mode_of(settings: &AgentSettings, game: &str) -> SaveMode {
     settings
         .game_modes
@@ -175,6 +204,8 @@ fn own_prefixes(
 /// game folders, and tells it which prefix is each game's own.
 pub fn configure(scanner: &dyn Scanner, settings: &AgentSettings, sources: &Sources, home: &Path) {
     scanner.set_custom_games(&settings.custom_games);
+    // Only now: a custom game can take a name that led to another game before.
+    let settings = &under_names(settings.clone(), |name| scanner.goes_by(name));
     let own = own_prefixes(scanner, settings, sources, home);
     scanner.configure(
         wine_prefixes(settings, sources, home),

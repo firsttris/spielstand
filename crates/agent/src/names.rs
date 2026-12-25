@@ -46,7 +46,7 @@ impl Agent {
             {
                 tracing::warn!("keeping the names of the server's games: {e}");
             }
-            let settings = agent.settings();
+            let settings = agent.settings_as_sent();
             let used = UsedNames {
                 with_versions: tracked.into_iter().chain(seen.unwrap_or(known)).collect(),
                 in_settings: settings

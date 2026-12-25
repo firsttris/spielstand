@@ -73,6 +73,24 @@ async fn a_lost_state_that_another_program_replaced_is_a_version_again() {
     assert_eq!(detail["alerts"][0]["lostVersion"], newest.as_str(), "{detail}");
 }
 
+/// The report goes only once the server has the version: else it would be refused, and forgotten.
+#[tokio::test]
+async fn a_replaced_state_is_reported_also_if_sending_it_failed_at_first() {
+    let s = server().await;
+    let (pc, old, newest) = two_states(&s).await;
+    rebuilt_from(&s, &old).await;
+    pc.write_save("old");
+
+    s.accept_uploads(&pc, false);
+    pc.agent.sync_game(GAME, Mode::Background).await.unwrap_err();
+    assert_eq!(pc.agent.store.base(GAME).await.unwrap().unwrap().version, newest);
+    s.accept_uploads(&pc, true);
+    pc.agent.sync_game(GAME, Mode::Background).await.unwrap();
+    let detail = s.game(GAME).await;
+    assert_eq!(detail["alerts"][0]["lostVersion"], newest.as_str(), "{detail}");
+    assert_eq!(pc.agent.store.base(GAME).await.unwrap().unwrap().version, old);
+}
+
 /// Retention decided that; what the server knows to be gone does not come back.
 #[tokio::test]
 async fn a_removed_version_is_not_sent_again() {

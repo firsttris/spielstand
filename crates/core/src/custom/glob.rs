@@ -34,7 +34,7 @@ fn alternatives(pattern: &str) -> Vec<String> {
 /// `*` stands for any characters, `?` for one. Goes back only to the last `*`: a shorter match of
 /// an earlier one leaves the later ones no less to choose from. So the time grows with the two
 /// lengths multiplied, however many `*` there are.
-fn glob_matches(pattern: &[char], name: &[char]) -> bool {
+pub fn glob_matches(pattern: &[char], name: &[char]) -> bool {
     let (mut p, mut n) = (0, 0);
     // Where the last `*` is, and where the name goes on after what it stands for.
     let mut star: Option<(usize, usize)> = None;

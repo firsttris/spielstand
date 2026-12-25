@@ -77,6 +77,7 @@ impl Agent {
         choice: Choice,
         seen: Option<&str>,
     ) -> anyhow::Result<Option<Outcome>> {
+        let game = &self.scanner.goes_by(game);
         let _working = self.lock_game(game, Mode::Manual).await?;
         let heads = self.client.heads().await?;
         let base = self.store.base(game).await?;

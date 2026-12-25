@@ -29,7 +29,16 @@ const version = {
   label: null,
   onDevices: [],
 };
-const alert = { id: 1, game: "G", deviceId: "d", deviceName: "Desk", lostVersion: "v1", lostAt: at };
+const alert = {
+  id: 1,
+  game: "G",
+  deviceId: "d",
+  deviceName: "Desk",
+  lostVersion: "v1",
+  lostAt: at,
+  headBuildsOnLost: true,
+  lostBuildsOnHead: true,
+};
 const game = {
   id: "G",
   title: null,

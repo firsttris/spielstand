@@ -349,6 +349,7 @@ pub async fn sync(dirs: &Dirs, game: Option<String>) -> anyhow::Result<()> {
 pub async fn conflict(dirs: &Dirs, game: &str, keep: Keep, seen: Option<&str>) -> anyhow::Result<()> {
     let agent = inspector(dirs).await?;
     stop::only_between_writes(&agent)?;
+    let game = &agent.scanner.goes_by(game);
     // Loading writes the saves; a running game is never touched.
     if keep == Keep::Theirs && agent.is_running(game) {
         refuse(&say!(

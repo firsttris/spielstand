@@ -3,4 +3,13 @@
 /**
  * A save that was replaced by an older or unrelated one on a device.
  */
-export type Alert = { id: number, game: string, deviceId: string, deviceName: string, lostVersion: string, lostAt: string | null, foundVersion: string, createdAt: string, };
+export type Alert = { id: number, game: string, deviceId: string, deviceName: string, lostVersion: string, lostAt: string | null, foundVersion: string, createdAt: string, 
+/**
+ * The current state is the lost one or was played on from it, by all the server knows: also
+ * through versions in the trash and removed ones, which the page does not have.
+ */
+headBuildsOnLost: boolean, 
+/**
+ * The other way round: the lost state only moves the current one forward.
+ */
+lostBuildsOnHead: boolean, };

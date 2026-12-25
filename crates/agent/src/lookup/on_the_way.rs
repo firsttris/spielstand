@@ -9,6 +9,8 @@ use std::{
 
 use ludusavi::path::StrictPath;
 
+use spielstand_core::custom::glob_matches;
+
 use crate::say;
 
 /// A file or folder whose name is not valid Unicode, as it can be shown.
@@ -68,39 +70,78 @@ fn is_wildcard(part: &str) -> bool {
 }
 
 /// Whether `name` fits the wildcards of `part`; more than the glob for a part with `[`.
-fn fits(part: &[char], name: &[char]) -> bool {
-    match (part, name) {
-        ([], _) => name.is_empty(),
-        (['[', ..], _) => true,
-        (['*', rest @ ..], _) => (0..=name.len()).any(|n| fits(rest, &name[n..])),
-        (['?', rest @ ..], [_, after @ ..]) => fits(rest, after),
-        ([c, rest @ ..], [n, after @ ..]) => c == n && fits(rest, after),
-        _ => false,
-    }
-}
-
-/// The first entry of `folder` that `part` matches, holds `below` and has a name the glob leaves
-/// out. An error when the folder cannot be read.
-fn odd_entry(folder: &Path, part: &str, below: &Path, case_sensitive: bool) -> io::Result<Option<PathBuf>> {
+fn fits(part: &str, name: &str, case_sensitive: bool) -> bool {
     let letters = |text: &str| -> Vec<char> {
         match case_sensitive {
             true => text.chars().collect(),
             false => text.to_lowercase().chars().collect(),
         }
     };
-    let part = letters(part);
-    for entry in std::fs::read_dir(folder)? {
-        let name = entry?.file_name();
-        if name.to_str().is_none() && fits(&part, &letters(&name.to_string_lossy())) {
-            let mut found = folder.join(name);
-            // Not with nothing below: a separator after a file's name is an error.
-            found.extend(below);
-            if std::fs::metadata(&found).is_ok() {
-                return Ok(Some(found));
+    let part = match part.split_once('[') {
+        Some((before, _)) => format!("{before}*"),
+        None => part.to_string(),
+    };
+    glob_matches(&letters(&part), &letters(name))
+}
+
+/// What a glob looks for, and what of it does not count.
+struct Wanted<'a> {
+    case_sensitive: bool,
+    is_excluded: &'a dyn Fn(&Path) -> bool,
+}
+
+impl Wanted<'_> {
+    /// The first path that is there and that `parts` lead to from `at`. Names that are not Unicode
+    /// count here.
+    fn first_below(&self, at: &Path, parts: &[&str]) -> io::Result<Option<PathBuf>> {
+        let Some((part, rest)) = parts.split_first() else {
+            let counts = std::fs::metadata(at).is_ok() && !(self.is_excluded)(at);
+            return Ok(counts.then(|| at.to_path_buf()));
+        };
+        if !is_wildcard(part) {
+            return self.first_below(&at.join(part), rest);
+        }
+        let is_deep = *part == "**";
+        if is_deep && let Some(found) = self.first_below(at, rest)? {
+            return Ok(Some(found));
+        }
+        let entries = match std::fs::read_dir(at) {
+            Err(e) if is_absent(&e) => return Ok(None),
+            entries => entries?,
+        };
+        for entry in entries {
+            let entry = entry?;
+            let fits = is_deep || fits(part, &entry.file_name().to_string_lossy(), self.case_sensitive);
+            // `**` goes through no links: they can lead in a circle.
+            let found = match (is_deep, fits) {
+                (_, false) => None,
+                (true, _) if entry.file_type()?.is_dir() => self.first_below(&entry.path(), parts)?,
+                (true, _) => None,
+                (false, _) => self.first_below(&entry.path(), rest)?,
+            };
+            if found.is_some() {
+                return Ok(found);
             }
         }
+        Ok(None)
     }
-    Ok(None)
+
+    /// The first match below `folder` whose name for `parts[0]` is one the glob leaves out. An error
+    /// when a folder cannot be read.
+    fn odd_match(&self, folder: &Path, parts: &[&str]) -> io::Result<Option<PathBuf>> {
+        for entry in std::fs::read_dir(folder)? {
+            let name = entry?.file_name();
+            let is_odd = name.to_str().is_none();
+            if is_odd && fits(parts[0], &name.to_string_lossy(), self.case_sensitive) {
+                // For `**` the rest may also lie further down.
+                let rest = &parts[usize::from(parts[0] != "**" || parts.len() == 1)..];
+                if let Some(found) = self.first_below(&folder.join(name), rest)? {
+                    return Ok(Some(found));
+                }
+            }
+        }
+        Ok(None)
+    }
 }
 
 /// The error for what the glob `pattern` leaves out without a word: a folder on the way that cannot
@@ -114,6 +155,10 @@ pub(super) fn left_out(
     let parts: Vec<&str> = pattern.trim_end_matches('/').split('/').collect();
     let wildcards = (1..parts.len()).filter(|i| is_wildcard(parts[*i]));
     let ends: Vec<usize> = wildcards.chain([parts.len()]).collect();
+    let wanted = Wanted {
+        case_sensitive,
+        is_excluded: &is_excluded,
+    };
     let mut from = 0;
     for (i, &end) in ends.iter().enumerate() {
         let folders = match from {
@@ -133,14 +178,11 @@ pub(super) fn left_out(
             }
             let folder = folder.join(&below);
             let looked = match ends.get(i + 1) {
-                Some(&next) => {
-                    let after: PathBuf = parts[end + 1..next].iter().collect();
-                    odd_entry(&folder, parts[end], &after, case_sensitive)
-                }
+                Some(_) => wanted.odd_match(&folder, &parts[end..]),
                 None => std::fs::metadata(&folder).map(|_| None),
             };
             match looked {
-                Ok(Some(odd)) if !is_excluded(&odd) => return OddName::of(&odd),
+                Ok(Some(odd)) => return OddName::of(&odd),
                 Err(e) if !is_absent(&e) => {
                     return Some(io::Error::new(e.kind(), format!("{}: {e}", folder.display())));
                 }
@@ -180,11 +222,13 @@ mod tests {
 
     #[test]
     fn a_name_fits_the_wildcards_of_a_glob() {
-        let fits = |part: &str, name: &str| {
-            let letters = |text: &str| text.chars().collect::<Vec<char>>();
-            fits(&letters(part), &letters(name))
-        };
-        for (part, name) in [("*", "a"), ("*.sav", "ä.sav"), ("s?ot*", "slot1"), ("[ab]", "a")] {
+        let fits = |part, name| fits(part, name, true);
+        for (part, name) in [
+            ("*", "a"),
+            ("*.sav", "ä.sav"),
+            ("s?ot*", "slot1"),
+            ("s[ab]*", "sa"),
+        ] {
             assert!(fits(part, name), "{part} {name}");
         }
         for (part, name) in [("*.sav", "a.bak"), ("s?ot", "sot"), ("a*", "ba")] {

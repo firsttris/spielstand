@@ -75,33 +75,44 @@ type AlertRow = (
     String,
     String,
     Option<String>,
+    Option<String>,
 );
 
 pub async fn open(state: &AppState, game: Option<&str>) -> anyhow::Result<Vec<Alert>> {
     let rows: Vec<AlertRow> = sqlx::query_as(
-        "SELECT a.id, a.game, a.device, d.name, a.lost, a.found, a.created_at, v.created_at
+        "SELECT a.id, a.game, a.device, d.name, a.lost, a.found, a.created_at, v.created_at, g.head
          FROM alerts a JOIN devices d ON d.id = a.device LEFT JOIN versions v ON v.id = a.lost
+         LEFT JOIN games g ON g.id = a.game
          WHERE a.dismissed_at IS NULL AND (? IS NULL OR a.game = ?) ORDER BY a.created_at DESC",
     )
     .bind(game)
     .bind(game)
     .fetch_all(&state.db)
     .await?;
-    Ok(rows
-        .into_iter()
-        .map(
-            |(id, game, device_id, device_name, lost, found, created_at, lost_at)| Alert {
-                id,
-                game,
-                device_id,
-                device_name,
-                lost_version: lost,
-                lost_at: db::parse_opt(lost_at),
-                found_version: found,
-                created_at: db::parse(&created_at),
-            },
-        )
-        .collect())
+    let mut conn = state.db.acquire().await?;
+    let mut alerts = vec![];
+    for (id, game, device_id, device_name, lost, found, created_at, lost_at, head) in rows {
+        let (head_builds_on_lost, lost_builds_on_head) = match &head {
+            Some(head) => (
+                known::grew_from(&mut conn, head, &lost).await?,
+                known::grew_from(&mut conn, &lost, head).await?,
+            ),
+            None => (false, true),
+        };
+        alerts.push(Alert {
+            id,
+            game,
+            device_id,
+            device_name,
+            lost_version: lost,
+            lost_at: db::parse_opt(lost_at),
+            found_version: found,
+            created_at: db::parse(&created_at),
+            head_builds_on_lost,
+            lost_builds_on_head,
+        });
+    }
+    Ok(alerts)
 }
 
 pub async fn dismiss(state: &AppState, id: i64) -> anyhow::Result<bool> {

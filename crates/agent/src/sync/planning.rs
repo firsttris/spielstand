@@ -122,9 +122,17 @@ impl Agent {
     pub(super) async fn report_overwritten(&self, game: &str, lost: &str, found: &str) -> anyhow::Result<()> {
         let is_refused = |e: &anyhow::Error| e.downcast_ref::<Refused>().is_some_and(|r| r.status == 400);
         let reported = match self.client.overwritten(game, lost, found).await {
-            // The server lost it, and the disk no longer holds it: the cache may.
-            Err(e) if is_refused(&e) && self.send_if_lost(game, lost).await? => {
+            // The server lost it, and the disk no longer holds it: the cache may, or it waits already.
+            Err(e)
+                if is_refused(&e)
+                    && (self.send_if_lost(game, lost).await? || self.store.is_waiting(lost).await?) =>
+            {
                 self.send_of(game).await;
+                // Reported once it is there: the base stays, so this is noticed again.
+                anyhow::ensure!(
+                    !self.store.is_waiting(lost).await?,
+                    "the replaced version {lost} is not uploaded yet"
+                );
                 self.client.overwritten(game, lost, found).await
             }
             reported => reported,

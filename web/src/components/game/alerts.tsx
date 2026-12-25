@@ -27,7 +27,7 @@ function question({ replaces, endsConflict }: BringBack): string {
 /** The way back to the newer state, with what it means for the other PCs. */
 function Restore({ alert, game, devices, onStateChanged }: Props & { alert: Alert }) {
   const client = useQueryClient();
-  const back = bringBack(game, alert.lostVersion);
+  const back = bringBack(game, alert);
   const restore = useMutation({
     mutationFn: () => api.restore(game.id, alert.deviceId, back.version, seenOf(game)),
     onError: (e) => stateChanged(e) && onStateChanged(),
@@ -69,7 +69,7 @@ function AlertRow({ alert, ...props }: Props & { alert: Alert }) {
     mutationFn: () => api.dismissAlert(alert.id),
     onSuccess: () => client.invalidateQueries({ queryKey: ["game", game.id] }),
   });
-  const { playedOn, version } = bringBack(game, alert.lostVersion);
+  const { playedOn, version } = bringBack(game, alert);
   return (
     <section
       role="alert"

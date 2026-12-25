@@ -330,6 +330,8 @@ describe("a PC that plays the game", () => {
       deviceName: "Deck",
       lostVersion: "v2",
       lostAt: null,
+      headBuildsOnLost: false,
+      lostBuildsOnHead: true,
     };
     server.game = game(versions, { alerts: [alert] });
     server.devices = [pc("Desk"), pc("Deck", { playing: "G" })];

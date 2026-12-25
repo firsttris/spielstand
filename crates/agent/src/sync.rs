@@ -3,7 +3,7 @@
 //! snapshots first; in backup mode nothing but an explicit restore ever writes.
 
 use spielstand_core::{decide::Decision, plan::SyncMode};
-use spielstand_protocol::{HeadsResponse, Trigger, UploadStatus};
+use spielstand_protocol::{HeadsResponse, Trigger, UploadStatus, VersionMeta};
 
 use crate::{
     agent::{Agent, sync_mode},
@@ -318,6 +318,13 @@ impl Agent {
         synced.unwrap_or(Outcome::Offline)
     }
 
+    /// The version of what was played, if it changed something.
+    async fn back_up_session(&self, game: &str, seconds: u64) -> anyhow::Result<Option<VersionMeta>> {
+        self.look_at_prefixes().await;
+        self.check_still_listed(game).await?;
+        self.snapshot(game, Trigger::Session, Some(seconds)).await
+    }
+
     /// After a game ended: snapshot, upload, tell the server the game stopped.
     pub async fn after_session(&self, game: &str, seconds: u64) -> anyhow::Result<Outcome> {
         let game = &self.scanner.goes_by(game);
@@ -326,10 +333,10 @@ impl Agent {
             let _ = self.client.presence(None).await;
         }
         let _working = working?;
-        self.look_at_prefixes().await;
-        self.check_still_listed(game).await?;
-        let made = self.snapshot(game, Trigger::Session, Some(seconds)).await?;
+        let made = self.back_up_session(game, seconds).await;
+        // Also when it failed: the game is not running any more.
         let _ = self.client.presence(None).await;
+        let made = made?;
         let mut sent = self.send_of(game).await;
         // The server refused this game's package: pack the files again, under the lock held here
         if self.needs_repack(game).await?

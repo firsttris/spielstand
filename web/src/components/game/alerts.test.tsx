@@ -13,7 +13,17 @@ const version = (id: string, parent: string | null) =>
     deviceName: "Desk",
   }) as VersionRow;
 
-const alert = { id: 1, game: "G", deviceId: "deck", deviceName: "Deck", lostVersion: "v2", lostAt: null };
+const alert = {
+  id: 1,
+  game: "G",
+  deviceId: "deck",
+  deviceName: "Deck",
+  lostVersion: "v2",
+  lostAt: null,
+  headBuildsOnLost: false,
+  lostBuildsOnHead: false,
+};
+const playedOn = { alerts: [{ ...alert, headBuildsOnLost: true } as Alert] };
 
 /** The Deck lost `v2`. */
 const game = (head: string, versions: VersionRow[], more: Partial<GameDetail> = {}) =>
@@ -63,7 +73,7 @@ const everyPc = /Alle PCs spielen danach|Every PC continues/;
 const replaced = /nicht mehr der aktuelle|no longer the current/;
 
 it("offers the current state once another PC played on from the lost one", async () => {
-  show(game("v3", [version("v3", "v2"), version("v2", "v1"), version("v1", null)]));
+  show(game("v3", [version("v3", "v2"), version("v2", "v1"), version("v1", null)], playedOn));
   expect(screen.queryByText(everyPc)).toBeNull();
   await click(loadCurrent);
   expect(server.sent.map((s) => s.version)).toEqual(["v3"]);
@@ -95,7 +105,7 @@ it("says nothing of other PCs in back-up-only mode, but still asks", async () =>
 });
 
 it("can be tried again, after a success as well as a failure", async () => {
-  show(game("v2", [version("v2", null)]));
+  show(game("v2", [version("v2", null)], playedOn));
   await click(bringBack);
   expect(screen.getByText(/An Deck geschickt|Sent to Deck/)).toBeTruthy();
   server.refuses = true;

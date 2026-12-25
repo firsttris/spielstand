@@ -409,6 +409,8 @@ fn a_save_whose_name_is_not_unicode_is_an_error_that_names_it() {
         ("<home>/Indie", "Indie/slots"),
         ("<home>/Indie/*.sav", "Indie"),
         ("<home>/*/accounts/<storeUserId>/a.sav", "Indie/accounts"),
+        ("<home>/Indie/<storeUserId>/a.*", "Indie"),
+        ("<home>/Indie/**/a.sav", "Indie"),
     ] {
         let dir = tempfile::tempdir().unwrap();
         let home = dir.path().join("home");
@@ -427,7 +429,7 @@ fn a_save_whose_name_is_not_unicode_is_an_error_that_names_it() {
         assert!(engine.save_files("Indie").unwrap().is_empty(), "{files}");
         assert!(engine.games_with_saves().is_empty(), "{files}");
 
-        let save = match files.ends_with("a.sav") {
+        let save = match files.contains("/a.") {
             true => home.join(saves).join(odd(b"M\xfcller")).join("a.sav"),
             false => home.join(saves).join(odd(b"M\xfcller.sav")),
         };

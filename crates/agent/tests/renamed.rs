@@ -136,6 +136,33 @@ async fn where_both_names_have_versions_every_pc_goes_on_with_the_new_one() {
     assert_eq!(save(&desktop).as_deref(), Some("level 3"));
 }
 
+/// "Back up only" was chosen for the game under its old name, before an older agent began the second.
+#[tokio::test]
+async fn back_up_only_holds_whatever_name_the_game_goes_by() {
+    let s = server().await;
+    let (desktop, engine) = pc(&s, "desktop", BEFORE).await;
+    play(&desktop, "level 1");
+    sync(&desktop, "Old").await.unwrap();
+    s.set_mode("Old", Some("backup"), &[&desktop]).await;
+    let second = "New: { files: { <base>/saves: {} }, installDir: { TheGame: {} } }";
+    let (deck, _) = pc(&s, "deck", second).await;
+    play(&deck, "level 1");
+    sync(&deck, "New").await.unwrap();
+
+    engine.use_manifest(manifest(AFTER));
+    assert_eq!(desktop.agent.games_to_follow().await, ["New"]);
+    sync(&desktop, "New").await.unwrap();
+    play(&deck, "level 2");
+    sync(&deck, "New").await.unwrap();
+    for name in ["Old", "New"] {
+        sync(&desktop, name).await.unwrap();
+        assert_eq!(save(&desktop).as_deref(), Some("level 1"), "{name}");
+    }
+    // Chosen for the game as it is called now.
+    s.set_mode("New", Some("sync"), &[&desktop]).await;
+    assert!(matches!(sync(&desktop, "New").await.unwrap(), Outcome::Loaded(_)));
+}
+
 #[tokio::test]
 async fn a_game_the_manifest_dropped_is_said() {
     let s = server().await;
@@ -153,7 +180,13 @@ async fn a_game_the_manifest_dropped_is_said() {
             matches!(problem, Some(GameProblem::BackupFailed { .. })),
             "{problem:?}"
         );
+        desktop.agent.client.presence(Some("Old")).await.unwrap();
         assert!(desktop.agent.after_session("Old", 60).await.is_err(), "{text}");
+        let playing: Vec<(Option<String>,)> = sqlx::query_as("SELECT playing_game FROM devices")
+            .fetch_all(&s.state.db)
+            .await
+            .unwrap();
+        assert_eq!(playing, [(None,)], "it is not running any more");
     }
     assert_eq!(server_contents(&s, "Old").await, ["level 1"]);
 

@@ -82,8 +82,8 @@ missing and why:
   versions*, put back the last one that is not empty and run the restore again. Without one, pair a
   PC, open the game in the web UI and load the version to continue from.
 - **Another current state than in the mirror**: the server had data already, from an older backup of
-  its data folder. The state it had stays current; to continue from the mirror's, open the game in the
-  web UI and load that version.
+  its data folder. The state it had stays current; the mirror's is marked *keep*, and to continue from it,
+  open the game in the web UI and load that version.
 
 The command also lists the current states a server from an old backup replaced in the mirror (see
 above). Nothing is missing then: to continue from the earlier state, open the game in the web UI and

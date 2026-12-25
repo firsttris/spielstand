@@ -6,6 +6,7 @@
 use spielstand_protocol::CustomGame;
 
 mod glob;
+pub use glob::glob_matches;
 use glob::may_match;
 
 /// The placeholders a path may start with (Ludusavi's `src/resource/manifest.rs`,

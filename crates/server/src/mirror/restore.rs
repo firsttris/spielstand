@@ -210,6 +210,22 @@ async fn insert(state: &AppState, record: Record, mirrored: &MirrorState) -> any
     Ok(true)
 }
 
+/// The mirror's current states that are not current here wait for a person, who may load them much
+/// later: retention must not remove one before.
+async fn keep_other_heads(state: &AppState, heads: &Heads) -> anyhow::Result<()> {
+    for (game, id) in heads {
+        sqlx::query(
+            "UPDATE versions SET pinned = 1, deleted_at = NULL WHERE id = ?1 AND game = ?2
+             AND (SELECT head FROM games WHERE id = ?2) != ?1",
+        )
+        .bind(id)
+        .bind(game)
+        .execute(&state.db)
+        .await?;
+    }
+    Ok(())
+}
+
 /// Makes the mirror's current states current, for games that have none here. Returns what a
 /// person has to look at: games left without one, and games with another one.
 async fn restore_heads(
@@ -228,6 +244,7 @@ async fn restore_heads(
         .execute(&state.db)
         .await?;
     }
+    keep_other_heads(state, heads).await?;
     let now: BTreeMap<String, Option<String>> = sqlx::query_as("SELECT id, head FROM games")
         .fetch_all(&state.db)
         .await?
@@ -242,8 +259,8 @@ async fn restore_heads(
                 // This server's data is older than the mirror (a backup), or newer; only a
                 // person knows which.
                 format!(
-                    "{game}: the current state here stays {head}, in the mirror it is {id}; to continue \
-                     from that one, open the game in the web UI and load it"
+                    "{game}: the current state here stays {head}, in the mirror it is {id}; that one is \
+                     kept, and to continue from it, open the game in the web UI and load it"
                 )
             } else {
                 format!("{game}: a PC uploaded a new current state during the restore; check its versions")

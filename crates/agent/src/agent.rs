@@ -121,7 +121,13 @@ impl Agent {
         self.dirs.cache().join(format!("{id}.tar.zst"))
     }
 
+    /// The settings, with each game under the name it goes by (see `names`).
     pub fn settings(&self) -> AgentSettings {
+        settings::under_names(self.settings_as_sent(), |name| self.scanner.goes_by(name))
+    }
+
+    /// The settings under the names the server has.
+    pub(crate) fn settings_as_sent(&self) -> AgentSettings {
         self.settings.read().unwrap().clone()
     }
 
@@ -131,7 +137,7 @@ impl Agent {
 
     pub fn configure_scanner(&self) {
         let _alone = self.configuring.lock().unwrap();
-        let settings = self.settings();
+        let settings = self.settings_as_sent();
         settings::configure(self.scanner.as_ref(), &settings, &self.sources, &self.home());
     }
 
@@ -173,7 +179,7 @@ impl Agent {
     }
 
     pub fn configured_mode(&self, game: &str) -> SaveMode {
-        settings::mode_of(&self.settings.read().unwrap(), game)
+        settings::mode_of(&self.settings(), game)
     }
 
     /// The mode in effect: while another program still syncs a game's saves, Spielstand only
@@ -198,7 +204,7 @@ impl Agent {
     }
 
     fn mode_under(&self, game: &str, foreign: Option<ForeignSync>) -> (SaveMode, Option<ForeignSync>) {
-        let proposed = settings::is_proposed(&self.settings.read().unwrap(), game);
+        let proposed = settings::is_proposed(&self.settings(), game);
         let mode = match (self.configured_mode(game), &foreign) {
             (SaveMode::Sync, Some(f)) if !f.excluded => SaveMode::Backup,
             (SaveMode::Sync, _) if proposed => SaveMode::Backup,
@@ -313,7 +319,7 @@ impl Agent {
             return !matches!(place, Err(GameProblem::NoPrefix));
         }
         installed.contains(game)
-            || self.settings.read().unwrap().prefix_choices.contains_key(game)
+            || self.settings().prefix_choices.contains_key(game)
             || library.titles.contains(game)
             || library.names.contains(&normalize_title(game))
     }

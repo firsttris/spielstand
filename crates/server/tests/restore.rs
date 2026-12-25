@@ -185,6 +185,11 @@ async fn a_server_from_an_old_backup_is_told_that_the_mirror_has_a_newer_current
     row(&detail, &v2.id);
     let told = result.is_err_and(|e| e.to_string().contains(&v2.id));
     assert!(told || detail["head"] == v2.id, "silently stays at the old state");
+    assert_eq!(
+        row(&detail, &v2.id)["pinned"],
+        true,
+        "retention waits for the choice"
+    );
 }
 
 #[tokio::test]
