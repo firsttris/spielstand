@@ -8,14 +8,18 @@ use std::{
 };
 
 use chrono::Utc;
-use spielstand_core::pack::{self, Fingerprint, Source};
+use spielstand_core::{
+    pack::{self, Source},
+    stamp::Stamp,
+};
 use spielstand_protocol::VersionMeta;
 
 use crate::{
     config::Dirs,
     disk::{STAGING, real_path},
+    flush,
     gate::Refusal,
-    journal::{Change, Load, Place, sync_dir},
+    journal::{Change, Load, Place},
 };
 
 /// The longest file name Linux allows, in bytes.
@@ -59,7 +63,7 @@ fn content(place: &Path) -> std::io::Result<Option<String>> {
 }
 
 /// How a file looked when its change was planned.
-pub(crate) struct Seen(Option<Fingerprint>);
+pub(crate) struct Seen(Option<Stamp>);
 
 impl Seen {
     fn source(place: &Path) -> [Source; 1] {
@@ -126,7 +130,7 @@ fn move_file(from: &Path, to: &Path) -> anyhow::Result<()> {
     if from.is_symlink() || std::fs::rename(from, to).is_err() {
         let staged = staged_name(to);
         std::fs::copy(from, &staged)?;
-        std::fs::File::open(&staged)?.sync_all()?;
+        flush::file(&staged)?;
         std::fs::rename(&staged, to)?;
         std::fs::remove_file(from)?;
     }
@@ -136,7 +140,7 @@ fn move_file(from: &Path, to: &Path) -> anyhow::Result<()> {
 fn sync_folders<'a>(places: impl Iterator<Item = &'a Place>) -> anyhow::Result<()> {
     let folders: BTreeSet<&Path> = places.filter_map(|p| p.0.parent()).collect();
     for folder in folders.into_iter().filter(|f| f.is_dir()) {
-        sync_dir(folder)?;
+        flush::folder(folder)?;
     }
     Ok(())
 }
@@ -236,7 +240,7 @@ pub(crate) fn remove_staged(load: &Load) {
 fn put(bytes: &[u8], place: &Path) -> anyhow::Result<()> {
     let staged = staged_name(place);
     let put = std::fs::write(&staged, bytes)
-        .and_then(|()| std::fs::File::open(&staged)?.sync_all())
+        .and_then(|()| flush::file(&staged))
         .and_then(|()| std::fs::rename(&staged, place));
     if put.is_err() {
         let _ = std::fs::remove_file(&staged);

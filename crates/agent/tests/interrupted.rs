@@ -329,6 +329,7 @@ async fn a_version_the_server_removed_meanwhile_holds_up_no_later_one() {
 
 /// The saves are on a card, through a link, and it is out when the PC is on again: trying to load
 /// the head there does not forget that the load before it is not settled.
+#[cfg(unix)]
 #[tokio::test]
 async fn a_load_that_cannot_be_settled_yet_is_not_forgotten() {
     let s = server().await;

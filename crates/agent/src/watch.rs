@@ -9,6 +9,7 @@ use std::{
 };
 
 use notify::RecursiveMode;
+use spielstand_core::stamp::Stamp;
 use tokio::sync::mpsc;
 
 /// Which game a changed path belongs to: the game of the deepest watched folder containing it.
@@ -130,8 +131,7 @@ pub fn watcher() -> anyhow::Result<(notify::RecommendedWatcher, mpsc::UnboundedR
 type Identity = Option<(u64, u64)>;
 
 fn identity(folder: &Path) -> Identity {
-    use std::os::unix::fs::MetadataExt;
-    std::fs::metadata(folder).ok().map(|m| (m.dev(), m.ino()))
+    Stamp::of(folder).ok().map(|stamp| stamp.identity())
 }
 
 /// The folders being watched, and which folder each was when its watch began.
@@ -302,7 +302,13 @@ mod tests {
         std::fs::write(b.join("x"), "1").unwrap();
         // `a` deleted and made again: the old watch ended with it.
         std::fs::remove_dir(&a).unwrap();
-        std::fs::create_dir(&a).unwrap();
+        // Windows removes a watched folder only when the watch lets go of it, a moment later.
+        for _ in 0..100 {
+            if std::fs::create_dir(&a).is_ok() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
         while let Ok(Some(change)) = tokio::time::timeout(Duration::from_millis(300), rx.recv()).await {
             if let Change::Removed(path) = change {
                 removed(&mut watched, &path);

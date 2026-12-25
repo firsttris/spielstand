@@ -159,7 +159,8 @@ mod tests {
         );
     }
 
-    /// The agent was updated while a game started by the old one runs.
+    /// The agent was updated while a game started by the old one runs (there was none on Windows).
+    #[cfg(unix)]
     #[test]
     fn the_marker_of_a_living_wrapper_of_an_older_agent_counts() {
         let dir = tempfile::tempdir().unwrap();

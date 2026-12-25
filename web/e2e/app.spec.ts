@@ -99,6 +99,12 @@ test("pairing shows a one-line install command and the update without a code", a
   await expect(update).toHaveText(/^curl -fsSL http:\/\/127\.0\.0\.1:\d+\/install\.sh \| sh$/);
   await expect(dialog.getByText("Warte auf das neue Gerät …")).toBeVisible();
 
+  await dialog.getByRole("tab", { name: "Windows" }).click();
+  const irm = "& ([scriptblock]::Create((irm http://127.0.0.1:";
+  await expect(dialog.locator("code").first()).toContainText(irm);
+  await expect(dialog.locator("code").last()).toHaveText(/\/install\.ps1\)\)\)$/);
+  expect(await (await request.get("/install.ps1")).text()).toContain("spielstand-agent");
+
   const script = await request.get("/install.sh");
   expect(script.ok()).toBeTruthy();
   expect(await script.text()).toContain("spielstand-agent");

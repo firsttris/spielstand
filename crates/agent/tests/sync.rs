@@ -222,6 +222,7 @@ async fn nothing_is_backed_up_from_or_written_into_the_folders_for_keys() {
             anchors: spielstand_core::portable::Anchors {
                 home: home.to_path_buf(),
                 roots: vec![],
+                windows: None,
             },
             games,
             ..Default::default()
@@ -377,6 +378,7 @@ async fn keeping_both_slots_brings_each_pcs_progress_to_the_other() {
 }
 
 /// Another name for a save, as a link next to it.
+#[cfg(unix)]
 #[tokio::test]
 async fn a_save_with_a_link_to_it_next_to_it_can_be_loaded() {
     let s = server().await;

@@ -8,12 +8,10 @@
 //! `versions` stores a version and checks that its package is there. A version in the trash still
 //! names its package.
 
-use std::{
-    os::unix::fs::MetadataExt,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Duration, Utc};
+use spielstand_core::stamp::Stamp;
 
 use crate::{app::AppState, blobs, db, gc::TRASH_DAYS, settings::Settings};
 
@@ -85,7 +83,12 @@ fn untouched_since(path: &Path, cutoff: DateTime<Utc>) -> bool {
     let Ok(meta) = std::fs::symlink_metadata(path) else {
         return false;
     };
-    meta.ctime() < cutoff.timestamp()
+    // A stamp is of what a link leads to; a link itself has the time it was made.
+    let changed = match meta.is_symlink() {
+        true => meta.modified().ok(),
+        false => Stamp::of(path).ok().map(|s| s.changed()),
+    };
+    changed.is_some_and(|at| DateTime::<Utc>::from(at) < cutoff)
         && (!meta.is_dir()
             || std::fs::read_dir(path).is_ok_and(|mut found| {
                 found.all(|entry| entry.is_ok_and(|e| untouched_since(&e.path(), cutoff)))

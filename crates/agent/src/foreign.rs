@@ -33,7 +33,8 @@ pub fn syncthing_folder(path: &Path) -> Option<PathBuf> {
 /// with `/`, and every character Syncthing's glob reads specially escaped with a backslash
 /// (Syncthing's escape character on Linux; `lib/ignore/ignore.go`, gobwas/glob). `None` for a
 /// name Syncthing cannot match exactly: it trims every pattern line, so a trailing or leading
-/// space would be lost.
+/// space would be lost. Nor, on Windows, one with such a character: there a backslash separates
+/// folders and older versions have no other escape.
 pub fn anchored_pattern(relative: &str) -> Option<String> {
     if relative.is_empty() || relative != relative.trim() || relative.contains('\n') {
         return None;
@@ -42,6 +43,9 @@ pub fn anchored_pattern(relative: &str) -> Option<String> {
     out.push('/');
     for c in relative.chars() {
         if matches!(c, '\\' | '*' | '?' | '[' | ']' | '{' | '}') {
+            if cfg!(windows) {
+                return None;
+            }
             out.push('\\');
         }
         out.push(c);
@@ -50,7 +54,11 @@ pub fn anchored_pattern(relative: &str) -> Option<String> {
 }
 
 fn relative(path: &Path, folder: &Path) -> Option<String> {
-    Some(path.strip_prefix(folder).ok()?.to_str()?.to_string())
+    let relative = path.strip_prefix(folder).ok()?.to_str()?;
+    Some(match cfg!(windows) {
+        true => relative.replace('\\', "/"),
+        false => relative.to_string(),
+    })
 }
 
 /// `file` is excluded when `.stignore` has the anchored pattern of the file or of one of its
@@ -165,6 +173,7 @@ pub fn write_drop_in(stellwerk: &Path, content: &str) -> anyhow::Result<bool> {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn patterns_are_rooted_and_escaped() {
         assert_eq!(
@@ -257,6 +266,7 @@ mod tests {
     }
 
     /// `~/saves` is a link to `/mnt/sync/saves`, and `/mnt/sync` is the Syncthing folder.
+    #[cfg(unix)]
     #[test]
     fn a_save_reached_through_a_link_into_a_syncthing_folder_is_found() {
         let tmp = tempfile::tempdir().unwrap();

@@ -83,7 +83,7 @@ pub(crate) fn in_prefix(file: &Path, prefix: &Path) -> bool {
 
 /// The real path of `path`; for a file that does not exist yet, its folder's real path.
 pub fn real_path(path: &Path) -> PathBuf {
-    if let Ok(real) = std::fs::canonicalize(path) {
+    if let Ok(real) = dunce::canonicalize(path) {
         return real;
     }
     match (path.parent(), path.file_name()) {

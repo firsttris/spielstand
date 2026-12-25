@@ -3621,6 +3621,7 @@ dependencies = [
  "chrono",
  "clap",
  "dirs 7.0.0",
+ "dunce",
  "futures",
  "libc",
  "ludusavi",
@@ -3648,6 +3649,7 @@ dependencies = [
  "tracing-subscriber",
  "uuid",
  "walkdir",
+ "windows-sys 0.61.2",
  "zbus",
 ]
 
@@ -3665,6 +3667,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "uuid",
+ "windows-sys 0.61.2",
  "zstd 0.14.5",
 ]
 

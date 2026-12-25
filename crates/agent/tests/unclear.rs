@@ -1,6 +1,9 @@
 //! A place that is not there, cannot be read or could be several is said, not guessed: nothing is
 //! uploaded or written for the game until it is clear, and what turns up in another place is a
 //! state of its own, never the next one of the state known before.
+//! For Linux only.
+
+#![cfg(unix)]
 
 mod common;
 
@@ -56,6 +59,7 @@ async fn with_an_old_prefix(s: &Server) -> (Pc, PathBuf, PathBuf) {
             anchors: Anchors {
                 home: home.to_path_buf(),
                 roots: vec![],
+                windows: None,
             },
             profile_saves: [(HADES.into(), SAVES.into())].into(),
             ..Default::default()
@@ -115,6 +119,7 @@ async fn a_save_in_another_place_does_not_follow_on_the_one_known() {
             anchors: Anchors {
                 home: home.to_path_buf(),
                 roots: vec![],
+                windows: None,
             },
             profile_saves: [(HADES.into(), SAVES.into())].into(),
             ..Default::default()
@@ -165,6 +170,7 @@ async fn two_libraries(s: &Server, name: &str, installed: &[usize]) -> (Pc, [Pat
             anchors: Anchors {
                 home: home.to_path_buf(),
                 roots: libraries.iter().map(|l| ("steam".into(), l.clone())).collect(),
+                windows: None,
             },
             games: [("Indie".into(), folders.map(|f| f.join("Saves")).to_vec())].into(),
             ..Default::default()
@@ -255,6 +261,7 @@ async fn saves_without_the_part_on_a_missing_drive_do_not_follow_on_the_whole() 
             anchors: Anchors {
                 home: home.to_path_buf(),
                 roots: vec![("steam".into(), library.clone())],
+                windows: None,
             },
             games: [("Indie".into(), vec![folder, home.join(".config/Indie")])].into(),
             ..Default::default()
@@ -331,6 +338,7 @@ async fn stopped_between_home_and_card(s: &Server) -> (Pc, [PathBuf; 2], PathBuf
                 anchors: Anchors {
                     home: home.to_path_buf(),
                     roots: vec![("steam".into(), library.clone())],
+                    windows: None,
                 },
                 games: [("Indie".into(), folders.to_vec())].into(),
                 ..Default::default()

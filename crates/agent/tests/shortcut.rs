@@ -1,4 +1,8 @@
 //! The real engine: a game added to Steam as a non-Steam game, never started.
+//!
+//! For Linux only.
+
+#![cfg(unix)]
 mod common;
 
 use std::sync::Arc;

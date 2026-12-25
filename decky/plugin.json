@@ -1,0 +1,11 @@
+{
+  "name": "Spielstand",
+  "author": "Tristan Teufel",
+  "flags": [],
+  "api_version": 1,
+  "publish": {
+    "tags": ["saves", "sync", "backup"],
+    "description": "Game saves in sync across your PCs: what waits, open conflicts, sync now. Needs the Spielstand agent on this Steam Deck.",
+    "image": "https://firsttris.github.io/spielstand/logo.svg"
+  }
+}

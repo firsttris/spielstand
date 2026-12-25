@@ -1,5 +1,6 @@
 //! Questions and notices as desktop notifications (freedesktop, via D-Bus). Without a
-//! notification service every question times out, and the local state is kept.
+//! notification service every question times out, and the local state is kept. On Windows they are
+//! toasts, whose buttons work while the notification is on the screen or in the notification list.
 
 use std::time::Duration;
 

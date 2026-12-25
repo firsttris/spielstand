@@ -1,5 +1,8 @@
 //! Games with their own Wine prefix (Laufzeit, game folders): saves are found inside the prefix,
 //! counted once despite linked profile folders, and land in the right prefix on another PC.
+//! For Linux only.
+
+#![cfg(unix)]
 
 mod common;
 
@@ -42,6 +45,7 @@ fn scanner(home: &Path) -> FakeScanner {
         anchors: Anchors {
             home: home.to_path_buf(),
             roots: vec![],
+            windows: None,
         },
         profile_saves,
         ..Default::default()

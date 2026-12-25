@@ -5,5 +5,6 @@ pub mod covers;
 pub mod custom;
 mod live;
 pub mod password;
+pub mod session;
 pub mod settings;
 pub mod ui;

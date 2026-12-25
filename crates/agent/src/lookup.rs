@@ -23,7 +23,7 @@ use ludusavi::{
 };
 
 use crate::{
-    listings::Listings,
+    listings::{Listings, is_drive},
     wine_index::{Where, WineIndex},
 };
 
@@ -102,7 +102,8 @@ fn unreadable_on_the_way(pattern: &str, case_sensitive: bool) -> Option<io::Erro
     let ends = (1..parts.len()).filter(|i| is_wildcard(parts[*i]));
     for end in ends.chain([parts.len()]) {
         let folders = match from {
-            0 => vec![PathBuf::from("/")],
+            // `/`, or a drive (`C:/`)
+            0 => vec![PathBuf::from(format!("{}/", parts[0]))],
             _ => StrictPath::new(parts[..=from].join("/"))
                 .glob_case_sensitive(case_sensitive)
                 .iter()
@@ -168,7 +169,9 @@ impl Lookup<'_> {
             .iter()
             .filter(|(path, _)| !self.filter.is_path_ignored(path))
             .map(|(path, cs)| (path.render(), cs.unwrap_or(cfg!(target_os = "linux"))))
-            .filter(|(pattern, _)| pattern.starts_with('/'))
+            .filter(|(pattern, _)| {
+                pattern.starts_with('/') || pattern.split('/').next().is_some_and(is_drive)
+            })
             .find_map(|(pattern, cs)| unreadable_on_the_way(&pattern, cs));
         if let Some(e) = refused {
             return Err(e);
@@ -217,8 +220,9 @@ impl Lookup<'_> {
                     continue;
                 }
             };
-            // As Ludusavi: names with a backslash are not supported.
-            if !child.file_type().is_file() || child.path().to_string_lossy().contains('\\') {
+            // As Ludusavi: names with a backslash are not supported (on Windows it separates them).
+            let odd = cfg!(unix) && child.path().to_string_lossy().contains('\\');
+            if odd || !child.file_type().is_file() {
                 continue;
             }
             if let Some(file) = self.kept(name, &StrictPath::from(child.path())) {

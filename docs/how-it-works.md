@@ -163,6 +163,8 @@ the profile `steamuser` is used, otherwise the only profile there is. If the sam
 two profiles (one from plain Wine, one from Proton), the one in that profile is backed up and
 loaded; the other one stays where it is.
 
+A [Windows](windows.md) PC counts as the inside of one prefix, so it shares these saves too.
+
 Which prefix belongs to a game on a PC is found in this order:
 
 1. the prefix chosen for that PC on the game's page,

@@ -3,10 +3,8 @@
 //! nothing is ever dropped.
 
 use spielstand_core::pack::content_hash;
-use spielstand_protocol::{ErrorCode, EventKind};
 use spielstand_protocol::{
-    HeadSummary, HeadsResponse, PromoteOutcome, SeenState, ServerMessage, UploadOutcome, UploadStatus,
-    VersionMeta, refusals,
+    EventKind, PromoteOutcome, ServerMessage, UploadOutcome, UploadStatus, VersionMeta,
 };
 
 use crate::{
@@ -18,18 +16,15 @@ use crate::{
     same_saves,
 };
 
+mod choose;
+mod read;
+pub use choose::{continue_from, continue_on, insert_as_head, resolve};
+pub use read::{exists, head_of, heads, meta, open_branches, row_to_meta, stored};
+
 pub struct NewVersion {
     pub meta: VersionMeta,
     pub pinned: bool,
     pub label: Option<String>,
-}
-
-pub async fn head_of(db: &db::Db, game: &str) -> anyhow::Result<Option<String>> {
-    let row: Option<(Option<String>,)> = sqlx::query_as("SELECT head FROM games WHERE id = ?")
-        .bind(game)
-        .fetch_optional(db)
-        .await?;
-    Ok(row.and_then(|(h,)| h))
 }
 
 pub fn check_meta(meta: &VersionMeta, sha: &str, size: u64) -> Result<(), AppError> {
@@ -228,14 +223,6 @@ pub async fn upload(
     })
 }
 
-pub async fn exists(conn: &mut sqlx::SqliteConnection, id: &str) -> anyhow::Result<bool> {
-    let row: Option<(i64,)> = sqlx::query_as("SELECT 1 FROM versions WHERE id = ?")
-        .bind(id)
-        .fetch_optional(&mut *conn)
-        .await?;
-    Ok(row.is_some())
-}
-
 /// Inserts a version that did not come from an agent (import). It never moves
 /// a head: imported history is offered in the timeline, loading it is the user's choice.
 pub async fn insert_external(state: &AppState, version: NewVersion, branch: bool) -> anyhow::Result<bool> {
@@ -298,123 +285,10 @@ pub async fn promote(
     })
 }
 
-/// The branches of `game` whose conflict is still open, sorted.
-pub async fn open_branches(conn: &mut sqlx::SqliteConnection, game: &str) -> anyhow::Result<Vec<String>> {
-    let rows: Vec<(String,)> = sqlx::query_as(
-        "SELECT version FROM conflicts WHERE game = ? AND resolved_at IS NULL ORDER BY version",
-    )
-    .bind(game)
-    .fetch_all(&mut *conn)
-    .await?;
-    Ok(rows.into_iter().map(|(v,)| v).collect())
-}
-
 fn sorted(mut ids: Vec<String>) -> Vec<String> {
     ids.sort();
     ids.dedup();
     ids
-}
-
-/// Moves the head to `id` if the game still is what the web UI showed: the head by
-/// compare-and-swap, the open branches checked under the same write lock. Closes every open
-/// conflict, since the person saw all of them.
-async fn move_head_from_seen(
-    tx: &mut sqlx::SqliteConnection,
-    game: &str,
-    id: &str,
-    seen: &SeenState,
-) -> ApiResult<()> {
-    let changed = || AppError::refused(ErrorCode::StateChanged, refusals::CHANGED);
-    if !try_move_head(tx, game, id, seen.head.as_deref()).await? {
-        return Err(changed());
-    }
-    if open_branches(tx, game).await? != sorted(seen.open_branches.clone()) {
-        return Err(changed());
-    }
-    sqlx::query("UPDATE versions SET branch = 0 WHERE id = ?")
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
-    resolve_conflicts(tx, game, None).await?;
-    Ok(())
-}
-
-async fn version_of_game(state: &AppState, game: &str, id: &str) -> ApiResult<String> {
-    let row: Option<(String, String)> =
-        sqlx::query_as("SELECT game, device FROM versions WHERE id = ? AND deleted_at IS NULL")
-            .bind(id)
-            .fetch_optional(&state.db)
-            .await?;
-    let (version_game, device) = row.ok_or(AppError::NotFound)?;
-    if version_game != game {
-        return Err(AppError::BadRequest("version belongs to another game".into()));
-    }
-    Ok(device)
-}
-
-/// The admin continues from version `id` (a choice in a conflict, or loading a version): it
-/// becomes the head if the game is still in the state `seen`. Every device follows on its next
-/// start.
-pub async fn continue_from(state: &AppState, game: &str, id: &str, seen: &SeenState) -> ApiResult<()> {
-    continue_on(state, game, id, seen, None).await
-}
-
-/// [`continue_from`] where the PC `loading` is told to load the version itself. It does not hear of
-/// the new head too: it would load twice, and the second time replace what was played in between.
-pub async fn continue_on(
-    state: &AppState,
-    game: &str,
-    id: &str,
-    seen: &SeenState,
-    loading: Option<&str>,
-) -> ApiResult<()> {
-    let device = version_of_game(state, game, id).await?;
-    let mut tx = state.db.begin().await?;
-    move_head_from_seen(&mut tx, game, id, seen).await?;
-    tx.commit().await?;
-    db::event(&state.db, None, Some(game), EventKind::Resolved).await?;
-    state.hub.broadcast_except(
-        loading,
-        ServerMessage::NewHead {
-            game: game.into(),
-            version: id.into(),
-            device,
-        },
-    );
-    state.mirror_wake.notify_one();
-    Ok(())
-}
-
-/// Stores a version the server made ("keep both") and makes it the head, if the game is still in
-/// the state `seen`; otherwise nothing is stored.
-pub async fn insert_as_head(state: &AppState, version: &NewVersion, seen: &SeenState) -> ApiResult<()> {
-    let m = &version.meta;
-    let mut tx = state.db.begin().await?;
-    insert(&mut tx, &state.settings.blobs_dir(), version, false).await?;
-    move_head_from_seen(&mut tx, &m.game, &m.id, seen).await?;
-    tx.commit().await?;
-    db::event(&state.db, None, Some(&m.game), EventKind::KeptBoth).await?;
-    state.hub.broadcast_except(
-        None,
-        ServerMessage::NewHead {
-            game: m.game.clone(),
-            version: m.id.clone(),
-            device: m.device.clone(),
-        },
-    );
-    state.mirror_wake.notify_one();
-    Ok(())
-}
-
-/// The admin chooses one of the states the conflict chooser showed.
-pub async fn resolve(state: &AppState, game: &str, id: &str, seen: &SeenState) -> ApiResult<()> {
-    let shown = seen.head.as_deref() == Some(id) || seen.open_branches.iter().any(|b| b == id);
-    if !shown {
-        return Err(AppError::BadRequest(
-            "not one of the states to choose from".into(),
-        ));
-    }
-    continue_from(state, game, id, seen).await
 }
 
 /// The disk of `device` now holds `version`. Choosing the head closes this device's branches.
@@ -435,80 +309,4 @@ pub async fn report_base(state: &AppState, device: &str, game: &str, version: &s
     tx.commit().await?;
     crate::alerts::settle(state, device, game, version).await?;
     Ok(())
-}
-
-pub async fn heads(state: &AppState, device: &str) -> anyhow::Result<HeadsResponse> {
-    let rows: Vec<(String, String, String, String, String, Option<String>)> = sqlx::query_as(
-        "SELECT g.id, v.id, v.content_hash, v.device, v.created_at, d.name FROM games g
-         JOIN versions v ON v.id = g.head LEFT JOIN devices d ON d.id = v.device",
-    )
-    .fetch_all(&state.db)
-    .await?;
-    let heads = rows
-        .into_iter()
-        .map(|(game, id, content_hash, device, created_at, device_name)| {
-            (
-                game,
-                HeadSummary {
-                    id,
-                    content_hash,
-                    device,
-                    created_at: db::parse(&created_at),
-                    device_name,
-                },
-            )
-        })
-        .collect();
-    let open: Vec<(String,)> =
-        sqlx::query_as("SELECT version FROM conflicts WHERE device = ? AND resolved_at IS NULL")
-            .bind(device)
-            .fetch_all(&state.db)
-            .await?;
-    let held = known::held_open(&mut *state.db.acquire().await?, device).await?;
-    Ok(HeadsResponse {
-        heads,
-        open_branches: sorted(open.into_iter().map(|(v,)| v).chain(held).collect()),
-        playing_elsewhere: Default::default(),
-    })
-}
-
-pub fn row_to_meta(row: &sqlx::sqlite::SqliteRow) -> anyhow::Result<VersionMeta> {
-    use sqlx::Row;
-    let trigger: String = row.try_get("trigger")?;
-    Ok(VersionMeta {
-        id: row.try_get("id")?,
-        game: row.try_get("game")?,
-        parent: row.try_get("parent")?,
-        device: row.try_get("device")?,
-        created_at: db::parse(&row.try_get::<String, _>("created_at")?),
-        trigger: serde_json::from_str(&format!("\"{trigger}\""))?,
-        session_seconds: row
-            .try_get::<Option<i64>, _>("session_seconds")?
-            .map(|s| s as u64),
-        content_hash: row.try_get("content_hash")?,
-        blob_sha256: row.try_get("blob_sha256")?,
-        blob_size: row.try_get::<i64, _>("blob_size")? as u64,
-        files: serde_json::from_str(&row.try_get::<String, _>("files_json")?)?,
-        prefix: row.try_get("prefix")?,
-        title: row.try_get("title")?,
-        merged_from: row.try_get("merged_from")?,
-    })
-}
-
-/// Version `id`, also from the trash: a PC may still work with the heads of a minute ago.
-pub async fn stored(db: &db::Db, id: &str) -> anyhow::Result<Option<VersionMeta>> {
-    let row = sqlx::query("SELECT * FROM versions WHERE id = ?")
-        .bind(id)
-        .fetch_optional(db)
-        .await?;
-    row.as_ref().map(row_to_meta).transpose()
-}
-
-/// Version `id` unless it is in the trash.
-pub async fn meta(db: &db::Db, id: &str) -> anyhow::Result<Option<VersionMeta>> {
-    let row = sqlx::query("SELECT * FROM versions WHERE id = ? AND deleted_at IS NULL")
-        .bind(id)
-        .fetch_optional(db)
-        .await?;
-    row.as_ref().map(row_to_meta).transpose()
 }

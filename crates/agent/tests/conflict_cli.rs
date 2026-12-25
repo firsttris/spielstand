@@ -1,4 +1,7 @@
 //! An open conflict on the command line, where a person or a tray icon sees it and answers it.
+//! For Linux only (Windows: `windows.rs`).
+
+#![cfg(unix)]
 
 mod common;
 
@@ -17,6 +20,7 @@ async fn deck(server: &common::Server) -> common::Pc {
             anchors: Anchors {
                 home: home.to_path_buf(),
                 roots: vec![],
+                windows: None,
             },
             games: BTreeMap::from([("Hades".to_string(), vec![home.join(".local/share/Hades")])]),
             ..Default::default()
@@ -43,6 +47,15 @@ async fn an_open_conflict_is_shown_and_answered_on_the_command_line() {
     let games = cli.run(&["games", "--json"]).await.json();
     let conflict = &game(&games, "Hades")["conflict"];
     assert_eq!(conflict["theirs"]["deviceName"], "deck", "{games}");
+    let status = cli.run(&["status", "--json"]).await.json();
+    assert_eq!(status["online"], true, "{status}");
+    let waiting = status["conflicts"].as_array().unwrap();
+    assert_eq!(waiting.len(), 1, "{status}");
+    assert_eq!(waiting[0]["game"], "Hades");
+    assert_eq!(waiting[0]["theirs"]["deviceName"], "deck");
+    assert!(waiting[0]["mineAt"].is_string(), "{status}");
+    let words = cli.run(&["status"]).await.stdout;
+    assert!(words.contains("hier und auf deck gespielt"), "{words}");
     let explained = cli.run(&["explain", "Hades"]).await;
     assert!(
         explained.stdout.contains("hier und auf deck gespielt"),
@@ -83,6 +96,8 @@ async fn an_open_conflict_is_shown_and_answered_on_the_command_line() {
     );
     let games = cli.run(&["games", "--json"]).await.json();
     assert!(game(&games, "Hades")["conflict"].is_null());
+    let status = cli.run(&["status", "--json"]).await.json();
+    assert_eq!(status["conflicts"], serde_json::json!([]));
 }
 
 #[tokio::test(flavor = "multi_thread")]

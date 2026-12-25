@@ -20,10 +20,16 @@ fn given() -> Option<std::ffi::OsString> {
     std::env::var_os("SPIELSTAND_MANIFEST")
 }
 
+/// On a thread of its own: Ludusavi's client blocks, which reqwest refuses on a thread of the async
+/// runtime (it panics in a debug build).
 fn update(config: &Config) {
-    let mut cache = Cache::load().unwrap_or_default();
-    if let Err(e) = Manifest::update_mut(config, &mut cache, false) {
-        tracing::warn!("manifest update: {e:?}");
+    let download = || {
+        let mut cache = Cache::load().unwrap_or_default();
+        Manifest::update_mut(config, &mut cache, false).map_err(|e| format!("{e:?}"))
+    };
+    let done = std::thread::scope(|s| s.spawn(download).join());
+    if let Err(e) = done.unwrap_or_else(|_| Err("the download crashed".into())) {
+        tracing::warn!("manifest update: {e}");
     }
 }
 

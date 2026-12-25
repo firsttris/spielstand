@@ -278,6 +278,8 @@ fn check(disk: &Disk) -> Result<usize, TestCaseError> {
     let names: Vec<String> = manifest.0.keys().cloned().collect();
     let launchers = Launchers::scan(&roots, &manifest, &names, &finder, None);
     let shortcuts = SteamShortcuts::scan(&finder);
+    // On Windows Ludusavi asks the registry where Steam is.
+    #[cfg(unix)]
     prop_assert_eq!(shortcuts.get("Shortcut Game").map(|s| s.id), Some(SHORTCUT_ID));
     let (filter, ignored) = (BackupFilter::default(), ToggledPaths::default());
     let wine = Wine::of(&roots, manifest.0.values());

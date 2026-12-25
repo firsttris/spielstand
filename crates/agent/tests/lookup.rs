@@ -1,4 +1,7 @@
 //! The agent's lookup finds exactly what Ludusavi's own scan finds.
+//! For Linux only.
+
+#![cfg(unix)]
 
 use std::{collections::BTreeSet, path::Path};
 

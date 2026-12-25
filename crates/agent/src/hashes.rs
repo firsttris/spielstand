@@ -4,13 +4,15 @@
 
 use std::{
     collections::HashMap,
-    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
     sync::Mutex,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime},
 };
 
-use spielstand_core::pack::{self, Source};
+use spielstand_core::{
+    pack::{self, Source},
+    stamp::Stamp,
+};
 use spielstand_protocol::FileEntry;
 
 /// A file changed this shortly before it was read is read again: a write through a memory map
@@ -19,26 +21,6 @@ const SETTLED: Duration = Duration::from_secs(60);
 
 /// Read again after this long in any case.
 const TRUSTED: Duration = Duration::from_secs(24 * 3600);
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct Stamp {
-    device: u64,
-    inode: u64,
-    size: u64,
-    modified: (i64, i64),
-    changed: (i64, i64),
-}
-
-fn stamp(path: &Path) -> std::io::Result<Stamp> {
-    let m = std::fs::metadata(path)?;
-    Ok(Stamp {
-        device: m.dev(),
-        inode: m.ino(),
-        size: m.len(),
-        modified: (m.mtime(), m.mtime_nsec()),
-        changed: (m.ctime(), m.ctime_nsec()),
-    })
-}
 
 struct Known {
     stamp: Stamp,
@@ -50,8 +32,9 @@ struct Known {
 pub struct Hashes(Mutex<HashMap<PathBuf, Known>>);
 
 fn settled(stamp: &Stamp, read_at: SystemTime) -> bool {
-    let changed = UNIX_EPOCH + Duration::from_secs(stamp.changed.0.max(0) as u64);
-    read_at.duration_since(changed).is_ok_and(|age| age >= SETTLED)
+    read_at
+        .duration_since(stamp.changed())
+        .is_ok_and(|age| age >= SETTLED)
 }
 
 impl Hashes {
@@ -63,14 +46,14 @@ impl Hashes {
     }
 
     fn hash(&self, path: &Path, now: SystemTime) -> std::io::Result<(u64, String)> {
-        let before = stamp(path)?;
+        let before = Stamp::of(path)?;
         if let Some(sha256) = self.recall(path, &before, now) {
             return Ok((before.size, sha256));
         }
         let sha256 = pack::sha256_file(path)?;
         let mut known = self.0.lock().unwrap();
         // Changed while it was read: what was read is no state to remember.
-        if stamp(path)? == before {
+        if Stamp::of(path)? == before {
             known.insert(
                 path.to_path_buf(),
                 Known {

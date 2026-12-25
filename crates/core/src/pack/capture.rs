@@ -1,37 +1,15 @@
 use std::{
-    fs::{File, Metadata},
+    fs::File,
     io::{self, Read, Write},
-    os::unix::fs::MetadataExt,
     path::Path,
 };
 
 use sha2::{Digest, Sha256};
 use spielstand_protocol::FileEntry;
 
+use crate::stamp::Stamp;
+
 use super::{PackError, Packed, Source, content_hash, entry_name, sha256_file};
-
-/// Identity and kernel-maintained change markers. This detects ordinary writes, not an
-/// application transaction or every write through a memory map.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Fingerprint {
-    device: u64,
-    inode: u64,
-    size: u64,
-    modified: (i64, i64),
-    changed: (i64, i64),
-}
-
-impl Fingerprint {
-    fn of(meta: &Metadata) -> Self {
-        Self {
-            device: meta.dev(),
-            inode: meta.ino(),
-            size: meta.len(),
-            modified: (meta.mtime(), meta.mtime_nsec()),
-            changed: (meta.ctime(), meta.ctime_nsec()),
-        }
-    }
-}
 
 fn source_io<T>(source: &Source, result: io::Result<T>) -> Result<T, PackError> {
     result.map_err(|e| match e.kind() {
@@ -40,15 +18,12 @@ fn source_io<T>(source: &Source, result: io::Result<T>) -> Result<T, PackError> 
     })
 }
 
-pub fn fingerprints(sources: &[Source]) -> Result<Vec<Fingerprint>, PackError> {
-    sources
-        .iter()
-        .map(|s| source_io(s, std::fs::metadata(&s.path)).map(|m| Fingerprint::of(&m)))
-        .collect()
+pub fn fingerprints(sources: &[Source]) -> Result<Vec<Stamp>, PackError> {
+    sources.iter().map(|s| source_io(s, Stamp::of(&s.path))).collect()
 }
 
 /// Recheck the whole set, including files already read before another file was captured.
-pub fn check_sources(sources: &[Source], before: &[Fingerprint]) -> Result<(), PackError> {
+pub fn check_sources(sources: &[Source], before: &[Stamp]) -> Result<(), PackError> {
     let after = fingerprints(sources)?;
     if let Some(i) = before.iter().zip(&after).position(|(a, b)| a != b) {
         return Err(PackError::SourceChanged(sources[i].portable.clone()));
@@ -77,11 +52,11 @@ impl<R: Read> Read for HashingReader<R> {
 fn append(
     builder: &mut tar::Builder<impl Write>,
     source: &Source,
-    before: &Fingerprint,
+    before: &Stamp,
 ) -> Result<FileEntry, PackError> {
     let file = source_io(source, File::open(&source.path))?;
     let meta = file.metadata()?;
-    if Fingerprint::of(&meta) != *before {
+    if Stamp::of_file(&file)? != *before {
         return Err(PackError::SourceChanged(source.portable.clone()));
     }
     let mut header = tar::Header::new_gnu();
@@ -95,7 +70,7 @@ fn append(
     let result = builder.append_data(&mut header, entry_name(&source.portable), &mut input);
     // Check the open descriptor as well as the pathname, including when tar reports a
     // short read. A disappeared/replaced source is retryable; output I/O failures are not.
-    let unchanged = Fingerprint::of(&input.reader.get_ref().metadata()?) == *before;
+    let unchanged = Stamp::of_file(input.reader.get_ref())? == *before;
     check_sources(std::slice::from_ref(source), std::slice::from_ref(before))?;
     if !unchanged {
         return Err(PackError::SourceChanged(source.portable.clone()));

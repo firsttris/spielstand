@@ -100,6 +100,57 @@ jobs:
             target/debug/spielstand-agent
           retention-days: 3
 
+  # The agent on Windows: its tests, among them a save that goes from a Proton prefix to Windows and
+  # back with the real binary, and the one-line install in the PowerShell Windows comes with
+  windows:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      AWS_LC_SYS_PREBUILT_NASM: 1       # instead of an assembler to install
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy -p spielstand-core -p spielstand-agent --all-targets --locked -- -D warnings
+      # The runner names its temporary folder in the short form (RUNNER~1), a scan finds files under
+      # the real name; people's folders come from Windows, which gives the real one.
+      - run: cargo test -p spielstand-core -p spielstand-agent --locked --no-fail-fast
+        env:
+          # A case takes 45 seconds here; the sync rules themselves are tested by `rust` and at night
+          SPIELSTAND_SIM_CASES: 4
+          TMP: C:\Users\runneradmin\AppData\Local\Temp
+          TEMP: C:\Users\runneradmin\AppData\Local\Temp
+      # Also after a failed test: one run shows all there is to mend
+      - run: cargo build -p spielstand-server -p spielstand-agent --locked
+        if: ${{ !cancelled() }}
+      - name: Install script
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: ./install/test.ps1 target/debug
+
+  # The plugin for the Steam Deck's gaming mode. Its page is tested with stand-ins for Steam's
+  # components, its backend with one for the agent; no Steam Deck is involved.
+  decky:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: decky
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: decky/package.json
+      - run: bun install --frozen-lockfile
+      - run: bun run lint
+      - run: bun run typecheck
+      - run: bun run test
+      - run: shellcheck pack.sh && ./pack.sh
+
   playwright-image:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest

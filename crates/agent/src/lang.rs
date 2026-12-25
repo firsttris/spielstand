@@ -18,11 +18,28 @@ fn from_env(var: impl Fn(&str) -> Option<String>) -> Lang {
     }
 }
 
+/// Windows sets no `LANG`: there it is the language chosen for the account (`de-DE`).
+#[cfg(all(windows, not(test)))]
+fn of_the_system(name: &str) -> Option<String> {
+    use windows_sys::Win32::Globalization::GetUserDefaultLocaleName;
+    const LOCALE_NAME_MAX_LENGTH: usize = 85;
+    let mut text = [0_u16; LOCALE_NAME_MAX_LENGTH];
+    // SAFETY: writes at most as many units as it is told there are.
+    let length = unsafe { GetUserDefaultLocaleName(text.as_mut_ptr(), text.len() as i32) };
+    let end = usize::try_from(length).ok()?.checked_sub(1)?;
+    (name == "LANG").then(|| String::from_utf16_lossy(&text[..end]))
+}
+
+#[cfg(all(not(windows), not(test)))]
+fn of_the_system(_: &str) -> Option<String> {
+    None
+}
+
 /// It does not change while the agent runs.
 #[cfg(not(test))]
 pub fn lang() -> Lang {
     static LANG: std::sync::OnceLock<Lang> = std::sync::OnceLock::new();
-    *LANG.get_or_init(|| from_env(|name| std::env::var(name).ok()))
+    *LANG.get_or_init(|| from_env(|name| std::env::var(name).ok().or_else(|| of_the_system(name))))
 }
 
 #[cfg(test)]

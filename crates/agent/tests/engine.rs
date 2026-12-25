@@ -87,6 +87,7 @@ Not Installed:
 /// Laufzeit and game-folder prefixes are not in Ludusavi's config: they are added at run time.
 /// A profile linked to `steamuser` (as Proton and Laufzeit make it) is found twice by Ludusavi's
 /// `users/*`; reading the disk counts the file once, under `<user>`.
+#[cfg(unix)]
 #[test]
 fn finds_saves_in_prefixes_added_later_and_counts_linked_profiles_once() {
     let dir = tempfile::tempdir().unwrap();

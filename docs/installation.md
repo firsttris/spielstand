@@ -89,6 +89,8 @@ every other distribution with systemd:
 2. pairs the PC with the server and asks for a name ("Steam Deck", "Wohnzimmer-PC"),
 3. sets up and starts the systemd user service `spielstand-agent`.
 
+On a Windows PC, take the command under **Windows**: [Windows](windows.md).
+
 A download that does not run here as the agent (a proxy's error page) replaces nothing.
 
 !!! warning "Plain `http` is not protected"

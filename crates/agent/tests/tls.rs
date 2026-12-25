@@ -1,6 +1,10 @@
 //! A server behind a proxy with its own CA (Caddy's `tls internal`): once the CA is trusted on
 //! the PC, the agent reaches it over HTTPS. Its own test binary, because it sets
 //! `SSL_CERT_FILE` for the whole process.
+//!
+//! For Linux only.
+
+#![cfg(unix)]
 
 use std::sync::Arc;
 

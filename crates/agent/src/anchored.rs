@@ -20,6 +20,7 @@ fn real_anchors(anchors: &Anchors) -> Anchors {
             .iter()
             .map(|(store, root)| (store.clone(), real_path(root)))
             .collect(),
+        windows: anchors.windows.as_deref().map(real_path),
     }
 }
 
@@ -83,6 +84,7 @@ mod tests {
         Anchors {
             home: home.to_path_buf(),
             roots: vec![],
+            windows: None,
         }
     }
 
@@ -115,6 +117,7 @@ mod tests {
         let anchors = Anchors {
             home: a.linked.clone(),
             roots: vec![("steam".into(), a.linked.join(".local/share/Steam"))],
+            windows: None,
         };
         assert_eq!(
             portable_path(&steam.join("userdata/save"), &anchors),

@@ -1,5 +1,9 @@
 //! The server was lost after it confirmed a state and before it copied it to the mirror. The PC
 //! that has the state is the only one that knows it: nothing is loaded over it unasked.
+//!
+//! For Linux only.
+
+#![cfg(unix)]
 
 mod common;
 

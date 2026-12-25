@@ -114,6 +114,7 @@ async fn looking_through_the_disk_after_new_settings_holds_up_nothing() {
             anchors: spielstand_core::portable::Anchors {
                 home: home.to_path_buf(),
                 roots: vec![],
+                windows: None,
             },
             games: games.into(),
             scan_time: Duration::from_secs(4),

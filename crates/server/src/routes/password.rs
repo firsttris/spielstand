@@ -4,7 +4,7 @@ use axum::{Json, Router, extract::State, routing::put};
 use axum_extra::extract::CookieJar;
 use spielstand_protocol::{ErrorCode, PasswordChange};
 
-use super::ui::{check_password, counted_attempt};
+use super::session::{check_password, counted_attempt};
 use crate::{
     app::AppState,
     auth::{self, Admin, SESSION_COOKIE},

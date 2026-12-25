@@ -7,14 +7,14 @@ use clap::Subcommand;
 use spielstand_agent::{
     Agent, Choice, Mode, Silent, choices,
     client::Refused,
-    config::{AgentConfig, Dirs},
+    config::Dirs,
     custom,
     desktop::Desktop,
     emulators::{Xdg, scanner::WithEmulators},
     engine::{Download, Ludusavi, Scanner},
     gate, inspect,
     lang::pick,
-    say, settings, skill, stop, text,
+    overview, say, settings, skill, stop, text,
 };
 use spielstand_protocol::CustomGame;
 
@@ -226,23 +226,7 @@ pub async fn choose(dirs: &Dirs, game: String, path: PathBuf) -> anyhow::Result<
 }
 
 pub async fn status(dirs: &Dirs, json: bool) -> anyhow::Result<()> {
-    let config = AgentConfig::load(dirs)?;
-    let store = spielstand_agent::store::Store::open(&dirs.db()).await?;
-    let games = store.tracked_games().await?.len();
-    let pending = store.pending_count().await?;
-    if json {
-        return print_json(&serde_json::json!({
-            "device": config.name,
-            "server": config.server,
-            "games": games,
-            "pending": pending,
-        }));
-    }
-    println!("{:<12}{}", pick("Gerät:", "Device:"), config.name);
-    println!("{:<12}{}", "Server:", config.server);
-    println!("{:<12}{games}", pick("Spiele:", "Games:"));
-    println!("{:<12}{pending}", pick("Ausstehend:", "Pending:"));
-    Ok(())
+    output(json, &overview::overview(dirs).await?, text::overview)
 }
 
 /// Updates the skill if Claude Code has one from an older agent; on start of the service, which

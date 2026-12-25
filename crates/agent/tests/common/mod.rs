@@ -230,6 +230,7 @@ pub async fn pc(server: &Server, name: &str, steam_cloud: bool) -> Pc {
             anchors: Anchors {
                 home: home.to_path_buf(),
                 roots: vec![],
+                windows: None,
             },
             games,
             steam_cloud: if steam_cloud { vec![GAME.into()] } else { vec![] },
@@ -425,7 +426,10 @@ pub fn make_prefix(dir: &Path, users: &[&str]) {
         match u.split_once("->") {
             Some((link, target)) => {
                 std::fs::create_dir_all(dir.join("drive_c/users").join(target)).unwrap();
+                #[cfg(unix)]
                 std::os::unix::fs::symlink(target, dir.join("drive_c/users").join(link)).unwrap();
+                #[cfg(windows)]
+                unreachable!("{link}: a prefix is on Linux");
             }
             None => std::fs::create_dir_all(dir.join("drive_c/users").join(u)).unwrap(),
         }

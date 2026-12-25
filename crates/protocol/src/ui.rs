@@ -211,6 +211,9 @@ shared! {
         pub command: String,
         /// Updates the agent on a PC that is already paired; it needs no code.
         pub update_command: String,
+        /// The same two for PowerShell on Windows.
+        pub windows_command: String,
+        pub windows_update_command: String,
     }
 
     #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

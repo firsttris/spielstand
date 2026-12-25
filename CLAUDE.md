@@ -12,8 +12,8 @@ Base details on the sources, not on memory: [Ludusavi](https://github.com/mtkenn
 pinned version (`=0.31.0`; `src/scan.rs`, `src/scan/layout.rs`, `src/resource/manifest.rs`,
 `src/prelude.rs`) for scanning and the backup layout. Clone it shallowly
 (`git clone --depth 1 --branch v0.31.0`) into the scratchpad and name the source file in comments and
-commit messages where it settles a detail. Ludusavi is used only through `agent/src/engine.rs` and
-`server/src/importer.rs`; a version bump starts there and in their tests.
+commit messages where it settles a detail. Ludusavi is used only through `agent/src/engine.rs` (with
+`engine/`) and `server/src/importer.rs`; a version bump starts there and in their tests.
 
 The Switch emulators' layouts (`agent/src/emulators/`) come from their sources: Eden
 (`github.com/eden-emulator/mirror`, which also holds yuzu's history), Citron, and Ryujinx
@@ -43,6 +43,7 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cd web && bun run lint && bun run typecheck && bun run test && bun run build && bun run e2e && bun run e2e:stack
+cd decky && bun run lint && bun run typecheck && bun run test  # when decky/ or `status --json` changed
 zensical build --strict  # when docs/, overrides/ or mkdocs.yml changed
 ```
 

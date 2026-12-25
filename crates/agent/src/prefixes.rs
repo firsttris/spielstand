@@ -186,7 +186,7 @@ pub fn choose(c: Candidates) -> Result<PathBuf, GameProblem> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 
