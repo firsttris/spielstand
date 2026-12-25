@@ -2,7 +2,7 @@
 
 use std::{
     fs::File,
-    io::{self, Read},
+    io::{self, Read, Write},
     path::{Path, PathBuf},
     time::SystemTime,
 };
@@ -37,6 +37,39 @@ pub(crate) fn write(input: &mut dyn Read, modified: Option<SystemTime>, path: &P
         let _ = file.set_modified(modified);
     }
     file.sync_all()
+}
+
+/// [`write`] at each of `paths` that can be written, reading `input` once and to its end. Where that
+/// fails nothing is left, and the others get theirs.
+pub(crate) fn write_to_each(
+    input: &mut dyn Read,
+    modified: Option<SystemTime>,
+    paths: &[PathBuf],
+) -> io::Result<()> {
+    let give_up = |path: &Path, e: io::Error| {
+        tracing::warn!("{}: {e}", path.display());
+        let _ = std::fs::remove_file(path);
+    };
+    let create = |path| File::create(path).map_err(|e| give_up(path, e)).ok();
+    let mut files: Vec<(&PathBuf, File)> = paths.iter().filter_map(|p| Some((p, create(p)?))).collect();
+    let mut bytes = vec![0; 64 * 1024];
+    loop {
+        let n = match input.read(&mut bytes) {
+            Ok(0) => break,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            n => n?,
+        };
+        files.retain_mut(|(path, file)| file.write_all(&bytes[..n]).map_err(|e| give_up(path, e)).is_ok());
+    }
+    for (path, file) in files {
+        if let Some(modified) = modified {
+            let _ = file.set_modified(modified);
+        }
+        if let Err(e) = file.sync_all() {
+            give_up(path, e);
+        }
+    }
+    Ok(())
 }
 
 /// Creates `dir` with the folders it lies in. Returns the ones a new name is in, which only

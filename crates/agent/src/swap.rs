@@ -4,7 +4,6 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::File,
-    io,
     path::{Component, Path, PathBuf},
 };
 
@@ -298,20 +297,7 @@ fn stage_previous(load: &Load, package: &dyn Fn(&VersionMeta) -> PathBuf) -> any
     let mut last: &[PathBuf] = &[];
     let read = pack::read_files(&package(meta), &meta.files, &wanted, |file, modified, input| {
         last = places.get(file.sha256.as_str()).map_or(&[], Vec::as_slice);
-        let Some((first, others)) = last.split_first() else {
-            return Ok(());
-        };
-        let written = flush::write(input, modified, first).and_then(|()| {
-            let copy = |to: &PathBuf| flush::write(&mut File::open(first)?, modified, to);
-            others.iter().try_for_each(copy)
-        });
-        if let Err(e) = written {
-            tracing::warn!("{}: {e}", first.display());
-            // The rest of the file, so that the next one is found; and never half of one.
-            io::copy(input, &mut io::sink())?;
-            last.iter().for_each(|staged| drop(std::fs::remove_file(staged)));
-        }
-        Ok(())
+        flush::write_to_each(input, modified, last)
     });
     if read.is_err() {
         // Checked only after it was written.

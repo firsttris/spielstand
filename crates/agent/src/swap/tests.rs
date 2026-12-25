@@ -344,3 +344,38 @@ fn what_comes_from_the_package_has_its_time_again() {
         assert_eq!(modified(&place), long_ago(), "{name}");
     }
 }
+
+/// Two places had the same content, and the folder of one is not there now: the other gets it back.
+#[test]
+fn a_place_that_cannot_be_written_takes_nothing_from_another() {
+    let places = ["one/x", "two/x"];
+    for (gone, there) in [(0, 1), (1, 0)] {
+        let f = Fixture::new();
+        for place in places {
+            std::fs::create_dir_all(f.at(place).parent().unwrap()).unwrap();
+            std::fs::write(f.at(place), "the same").unwrap();
+        }
+        let sources = places.map(|name| Source {
+            portable: format!("<home>/{name}"),
+            path: f.at(name),
+        });
+        let package = f.dir.path().join("same");
+        let previous = version("previous", pack::pack(&sources, &package).unwrap().files);
+        let deleted = |name| Change {
+            place: Place(f.at(name)),
+            before: Some(pack::sha256_hex(b"the same")),
+            after: None,
+            kept: None,
+        };
+        let load = Load {
+            changes: places.map(deleted).to_vec(),
+            previous: Some(previous),
+            ..f.load.clone()
+        };
+        std::fs::remove_dir_all(f.at(places[gone]).parent().unwrap()).unwrap();
+        std::fs::remove_file(f.at(places[there])).unwrap();
+        assert!(roll_back(&load, &|_| package.clone()).is_err(), "{gone}");
+        let back = std::fs::read_to_string(f.at(places[there])).ok();
+        assert_eq!(back.as_deref(), Some("the same"), "{gone} is gone");
+    }
+}
