@@ -29,6 +29,8 @@ pub enum Refusal {
     InManifest,
     /// The paths match no file on this disk.
     Empty,
+    /// What the paths match cannot be read.
+    Unreadable(String),
     TooMuch(TooMuch),
     /// A file found already belongs to another game here.
     Overlap {
@@ -63,6 +65,7 @@ async fn overlap(agent: &Agent, name: &str, files: &[FoundFile]) -> Option<(Stri
     others.remove(name);
     others.into_iter().find_map(|other| {
         inspect::files(agent, &other)
+            .unwrap_or_default()
             .into_iter()
             .find(|f| mine.contains(f.path.as_str()))
             .map(|f| (f.path, other))
@@ -81,6 +84,7 @@ pub async fn preview(agent: &Agent, game: &CustomGame, allow_empty: bool) -> Res
     agent.scanner.set_custom_games(&with(agent, &game));
     let files = inspect::files(agent, &game.name);
     agent.configure_scanner();
+    let files = files.map_err(|e| Refusal::Unreadable(format!("{e:#}")))?;
     if files.is_empty() && !allow_empty {
         return Err(Refusal::Empty);
     }

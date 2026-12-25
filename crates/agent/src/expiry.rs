@@ -23,7 +23,7 @@ use std::{
 
 use spielstand_core::stamp::Stamp;
 
-use crate::{agent::Agent, config::Dirs, journal};
+use crate::{agent::Agent, config::Dirs, journal, kept};
 
 const DAY: Duration = Duration::from_secs(24 * 3600);
 const KEPT_FOR: Duration = Duration::from_secs(30 * 24 * 3600);
@@ -144,7 +144,10 @@ impl Agent {
                 continue;
             }
             match remove(&path) {
-                Ok(()) => removed += 1,
+                Ok(()) => {
+                    removed += 1;
+                    version.iter().for_each(|id| kept::forget(&self.dirs, id));
+                }
                 Err(e) => tracing::warn!("{}: not removed: {e}", path.display()),
             }
         }

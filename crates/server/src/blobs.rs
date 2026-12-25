@@ -23,17 +23,32 @@ pub struct Received {
 /// another size was cut off while it was written, and is replaced.
 pub async fn store(blobs_dir: &Path, received: Received) -> anyhow::Result<PathBuf> {
     let target = path(blobs_dir, &received.sha256);
-    if tokio::fs::metadata(&target)
+    let is_whole = tokio::fs::metadata(&target)
         .await
-        .is_ok_and(|m| m.len() == received.size)
-    {
-        return Ok(target);
-    }
-    if let Some(parent) = target.parent() {
-        tokio::fs::create_dir_all(parent).await?;
-    }
-    received.tmp.persist(&target)?;
+        .is_ok_and(|m| m.len() == received.size);
+    let to = target.clone();
+    tokio::task::spawn_blocking(move || {
+        if !is_whole {
+            std::fs::create_dir_all(to.parent().unwrap_or(Path::new(".")))?;
+            received.tmp.persist(&to)?;
+        }
+        keep_name(&to)
+    })
+    .await??;
     Ok(target)
+}
+
+/// A new name is only on the disk once its folder is; without it a power cut leaves a version whose
+/// package is gone. The folder may be new itself.
+fn keep_name(package: &Path) -> anyhow::Result<()> {
+    #[cfg(unix)]
+    for folder in package.ancestors().skip(1).take(2) {
+        std::fs::File::open(folder)?.sync_all()?;
+    }
+    // Windows opens no folder as a file, and keeps names in NTFS's journal.
+    #[cfg(not(unix))]
+    let _ = package;
+    Ok(())
 }
 
 /// Removes the package `sha` unless a version holds it. Under the database's write lock: an
@@ -79,7 +94,7 @@ pub async fn store_file(blobs_dir: &Path, file: &Path, sha: &str) -> anyhow::Res
         std::io::copy(&mut std::fs::File::open(&file)?, &mut tmp)?;
         tmp.as_file().sync_all()?;
         tmp.persist(&to)?;
-        anyhow::Ok(())
+        keep_name(&to)
     })
     .await??;
     Ok(target)

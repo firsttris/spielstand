@@ -66,6 +66,18 @@ impl Agent {
     /// tray): `Mine` keeps this PC's state as the head, `Theirs` loads the head, backing up the disk
     /// first. `None` when this PC has no open conflict about it.
     pub async fn answer_conflict(&self, game: &str, choice: Choice) -> anyhow::Result<Option<Outcome>> {
+        self.answer_shown_conflict(game, choice, None).await
+    }
+
+    /// [`Agent::answer_conflict`] for a person who was shown the head `seen` before: another one has
+    /// taken its place if a PC uploaded meanwhile, and nothing is done about a state nobody looked at.
+    pub async fn answer_shown_conflict(
+        &self,
+        game: &str,
+        choice: Choice,
+        seen: Option<&str>,
+    ) -> anyhow::Result<Option<Outcome>> {
+        let game = &self.scanner.goes_by(game);
         let _working = self.lock_game(game, Mode::Manual).await?;
         let heads = self.client.heads().await?;
         let base = self.store.base(game).await?;
@@ -74,6 +86,11 @@ impl Agent {
         };
         if !heads.open_branches.contains(&base.version) {
             return Ok(None);
+        }
+        if seen.is_some_and(|seen| seen != head.id) {
+            return Ok(Some(Outcome::Conflict {
+                head: head.id.clone(),
+            }));
         }
         let outcome = self.resolve(game, Mode::Manual, choice, &head.id).await?;
         // Like a flow: the tray follows (it is open still only if the head moved meanwhile).

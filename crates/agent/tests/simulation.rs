@@ -527,7 +527,9 @@ async fn power_cut(
         }
     }
     let left = w.pcs[p].read_slots();
-    w.halfway[p] = (left != found && left != loaded).then(|| left.clone());
+    // Also when the agent died before it undid the load cut off before: that is what is still there.
+    let still_halfway = left == found && w.halfway[p].as_ref() == Some(&found);
+    w.halfway[p] = (still_halfway || left != found && left != loaded).then(|| left.clone());
     // One of the two may be a state someone made before by copying.
     if left != found && left != loaded && version_with(&w.server, &left).await.is_none() {
         w.mixtures.push(left);

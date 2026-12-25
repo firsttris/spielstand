@@ -8,8 +8,7 @@ import { GameSettings } from "@/components/game/game-settings";
 import { Locations } from "@/components/game/locations";
 import { StateChanged } from "@/components/game/state-changed";
 import { Trash } from "@/components/game/trash";
-import { VersionList } from "@/components/game/version-list";
-import { VersionPanel } from "@/components/game/version-panel";
+import { Versions } from "@/components/game/versions";
 import { modeName } from "@/components/mode-label";
 import { Badge } from "@/components/ui/badge";
 import { GameCover } from "@/components/ui/game-cover";
@@ -21,7 +20,6 @@ import { gameName } from "@/lib/game-name";
 import { live } from "@/lib/live";
 import { useShownVersion, useTargetDevice } from "@/lib/load-choice";
 import { viewLocation } from "@/lib/locations";
-import { seenOf } from "@/lib/seen";
 import { m } from "@/paraglide/messages";
 
 export const Route = createFileRoute("/games/$gameId")({ component: GamePage });
@@ -108,31 +106,16 @@ function Game({ gameId }: { gameId: string }) {
       </header>
 
       {changed && <StateChanged onClose={() => setChanged(false)} />}
-      <OverwriteAlerts
-        alerts={g.alerts}
-        devices={devices.data ?? []}
-        seen={seenOf(g)}
-        onStateChanged={onStateChanged}
-      />
+      <OverwriteAlerts game={g} devices={devices.data ?? []} onStateChanged={onStateChanged} />
       {g.conflict && <ConflictChooser game={g} onStateChanged={onStateChanged} />}
 
-      <div className="flex flex-wrap items-start gap-5">
-        <VersionList
-          versions={g.versions}
-          openBranches={g.openBranches}
-          selected={current?.meta.id}
-          onSelect={showVersion}
-        />
-        {current && (
-          <VersionPanel
-            key={current.meta.id}
-            game={g}
-            row={current}
-            target={{ devices: devices.data ?? [], device, choose: chooseDevice }}
-            onStateChanged={onStateChanged}
-          />
-        )}
-      </div>
+      <Versions
+        game={g}
+        shown={current}
+        onShow={showVersion}
+        target={{ devices: devices.data ?? [], device, choose: chooseDevice }}
+        onStateChanged={onStateChanged}
+      />
 
       <Trash game={g.id} />
       <Locations game={g} />

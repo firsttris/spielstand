@@ -35,7 +35,9 @@ versions, loads new ones from the server and asks when two PCs disagree.
 - **Once a day** it removes what is older than 30 days from its cache of packages and its
   trash. The package of the version a game is at on this PC stays, and so does every one that waits
   for its upload, everything a load that was cut off still needs, and all of `outbox/rejected/`: the
-  server never had those. After more than a month off, or when the clock jumped, it waits a day
+  server never had those. Until then the cache also answers for a server that was
+  [rebuilt](recovery.md#rebuilding-a-lost-server) without a version you played on here: the PC sends that
+  one again. After more than a month off, or when the clock jumped, it waits a day
   before it removes anything.
 
 It stays in the background: the service runs at low CPU and disk priority, and the service file the
@@ -46,8 +48,8 @@ exist (a Steam game only where its id is in `compatdata` and `userdata`, a Wine 
 prefixes that have its first folder), and never in fewer places than Ludusavi itself would. It runs
 at most every 6 hours, also across restarts and updates, not at the 6 hours while a game it knows
 runs, and when the game folders, custom games or prefix choices change in the web UI. Which games
-the launchers have installed is read again when a launcher installs or removes one (looked at every
-10 minutes), so a newly installed game counts as running the first time it is started. Catching up rests between the
+the launchers have installed is read again when a launcher installs or removes one or Steam's non-Steam
+games change (looked at every 10 minutes), so a newly installed game counts as running the first time it is started. Catching up rests between the
 games and reads only the save files that changed since it last read them (and each once a day).
 Reports and the save watcher go by the places the last look at a game's saves found. The agent
 connects first, so the web UI shows it online with its version right away, also during that scan.
@@ -112,7 +114,8 @@ Steam, Heroic, Lutris and the default Wine prefix, it looks in:
   `~/.var/app/io.github.firsttris.Laufzeit/config/`). Until Laufzeit's first start after its rename
   the library is still in Prefixr's folder `com.tristan.prefixr`, and the agent reads it there.
   A game found there counts as installed on this PC, so a new PC loads its saves before the first
-  start. See [Games in Wine prefixes](how-it-works.md#games-in-wine-prefixes).
+  start. The library and the game folders are read again at every catch-up, when a game ends and
+  before a load, so a game you add or move to another prefix counts right away. See [Games in Wine prefixes](how-it-works.md#games-in-wine-prefixes).
 - **A prefix chosen in the web UI** for a game on this PC.
 - **Switch emulators**: Eden, Citron, yuzu, Suyu, Sudachi and Ryujinx, see
   [Switch emulators](emulators.md).
@@ -133,7 +136,7 @@ what is unclear; the game's page shows it.
 | `spielstand-agent custom list` / `add` / `remove` | [custom games](custom-games.md): list, try out (`--dry-run`) and propose, withdraw |
 | `spielstand-agent choose GAME PATH` | the game's Wine prefix (or emulator save folder) on this PC, when several fit |
 | `spielstand-agent backup-only GAME` | back a game up only, on every PC |
-| `spielstand-agent conflict GAME mine\|theirs` | answer this PC's open [conflict](how-it-works.md#conflicts): keep its state, or load the current one (not while the game runs) |
+| `spielstand-agent conflict GAME mine\|theirs` | answer this PC's open [conflict](how-it-works.md#conflicts): keep its state, or load the current one (not while the game runs); `--seen VERSION` only if that is still the current state |
 | `spielstand-agent skill install` | the skill for [Claude Code](custom-games.md#with-claude-code); the service keeps it up to date |
 | `spielstand-agent sync [game]` | sync one game, or all, now; running games are left alone, and one that fails does not hold up the others |
 | `spielstand-agent launch [--game NAME] %command%` | Steam launch option: load before, back up after |
@@ -142,7 +145,8 @@ what is unclear; the game's page shows it.
 
 `status`, `scan`, `games`, `explain` and `custom list` and `custom add` print JSON with `--json`, for
 scripts and assistants. `games` and `explain` show an open conflict of this PC (`conflict`: this
-PC's state and the server's current one, with the PC it came from).
+PC's state and the server's current one, with the PC it came from). Its `theirs.id` is what `conflict
+--seen` takes: if another PC has uploaded since you looked, nothing is done.
 
 The service: `systemctl --user status spielstand-agent`, logs with
 `journalctl --user -u spielstand-agent`.
@@ -169,7 +173,7 @@ manifest: `spielstand-agent launch --game "Hades II" %command%`.
 |---|---|
 | `~/.local/bin/spielstand-agent` | the program |
 | `~/.config/spielstand/agent.toml` | server, device token, name, settings; readable only for you |
-| `~/.local/share/spielstand/` | the local state, the outbox, the cache and the trash (30 days; files a load replaced or removed, in the same folders as on the disk), the locks between the agent's processes, the loads under way, the manifest cache, the settings from the server (`settings.json`) |
+| `~/.local/share/spielstand/` | the local state, the outbox, the cache with what each package holds (`cached-versions/`) and the trash (30 days; files a load replaced or removed, in the same folders as on the disk), the locks between the agent's processes, the loads under way, the manifest cache, the settings from the server (`settings.json`) and the names of its games (`server-games.json`) |
 | `~/.local/share/stellwerk-agent/ignore.d/spielstand.list` | the save folders Stellwerk leaves out, if Stellwerk is installed |
 | `~/.config/systemd/user/spielstand-agent.service` | the service |
 

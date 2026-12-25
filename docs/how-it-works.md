@@ -61,7 +61,9 @@ different.
     So does a state the server never had although it had confirmed it: the server lost its data and was
     [rebuilt](recovery.md#rebuilding-a-lost-server) from a mirror or backup that ends earlier. The PC
     uploads it again, and if the server has another state, you choose. If several PCs have it, it stays
-    on all of them until then. One case cannot be told apart: if you had just started over and the new
+    on all of them until then. A state that is no longer on the disk either, because you played on from it
+    offline or another program replaced it, comes from the PC's cache of packages (30 days): it becomes a
+    version again, and never the current state or one to choose. One case cannot be told apart: if you had just started over and the new
     save is byte for byte an old one, the PC follows the current state; load the new game by hand.
 
 4. **The server moves the current state only by compare-and-swap.** An upload says which version it
@@ -105,7 +107,8 @@ it has, then writes the version.
 The page keeps the version and the PC it shows, or that you chose, while PCs upload, connect and
 disconnect, so a click never loads another version or on another PC. Nothing can be loaded on a PC
 that is offline or plays the game right now: *Load this version* is then disabled and the page says
-why. The server refuses it too, before anything changes, if the game was started a moment ago. The files the load replaces, adds or removes are listed, the ones that stay the same are folded into one line.
+why. The server refuses it too, before anything changes, if the game was started a moment ago. The files the load replaces, adds or removes on that PC are listed, the ones that stay the same are folded
+into one line. If it is not known what the PC has (a save it never synced), the page says so.
 
 Loading means *continue from here*: the loaded version becomes the current state, so what you
 play next builds on it. If a PC uploaded a new state after the page was shown, nothing is loaded
@@ -148,7 +151,11 @@ Two ways back to an older state are meant, and work as before:
 If you play on from an older save that another program put back while the PC was offline, the page
 asks as well: both states are kept, neither replaces the other on its own.
 
-The alert offers to load the newer state back onto that PC, or to dismiss it. It goes away on its
+The alert offers to load the newer state back onto that PC, or to dismiss it. If the current state
+builds on the newer one, because another PC played on from it, that PC gets the current state instead.
+Otherwise the newer state becomes the current one, as with any [version you load](#loading-a-version);
+the page asks first if that takes the place of a state that does not build on it, or settles an open
+conflict. The alert goes away on its
 own once the PC holds the newer state again, or a state built on it.
 
 ![An older save over a newer one](screenshots/overwritten.png)
@@ -208,8 +215,13 @@ why:
 - The same save lies in two libraries with different contents, and Steam's records do not say
   which one the game is in.
 - A folder of the game's saves cannot be read: the files in it do not count as deleted. The same
-  goes for a folder on the way to them, such as one with a folder per account. This one, like any
-  other backup that fails, is shown when it happens twice in a row.
+  goes for a folder on the way to them, such as one with a folder per account, and for any reason: no
+  permission, a drive that fails, a network folder that is not reachable. This one, like any other
+  backup that fails, is shown when it happens twice in a row.
+- The name of a save is not valid UTF-8, so it could not be stored under it. The game is not backed up
+  without it; the message names the file, and once you renamed it the backup goes on.
+- The manifest no longer names any places for a game this PC keeps in step (see
+  [Games the manifest renames or drops](ludusavi.md#games-the-manifest-renames-or-drops)).
 
 The agent also remembers where a game's saves were. If that place is gone and it finds other saves
 somewhere else (an old prefix after the new one was deleted, or only a part of the files while a

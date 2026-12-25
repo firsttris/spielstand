@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::Serialize;
 use spielstand_protocol::{GameProblem, GameReport, HeadSummary, HeadsResponse, SaveMode};
 
-use crate::{agent::Agent, disk, settings};
+use crate::{agent::Agent, disk, settings, unclear};
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -68,20 +68,17 @@ pub struct Explained {
     pub head: Option<HeadSummary>,
 }
 
-/// The save files of `game` on this disk, with how each is stored.
-pub fn files(agent: &Agent, game: &str) -> Vec<FoundFile> {
-    let Ok(disk) = disk::read(agent.scanner.as_ref(), game) else {
-        return vec![];
-    };
+/// The save files of `game` on this disk, with how each is stored; an error when they cannot be
+/// read.
+pub fn files(agent: &Agent, game: &str) -> anyhow::Result<Vec<FoundFile>> {
+    let disk = disk::read(agent.scanner.as_ref(), game)?;
     let sizes: BTreeMap<&str, u64> = disk.files.iter().map(|f| (f.path.as_str(), f.size)).collect();
-    disk.sources
-        .iter()
-        .map(|s| FoundFile {
-            path: s.path.display().to_string(),
-            portable: s.portable.clone(),
-            size: sizes.get(s.portable.as_str()).copied().unwrap_or(0),
-        })
-        .collect()
+    let found = disk.sources.iter().map(|s| FoundFile {
+        path: s.path.display().to_string(),
+        portable: s.portable.clone(),
+        size: sizes.get(s.portable.as_str()).copied().unwrap_or(0),
+    });
+    Ok(found.collect())
 }
 
 /// This PC's open conflict about `game`: its base is a branch the server keeps open.
@@ -140,7 +137,7 @@ async fn views(agent: &Agent, games: BTreeSet<String>, heads: Option<&HeadsRespo
 /// Every game this device has something to do with: the ones it keeps in step, the ones with
 /// saves here, and the ones on the server that are installed here.
 pub async fn games(agent: &Agent) -> Games {
-    let heads = agent.client.heads().await.ok();
+    let heads = agent.heads().await.ok();
     let scanner = agent.scanner.clone();
     let (found, installed) =
         tokio::task::spawn_blocking(move || (scanner.games_with_saves(), scanner.installed_games()))
@@ -161,21 +158,30 @@ pub async fn games(agent: &Agent) -> Games {
 
 /// One game in detail; `None` when neither this device nor the server knows it.
 pub async fn explain(agent: &Agent, game: &str) -> Option<Explained> {
-    let heads = agent.client.heads().await.ok();
+    let heads = agent.heads().await.ok();
+    let name = agent.scanner.goes_by(game);
+    let game = name.as_str();
     let head = heads.as_ref().and_then(|h| h.heads.get(game)).cloned();
     let found = files(agent, game);
     let base = agent.store.base(game).await.ok().flatten().map(|b| b.version);
     let known =
         agent.scanner.in_manifest(game) || agent.settings().custom_games.iter().any(|g| g.name == game);
-    if found.is_empty() && head.is_none() && base.is_none() && !known {
+    let is_nothing_here = found.as_ref().is_ok_and(Vec::is_empty);
+    if is_nothing_here && head.is_none() && base.is_none() && !known {
         return None;
     }
-    let view = views(agent, BTreeSet::from([game.to_string()]), heads.as_ref())
+    let unread = found.as_ref().err().map(|e| {
+        unclear::problem_of(e).unwrap_or_else(|| GameProblem::BackupFailed {
+            message: format!("{e:#}"),
+        })
+    });
+    let mut view = views(agent, BTreeSet::from([game.to_string()]), heads.as_ref())
         .await
         .pop()?;
+    view.report.problem = unread.or(view.report.problem);
     Some(Explained {
         view,
-        files: found,
+        files: found.unwrap_or_default(),
         base,
         head,
     })

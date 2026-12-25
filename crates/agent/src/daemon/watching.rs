@@ -144,13 +144,13 @@ pub(super) async fn watch_saves(agent: &Agent, timings: &Timings) {
                 _ = agent.places_changed.notified() => break,
                 Some(change) = changes.recv() => match change {
                     watch::Change::At(path) => {
-                        if let Some(game) = watch::game_for(&path, &folders) {
+                        for game in watch::games_for(&path, &folders) {
                             debounce.touch(game, Instant::now());
                         }
                     }
                     watch::Change::Removed(path) => {
                         watch::removed(&mut watched, &path);
-                        if let Some(game) = watch::game_for(&path, &folders) {
+                        for game in watch::games_for(&path, &folders) {
                             debounce.touch(game, Instant::now());
                         }
                     }

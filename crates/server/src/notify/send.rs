@@ -11,8 +11,11 @@ use super::{
     target::{Target, topic},
 };
 
+/// Follows no redirect: a `POST` would become a `GET` of the page behind it, whose answer says
+/// nothing about the message.
 pub fn client() -> Client {
     Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(15))
         .user_agent(concat!("spielstand-server/", env!("CARGO_PKG_VERSION")))
         .build()
@@ -43,12 +46,18 @@ pub async fn send(http: &Client, target: &Target, message: &Message) -> anyhow::
         NotifyKind::Ntfy => ntfy(&target.url, message),
         NotifyKind::Webhook => (target.url.clone(), serde_json::to_value(message)?),
     };
-    http.post(url)
+    let answer = http
+        .post(url)
         .json(&body)
         .send()
         .await
         .and_then(|answer| answer.error_for_status())
         .map_err(|e| anyhow::Error::new(e.without_url()))?;
+    anyhow::ensure!(
+        answer.status().is_success(),
+        "the address redirects ({}); enter the one it leads to",
+        answer.status()
+    );
     Ok(())
 }
 

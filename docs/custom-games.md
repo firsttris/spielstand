@@ -56,7 +56,8 @@ carry files the others never agreed to.
 
 A proposal applies **only on the PC that made it, and only as a backup**, until it is taken over
 for every PC in the web UI (**Settings → Games → Custom games → Take over for every PC**). The game's page
-says so for that PC. The other PCs do not know the game until then, so nothing of it reaches
+says so for that PC. What is taken over is what the page showed: if the PC has changed its proposal since,
+the page shows the new paths first. The other PCs do not know the game until then, so nothing of it reaches
 them, and a PC, or whoever holds its token, can never make the other PCs back up files it chose.
 
 `spielstand-agent custom list` shows the custom games in effect on the PC, `custom remove` withdraws

@@ -152,6 +152,13 @@ pub fn remove(dirs: &Dirs, game: &str) -> anyhow::Result<()> {
     }
 }
 
+/// Out of the way, but not away: a record nobody here can make sense of may still help a person.
+pub fn put_aside(dirs: &Dirs, game: &str) -> anyhow::Result<()> {
+    let file = file_of(dirs, game);
+    std::fs::rename(&file, file.with_extension("unreadable"))?;
+    Ok(())
+}
+
 fn parse(file: &Path) -> anyhow::Result<Option<Load>> {
     let text = match std::fs::read(file) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -165,30 +172,31 @@ pub fn read(dirs: &Dirs, game: &str) -> anyhow::Result<Option<Load>> {
     parse(&file_of(dirs, game))
 }
 
-/// The loads that did not end.
-fn unfinished(dirs: &Dirs) -> impl Iterator<Item = Load> {
+/// The loads that did not end; an error for a record that cannot be read now.
+fn unfinished(dirs: &Dirs) -> impl Iterator<Item = anyhow::Result<Load>> {
     std::fs::read_dir(dirs.loads())
         .into_iter()
         .flatten()
         .flatten()
         .map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|e| e == "json"))
-        .filter_map(|p| parse(&p).ok()?)
+        .filter_map(|p| parse(&p).transpose())
 }
 
 /// The games with a load that did not end.
 pub fn games(dirs: &Dirs) -> Vec<String> {
-    unfinished(dirs).map(|load| load.version.game).collect()
+    unfinished(dirs).flatten().map(|load| load.version.game).collect()
 }
 
-/// Whether settling a load may take files from `folder` in the trash.
+/// Whether settling a load may take files from `folder` in the trash. A record that cannot be read
+/// may name it.
 pub fn needs_trash(dirs: &Dirs, folder: &Path) -> bool {
-    unfinished(dirs).any(|load| load.trash.0 == folder)
+    unfinished(dirs).any(|load| load.map_or(true, |load| load.trash.0 == folder))
 }
 
 /// Whether settling a load may take files from the package of `version`.
 pub fn needs_package(dirs: &Dirs, version: &str) -> bool {
-    unfinished(dirs).any(|load| load.previous.is_some_and(|p| p.id == version))
+    unfinished(dirs).any(|load| load.map_or(true, |load| load.previous.is_some_and(|p| p.id == version)))
 }
 
 #[cfg(test)]

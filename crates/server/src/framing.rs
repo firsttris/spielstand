@@ -80,6 +80,8 @@ pub async fn receive(tmp_dir: &Path, body: Body, limit: u64) -> ApiResult<(Vec<u
     if meta.len() != len {
         return Err(refused("upload ended inside the manifest"));
     }
+    // The last write may still be under way; `sync_all` waits for it, but keeps its error.
+    file.flush().await?;
     file.sync_all().await?;
     Ok((
         meta,

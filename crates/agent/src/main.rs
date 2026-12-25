@@ -83,6 +83,10 @@ enum Command {
         game: String,
         #[arg(value_enum)]
         keep: commands::Keep,
+        /// The current state the answer is about (`theirs.id` in the JSON of `status`, `games` and
+        /// `explain`): refuses if it is another one by now.
+        #[arg(long, value_name = "VERSION")]
+        seen: Option<String>,
     },
     /// The instructions for Claude Code that come with this agent.
     Skill {
@@ -151,14 +155,13 @@ async fn pair(dirs: &Dirs, server: String, code: String, name: Option<String>) -
 async fn launch(dirs: Dirs, game: Option<String>, command: Vec<String>) -> anyhow::Result<i32> {
     let opened = async {
         let scanner = launch_scanner(&dirs)?;
-        let game = game.or_else(|| {
+        let agent = spielstand_agent::open(dirs.clone(), scanner.clone(), Arc::new(Desktop)).await?;
+        // Only now: a game the manifest renamed goes by the name it has versions under.
+        let game = game.map(|g| scanner.goes_by(&g)).or_else(|| {
             let app: u32 = std::env::var("SteamAppId").ok()?.parse().ok()?;
             scanner.game_for_steam_app(app)
         });
-        anyhow::Ok((
-            spielstand_agent::open(dirs.clone(), scanner, Arc::new(Desktop)).await?,
-            game,
-        ))
+        anyhow::Ok((agent, game))
     }
     .await;
     let (agent, game) = match opened {
@@ -223,7 +226,9 @@ async fn main() -> anyhow::Result<()> {
         Command::Custom { command } => commands::custom_command(&dirs, command).await,
         Command::Choose { game, path } => commands::choose(&dirs, game, path).await,
         Command::BackupOnly { game } => commands::backup_only(&dirs, &game).await,
-        Command::Conflict { game, keep } => commands::conflict(&dirs, &game, keep).await,
+        Command::Conflict { game, keep, seen } => {
+            commands::conflict(&dirs, &game, keep, seen.as_deref()).await
+        }
         Command::Skill { command } => commands::skill_command(command),
     }
 }

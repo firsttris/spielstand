@@ -7,7 +7,12 @@ use std::sync::{
     atomic::{AtomicU16, Ordering},
 };
 
-use axum::{Router, http::StatusCode, routing::post};
+use axum::{
+    Router,
+    http::StatusCode,
+    response::Redirect,
+    routing::{any, post},
+};
 use chrono::{TimeDelta, Utc};
 use common::{TestServer, start_with, version};
 use reqwest::Method;
@@ -198,4 +203,26 @@ async fn an_address_that_takes_no_message_is_not_kept() {
     let (status, body) = put(&s, "ntfy", "ntfy.sh/topic").await;
     assert_eq!((status, &body["code"]), (400, &json!("notifyAddressInvalid")));
     assert_eq!(s.detail("/api/settings/notify").await["kind"], Value::Null);
+}
+
+/// A redirect turns the message into a request for the page behind it, which often answers 200.
+#[tokio::test]
+async fn an_address_that_only_redirects_took_nothing() {
+    let app = Router::new()
+        .route("/secret-topic", post(async || Redirect::to("/elsewhere-secret")))
+        .route("/", post(async || Redirect::permanent("/elsewhere-secret")))
+        .route("/elsewhere-secret", any(async || "welcome"));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/secret-topic", listener.local_addr().unwrap());
+    tokio::spawn(axum::serve(listener, app).into_future());
+    let s = start_with(|_| {}).await;
+    for kind in ["webhook", "ntfy"] {
+        let (status, body) = put(&s, kind, &url).await;
+        assert_eq!((status, &body["code"]), (502, &json!("notifyFailed")), "{kind}");
+        let detail = body["detail"].as_str().unwrap();
+        assert!(
+            detail.contains("redirects") && !detail.contains("secret"),
+            "{detail}"
+        );
+    }
 }

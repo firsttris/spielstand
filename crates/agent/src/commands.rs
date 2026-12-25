@@ -5,7 +5,7 @@ use std::{path::PathBuf, sync::Arc};
 
 use clap::Subcommand;
 use spielstand_agent::{
-    Agent, Choice, Mode, Silent, choices,
+    Agent, Choice, Mode, Outcome, Silent, choices,
     client::Refused,
     config::Dirs,
     custom,
@@ -346,9 +346,10 @@ pub async fn sync(dirs: &Dirs, game: Option<String>) -> anyhow::Result<()> {
     }
 }
 
-pub async fn conflict(dirs: &Dirs, game: &str, keep: Keep) -> anyhow::Result<()> {
+pub async fn conflict(dirs: &Dirs, game: &str, keep: Keep, seen: Option<&str>) -> anyhow::Result<()> {
     let agent = inspector(dirs).await?;
     stop::only_between_writes(&agent)?;
+    let game = &agent.scanner.goes_by(game);
     // Loading writes the saves; a running game is never touched.
     if keep == Keep::Theirs && agent.is_running(game) {
         refuse(&say!(
@@ -361,8 +362,11 @@ pub async fn conflict(dirs: &Dirs, game: &str, keep: Keep) -> anyhow::Result<()>
         Keep::Theirs => Choice::Theirs,
     };
     let mut answered = None;
-    server_said(async { agent.answer_conflict(game, choice).await.map(|o| answered = o) }.await)?;
+    let answer = agent.answer_shown_conflict(game, choice, seen);
+    server_said(answer.await.map(|o| answered = o))?;
     match answered {
+        // The current state is another one by now: nothing was done.
+        Some(outcome @ Outcome::Conflict { .. }) => refuse(&text::answered(game, &outcome)),
         Some(outcome) => println!("{}", text::answered(game, &outcome)),
         None => refuse(&say!(
             "Auf diesem PC gibt es zu „{game}“ keinen offenen Konflikt.",

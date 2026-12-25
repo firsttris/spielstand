@@ -34,7 +34,8 @@ pub async fn start_with(configure: impl FnOnce(&mut Settings)) -> TestServer {
     tokio::fs::create_dir_all(state.settings.tmp_dir()).await.unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
-    tokio::spawn(axum::serve(listener, router(state.clone())).into_future());
+    let app = router(state.clone()).into_make_service_with_connect_info::<std::net::SocketAddr>();
+    tokio::spawn(axum::serve(listener, app).into_future());
     let http = reqwest::Client::new();
     let res = http
         .post(format!("{url}/api/setup"))
@@ -90,6 +91,11 @@ impl TestServer {
 
     /// Pairs with a new code, handing in the pairing the device already has.
     pub async fn pair_again(&self, name: &str, previous: Option<PreviousPairing>) -> TestAgent {
+        let code = self.pair_code().await;
+        self.pair_with(&code, name, previous).await
+    }
+
+    pub async fn pair_code(&self) -> String {
         let code: serde_json::Value = self
             .admin(reqwest::Method::POST, "/api/pair-codes")
             .send()
@@ -98,8 +104,12 @@ impl TestServer {
             .json()
             .await
             .unwrap();
+        code["code"].as_str().unwrap().to_string()
+    }
+
+    pub async fn pair_with(&self, code: &str, name: &str, previous: Option<PreviousPairing>) -> TestAgent {
         let req = PairRequest {
-            code: code["code"].as_str().unwrap().to_string(),
+            code: code.into(),
             name: name.into(),
             hostname: name.into(),
             os: "linux".into(),

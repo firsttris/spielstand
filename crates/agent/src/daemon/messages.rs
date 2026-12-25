@@ -16,7 +16,9 @@ use super::{Playing, any_game_runs, busy, report};
 
 pub(super) async fn on_message(agent: &Agent, message: ServerMessage, playing: &Playing, look: &Notify) {
     let result = match message {
-        ServerMessage::NewHead { game, .. } if !busy(agent, &game, playing) => {
+        ServerMessage::NewHead { game, .. }
+            if !busy(agent, &game, playing) && agent.follows_game(&game).await =>
+        {
             let result = agent.sync_game(&game, Mode::Background).await.map(|_| ());
             report(agent).await;
             result

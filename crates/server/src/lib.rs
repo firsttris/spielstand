@@ -49,7 +49,8 @@ pub async fn serve(settings: Settings) -> anyhow::Result<()> {
     tokio::spawn(notify::run(state.clone()));
     let listener = tokio::net::TcpListener::bind(&listen).await?;
     tracing::info!("Spielstand server {} on {listen}", env!("CARGO_PKG_VERSION"));
-    axum::serve(listener, router(state))
+    let app = router(state).into_make_service_with_connect_info::<std::net::SocketAddr>();
+    axum::serve(listener, app)
         .with_graceful_shutdown(shutdown())
         .await?;
     Ok(())

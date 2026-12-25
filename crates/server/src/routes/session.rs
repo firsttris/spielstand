@@ -17,7 +17,7 @@ use crate::{
     auth::{self, Admin, SESSION_COOKIE, SESSION_DAYS},
     db,
     error::{ApiResult, AppError},
-    throttle::Attempt,
+    throttle::{Attempt, Peer},
 };
 
 pub fn router() -> Router<AppState> {
@@ -60,14 +60,23 @@ async fn session(State(state): State<AppState>, jar: CookieJar) -> ApiResult<Jso
     }))
 }
 
-async fn start_session(state: &AppState, jar: CookieJar) -> ApiResult<CookieJar> {
+/// A session for whoever gave the password of `password_hash`, unless it was changed meanwhile:
+/// checking one takes a while, and the change ends only the sessions there are by then.
+async fn start_session(state: &AppState, jar: CookieJar, password_hash: &str) -> ApiResult<CookieJar> {
     let token = auth::random_token();
-    sqlx::query("INSERT INTO sessions (token_hash, created_at, expires_at) VALUES (?, ?, ?)")
-        .bind(auth::token_hash(&token))
-        .bind(db::now())
-        .bind(db::ts(Utc::now() + Duration::days(SESSION_DAYS)))
-        .execute(&state.db)
-        .await?;
+    let started = sqlx::query(
+        "INSERT INTO sessions (token_hash, created_at, expires_at)
+         SELECT ?, ?, ? FROM admin WHERE id = 1 AND password_hash = ?",
+    )
+    .bind(auth::token_hash(&token))
+    .bind(db::now())
+    .bind(db::ts(Utc::now() + Duration::days(SESSION_DAYS)))
+    .bind(password_hash)
+    .execute(&state.db)
+    .await?;
+    if started.rows_affected() != 1 {
+        return Err(AppError::Unauthorized);
+    }
     let cookie = Cookie::build((SESSION_COOKIE, token))
         .path("/")
         .http_only(true)
@@ -94,15 +103,16 @@ pub(super) fn check_password(password: &str) -> ApiResult<()> {
 
 /// Every password checked or hashed counts from its start: each takes tens of megabytes and a
 /// while of a processor.
-pub(super) fn counted_attempt(state: &AppState) -> ApiResult<Attempt> {
+pub(super) fn counted_attempt(state: &AppState, peer: Peer) -> ApiResult<Attempt> {
     state
         .logins
-        .attempt(std::time::Instant::now())
+        .attempt(peer, std::time::Instant::now())
         .ok_or(AppError::TooManyAttempts)
 }
 
 async fn setup(
     State(state): State<AppState>,
+    peer: Peer,
     jar: CookieJar,
     Json(req): Json<PasswordRequest>,
 ) -> ApiResult<(CookieJar, Json<SessionInfo>)> {
@@ -111,18 +121,18 @@ async fn setup(
         return Err(taken());
     }
     check_password(&req.password)?;
-    let attempt = counted_attempt(&state)?;
+    let attempt = counted_attempt(&state, peer)?;
     let hash = tokio::task::spawn_blocking(move || auth::hash_password(&req.password)).await??;
     // Counted only while it was hashed: whoever comes second is refused above from now on.
     attempt.succeeded();
     let inserted = sqlx::query("INSERT OR IGNORE INTO admin (id, password_hash) VALUES (1, ?)")
-        .bind(hash)
+        .bind(&hash)
         .execute(&state.db)
         .await?;
     if inserted.rows_affected() != 1 {
         return Err(taken());
     }
-    let jar = start_session(&state, jar).await?;
+    let jar = start_session(&state, jar, &hash).await?;
     Ok((
         jar,
         Json(SessionInfo {
@@ -134,6 +144,7 @@ async fn setup(
 
 async fn login(
     State(state): State<AppState>,
+    peer: Peer,
     jar: CookieJar,
     Json(req): Json<PasswordRequest>,
 ) -> ApiResult<(CookieJar, Json<SessionInfo>)> {
@@ -141,10 +152,11 @@ async fn login(
         .fetch_optional(&state.db)
         .await?;
     let (hash,) = row.ok_or(AppError::Unauthorized)?;
-    let attempt = counted_attempt(&state)?;
+    let attempt = counted_attempt(&state, peer)?;
     // Taken back where it is checked: that runs to its end also when the browser is gone by then.
+    let checked = hash.clone();
     let right = tokio::task::spawn_blocking(move || {
-        let right = auth::verify_password(&req.password, &hash);
+        let right = auth::verify_password(&req.password, &checked);
         if right {
             attempt.succeeded();
         }
@@ -155,7 +167,7 @@ async fn login(
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
         return Err(AppError::Unauthorized);
     }
-    let jar = start_session(&state, jar).await?;
+    let jar = start_session(&state, jar, &hash).await?;
     Ok((
         jar,
         Json(SessionInfo {

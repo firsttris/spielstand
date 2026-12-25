@@ -653,3 +653,66 @@ async fn a_game_laufzeit_knows_is_not_absent() {
         hades.problem
     );
 }
+
+/// A game added to Laufzeit, or moved to another prefix there, while the agent runs.
+#[tokio::test]
+async fn what_laufzeit_changed_since_counts_when_a_session_ends_and_when_a_state_is_loaded() {
+    let s = server().await;
+    let (pc, old) = laufzeit_pc(&s, "desktop", "Games/Hades/prefix", &["steamuser"], false).await;
+    let save = |prefix: &Path| {
+        prefix
+            .join("drive_c/users/steamuser")
+            .join(IN_PROFILE)
+            .join("1.sav")
+    };
+    let write = |prefix: &Path, state: &str| {
+        std::fs::create_dir_all(save(prefix).parent().unwrap()).unwrap();
+        std::fs::write(save(prefix), state).unwrap();
+    };
+    write(&old, "run 1");
+    pc.agent.after_session(HADES, 60).await.unwrap();
+    let first = s.game(HADES).await["head"].as_str().unwrap().to_string();
+
+    // Played in the new one, the old one left where it was.
+    let new = pc.home.join("sd/Hades/prefix");
+    make_prefix(&new, &["steamuser"]);
+    laufzeit_config(&pc.home, &[(HADES, new.clone())]);
+    write(&new, "run 2");
+    pc.agent.after_session(HADES, 60).await.unwrap();
+    assert!(
+        common::server_contents(&s, HADES)
+            .await
+            .contains(&"run 2".to_string())
+    );
+
+    // And moved again; the place of a load is read anew, and so is what it replaces.
+    let newest = pc.home.join("ssd/Hades/prefix");
+    make_prefix(&newest, &["steamuser"]);
+    laufzeit_config(&pc.home, &[(HADES, newest.clone())]);
+    write(&newest, "run 3");
+    pc.agent.restore_version(HADES, &first).await.unwrap();
+    assert_eq!(std::fs::read_to_string(save(&newest)).unwrap(), "run 1");
+    assert_eq!(std::fs::read_to_string(save(&new)).unwrap(), "run 2");
+    assert!(
+        common::server_contents(&s, HADES)
+            .await
+            .contains(&"run 3".to_string())
+    );
+}
+
+/// Half a library, while Laufzeit writes it, takes no game's prefix away.
+#[tokio::test]
+async fn a_library_that_is_being_written_changes_nothing() {
+    let s = server().await;
+    let (pc, prefix) = laufzeit_pc(&s, "desktop", "Games/Hades/prefix", &["steamuser"], false).await;
+    let config = laufzeit_config(&pc.home, &[(HADES, prefix.clone())]);
+    std::fs::write(config, "{ \"prefixes\": [").unwrap();
+    let save = prefix
+        .join("drive_c/users/steamuser")
+        .join(IN_PROFILE)
+        .join("1.sav");
+    std::fs::create_dir_all(save.parent().unwrap()).unwrap();
+    std::fs::write(&save, "run 1").unwrap();
+    let outcome = pc.agent.after_session(HADES, 60).await.unwrap();
+    assert_eq!(outcome, Outcome::Uploaded);
+}

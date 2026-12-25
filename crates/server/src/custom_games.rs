@@ -3,6 +3,7 @@
 //! until it is taken over in the web UI: one device's token can never make the others back up
 //! files it chose.
 
+use chrono::{DateTime, Utc};
 use spielstand_core::custom;
 use spielstand_protocol::{CustomGame, CustomGameRow, ErrorCode, EventKind, refusals};
 
@@ -131,6 +132,7 @@ fn invalid(e: custom::Invalid) -> AppError {
         SwitchName => (ErrorCode::CustomSwitchName, None),
         NoPaths => (ErrorCode::CustomNoPaths, None),
         TooManyPaths => (ErrorCode::CustomTooManyPaths, None),
+        PathTooLong => (ErrorCode::CustomPathTooLong, None),
         NoAnchor(p) => (ErrorCode::CustomNoAnchor, Some(p)),
         TooBroad(p) => (ErrorCode::CustomTooBroad, Some(p)),
         Parent(p) => (ErrorCode::CustomParent, Some(p)),
@@ -164,15 +166,22 @@ pub async fn put(state: &AppState, by: By<'_>, game: &CustomGame) -> Result<Cust
     Ok(game)
 }
 
-/// Takes a device's proposal over for every device.
-pub async fn take_over(state: &AppState, name: &str) -> Result<(), AppError> {
-    let done = sqlx::query("UPDATE custom_games SET proposed_by = NULL, changed_at = ? WHERE name = ?")
-        .bind(db::now())
-        .bind(name)
-        .execute(&state.db)
-        .await?;
+/// Takes a device's proposal over for every device, if it still is the one the web UI showed
+/// (`changed_at`): the device may have changed its paths since, which nobody has looked at.
+pub async fn take_over(state: &AppState, name: &str, changed_at: DateTime<Utc>) -> Result<(), AppError> {
+    let done = sqlx::query(
+        "UPDATE custom_games SET proposed_by = NULL, changed_at = ? WHERE name = ? AND changed_at = ?",
+    )
+    .bind(db::now())
+    .bind(name)
+    .bind(db::ts(changed_at))
+    .execute(&state.db)
+    .await?;
     if done.rows_affected() == 0 {
-        return Err(AppError::NotFound);
+        return Err(match owner(state, name).await? {
+            Some(_) => AppError::refused(ErrorCode::StateChanged, refusals::PROPOSAL_CHANGED),
+            None => AppError::NotFound,
+        });
     }
     changed(state, By::Admin, name).await?;
     Ok(())

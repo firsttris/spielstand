@@ -75,7 +75,7 @@ async fn waits_for_choice(conn: &mut SqliteConnection, game: &str, version: &str
 
 /// `version` is `from` or has it among its ancestors, or a version with the same saves: two PCs can
 /// bring one state under two ids.
-async fn grew_from(conn: &mut SqliteConnection, version: &str, from: &str) -> anyhow::Result<bool> {
+pub async fn grew_from(conn: &mut SqliteConnection, version: &str, from: &str) -> anyhow::Result<bool> {
     let mut line = ancestors(conn, version).await?;
     line.push(version.to_string());
     if line.iter().any(|id| id == from) {

@@ -14,10 +14,7 @@ use ludusavi::{
     resource::config::ToggledPaths,
     scan::{ScanKind, layout::BackupLayout},
 };
-use spielstand_core::{
-    pack::{self, Source},
-    portable,
-};
+use spielstand_core::pack;
 use spielstand_protocol::{ImportReport, Trigger, VersionMeta};
 
 use crate::{
@@ -27,6 +24,8 @@ use crate::{
     leftovers,
     versions::{self, NewVersion},
 };
+
+mod places;
 
 pub const IMPORT_DEVICE: &str = "ludusavi-import";
 
@@ -51,24 +50,6 @@ struct ImportedBackup {
 struct ImportedGame {
     name: String,
     backups: Vec<ImportedBackup>,
-}
-
-/// `/home/<user>/…` and `/var/home/<user>/…` (Bazzite, Silverblue) become `<home>/…`.
-pub fn portable_original(original: &str) -> String {
-    portable::linux_home_to_portable(&original.replace('\\', "/"))
-}
-
-/// A save inside a Wine prefix becomes `<prefix>/drive_c/…`, with the prefix's own folder as
-/// the hint, the same form the agent uses; any other save is [`portable_original`].
-pub fn portable_import(original: &str) -> (String, Option<String>) {
-    let path = original.replace('\\', "/");
-    match portable::split_at_drive_c(&path) {
-        Some((prefix, rest)) => (
-            format!("{}/{}", portable::PREFIX, portable::normalize_profile(rest)),
-            Some(portable::linux_home_to_portable(prefix)),
-        ),
-        None => (portable::linux_home_to_portable(&path), None),
-    }
 }
 
 fn read_layout(dir: &Path) -> Vec<ImportedGame> {
@@ -136,6 +117,13 @@ fn materialize(file: &ImportedFile, target: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// A backup as a version: what is known about it, its package, and the files it lacks.
+struct Imported {
+    meta: VersionMeta,
+    package: PathBuf,
+    left_out: Vec<String>,
+}
+
 /// Stable ids, so importing the same folder twice adds nothing.
 fn version_id(game: &str, backup: &ImportedBackup) -> String {
     let tag = pack::sha256_hex(format!("{game}\0{}", backup.name).as_bytes());
@@ -147,22 +135,20 @@ fn pack_backup(
     backup: &ImportedBackup,
     parent: Option<String>,
     work: &Path,
-) -> anyhow::Result<(VersionMeta, PathBuf)> {
+) -> anyhow::Result<Imported> {
     let dir = tempfile::tempdir_in(work)?;
-    let mut sources = Vec::new();
-    let mut prefix = None;
+    let mut originals = Vec::new();
     for (n, file) in backup.files.iter().enumerate() {
-        let target = dir.path().join(format!("f{n}"));
-        materialize(file, &target)?;
-        let (portable, hint) = portable_import(&file.original);
-        prefix = prefix.or(hint);
-        sources.push(Source {
-            portable,
-            path: target,
+        let bytes = dir.path().join(format!("f{n}"));
+        materialize(file, &bytes)?;
+        originals.push(places::Original {
+            path: file.original.replace('\\', "/"),
+            bytes,
         });
     }
+    let placed = places::place(originals)?;
     let out = work.join(format!("{}.tar.zst", uuid::Uuid::new_v4()));
-    let packed = pack::pack(&sources, &out)?;
+    let packed = pack::pack(&placed.sources, &out)?;
     let meta = VersionMeta {
         title: None,
         merged_from: None,
@@ -177,9 +163,13 @@ fn pack_backup(
         blob_sha256: packed.blob_sha256,
         blob_size: packed.blob_size,
         files: packed.files,
-        prefix,
+        prefix: placed.prefix,
     };
-    Ok((meta, out))
+    Ok(Imported {
+        meta,
+        package: out,
+        left_out: placed.left_out,
+    })
 }
 
 pub async fn import_dir(state: &AppState, dir: &Path) -> anyhow::Result<ImportReport> {
@@ -217,11 +207,15 @@ pub async fn import_dir(state: &AppState, dir: &Path) -> anyhow::Result<ImportRe
             })
             .await?;
             match packed {
-                Ok((meta, blob)) => {
+                Ok(Imported {
+                    meta,
+                    package,
+                    left_out,
+                }) => {
                     let sha = meta.blob_sha256.clone();
                     leftovers::claim(&state.db, &sha).await?;
-                    blobs::store_file(&state.settings.blobs_dir(), &blob, &sha).await?;
-                    let _ = tokio::fs::remove_file(&blob).await;
+                    blobs::store_file(&state.settings.blobs_dir(), &package, &sha).await?;
+                    let _ = tokio::fs::remove_file(&package).await;
                     let label = backup.comment.clone().filter(|c| !c.trim().is_empty());
                     let new = NewVersion {
                         meta,
@@ -230,6 +224,8 @@ pub async fn import_dir(state: &AppState, dir: &Path) -> anyhow::Result<ImportRe
                     };
                     if versions::insert_external(state, new, false).await? {
                         added += 1;
+                        let of = |file| format!("{} / {}: {file}", game.name, backup.name);
+                        report.errors.extend(left_out.into_iter().map(of));
                     } else {
                         report.skipped += 1;
                     }
@@ -256,6 +252,36 @@ pub async fn import_dir(state: &AppState, dir: &Path) -> anyhow::Result<ImportRe
     Ok(report)
 }
 
+fn rclone_failed(stderr: &[u8]) -> AppError {
+    let stderr = String::from_utf8_lossy(stderr);
+    let said = stderr.trim();
+    AppError::refused_for(ErrorCode::ImportFailed, format!("rclone: {said}"), said)
+}
+
+/// Whether `source` is on a remote that is set up. rclone also takes one described in the source
+/// itself (<https://rclone.org/docs/#connection-strings>), and such a description can name a
+/// program to start: typed into the web UI, that must not be more than a place to read.
+async fn ensure_set_up(rclone: &str, source: &str) -> ApiResult<()> {
+    let out = tokio::process::Command::new(rclone)
+        .arg("listremotes")
+        .output()
+        .await?;
+    if !out.status.success() {
+        return Err(rclone_failed(&out.stderr));
+    }
+    let name = source.split(':').next();
+    let known = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .any(|line| line.strip_suffix(':') == name);
+    known.then_some(()).ok_or_else(|| {
+        AppError::refused_for(
+            ErrorCode::ImportSourceUnknown,
+            format!("{source} is neither a folder on the server nor on an rclone remote that is set up"),
+            source,
+        )
+    })
+}
+
 /// A local folder, or `remote:path` that rclone copies to the server first (read only).
 pub async fn import_source(state: &AppState, source: &str) -> ApiResult<ImportReport> {
     let source = source.trim();
@@ -263,58 +289,17 @@ pub async fn import_source(state: &AppState, source: &str) -> ApiResult<ImportRe
     if !is_remote {
         return Ok(import_dir(state, Path::new(source)).await?);
     }
-    let copies = state.settings.import_dir();
+    let (copies, rclone) = (state.settings.import_dir(), &state.settings.rclone);
     tokio::fs::create_dir_all(&copies).await?;
+    ensure_set_up(rclone, source).await?;
     // Goes away with everything in it however this ends.
     let target = tempfile::tempdir_in(copies)?;
-    let out = tokio::process::Command::new(&state.settings.rclone)
-        .args(["copy", source, &target.path().to_string_lossy()])
+    let out = tokio::process::Command::new(rclone)
+        .args(["copy", "--", source, &target.path().to_string_lossy()])
         .output()
         .await?;
     if !out.status.success() {
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        let said = stderr.trim();
-        return Err(AppError::refused_for(
-            ErrorCode::ImportFailed,
-            format!("rclone: {said}"),
-            said,
-        ));
+        return Err(rclone_failed(&out.stderr));
     }
     Ok(import_dir(state, target.path()).await?)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn home_paths_become_portable() {
-        assert_eq!(
-            portable_original("/home/tris/.config/G/s.dat"),
-            "<home>/.config/G/s.dat"
-        );
-        assert_eq!(
-            portable_original("/var/home/tris/.local/share/x"),
-            "<home>/.local/share/x"
-        );
-        assert_eq!(
-            portable_original("C:/Users/t/Documents/x"),
-            "C:/Users/t/Documents/x"
-        );
-    }
-
-    #[test]
-    fn saves_in_a_prefix_get_the_prefix_form_with_a_hint() {
-        assert_eq!(
-            portable_import("/home/tris/Games/Hades/prefix/drive_c/users/steamuser/AppData/x.sav"),
-            (
-                "<prefix>/drive_c/users/<user>/AppData/x.sav".to_string(),
-                Some("<home>/Games/Hades/prefix".to_string())
-            )
-        );
-        assert_eq!(
-            portable_import("/home/tris/.config/G/s.dat"),
-            ("<home>/.config/G/s.dat".to_string(), None)
-        );
-    }
 }

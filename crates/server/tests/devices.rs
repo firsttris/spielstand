@@ -136,3 +136,25 @@ async fn a_name_from_the_web_ui_survives_pairing_again() {
     s.pair_again("bazzite", previous).await;
     assert_eq!(names(&s).await, ["Wohnzimmer"]);
 }
+
+#[tokio::test]
+async fn a_pairing_code_says_which_device_was_paired_with_it() {
+    let s = start().await;
+    let (first, unused) = (s.pair_code().await, s.pair_code().await);
+    let paired = async |code: &str| s.detail(&format!("/api/pair-codes/{code}")).await["paired"].clone();
+    assert!(paired(&first).await.is_null());
+    let a = s.pair_with(&first, "bazzite", None).await;
+    assert_eq!(paired(&first).await, "bazzite");
+
+    // A device the page knows already counts as well, under the name it keeps.
+    let again = s.pair_code().await;
+    let previous = Some(spielstand_protocol::PreviousPairing {
+        device_id: a.device_id,
+        token: a.token,
+        keep_name: true,
+    });
+    s.pair_with(&again, "other", previous).await;
+    assert_eq!(paired(&again).await, "bazzite");
+    assert!(paired(&unused).await.is_null());
+    assert_eq!(s.detail("/api/pair-codes/AAA-AAA").await["code"], "notFound");
+}

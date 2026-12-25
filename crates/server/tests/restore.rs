@@ -185,6 +185,11 @@ async fn a_server_from_an_old_backup_is_told_that_the_mirror_has_a_newer_current
     row(&detail, &v2.id);
     let told = result.is_err_and(|e| e.to_string().contains(&v2.id));
     assert!(told || detail["head"] == v2.id, "silently stays at the old state");
+    assert_eq!(
+        row(&detail, &v2.id)["pinned"],
+        true,
+        "retention waits for the choice"
+    );
 }
 
 #[tokio::test]
@@ -252,4 +257,48 @@ async fn a_version_removed_for_good_still_connects_its_neighbours_after_a_restor
     m.restore(&fresh).await.unwrap();
     let mut db = fresh.state.db.acquire().await.unwrap();
     assert_eq!(known::ancestors(&mut db, &v3.id).await.unwrap(), [v2.id, v1.id]);
+}
+
+/// The server's data is a backup from before the marks were set: they are only in the mirror.
+#[tokio::test]
+async fn marks_newer_than_the_backup_come_back_and_keep_their_versions() {
+    let (s, a, m, v1, v2) = mirrored().await;
+    let v3 = save(&s, &a, GAME, "three", Some(&v2.id)).await;
+    m.sync(&s).await.unwrap();
+    patch(&s, &v2.id, json!({ "label": "mine" })).await;
+    let old = backup_of(&s).await;
+    for (id, expired) in [(&v1.id, "2020-01-01T00:00:00Z"), (&v3.id, "2020-01-01T00:00:00Z")] {
+        sqlx::query("UPDATE versions SET deleted_at = ? WHERE id = ?")
+            .bind(expired)
+            .bind(id)
+            .execute(&old.state.db)
+            .await
+            .unwrap();
+    }
+    // As long as nothing here holds it, only the mirror knows that `v3` is the current state.
+    sqlx::query("UPDATE games SET head = NULL")
+        .execute(&old.state.db)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM device_bases")
+        .execute(&old.state.db)
+        .await
+        .unwrap();
+    patch(&s, &v1.id, json!({ "pinned": true, "label": "before the boss" })).await;
+    patch(&s, &v2.id, json!({ "label": "theirs" })).await;
+    m.sync(&s).await.unwrap();
+
+    assert_eq!(m.restore(&old).await.unwrap(), 0);
+    assert_eq!(gc::purge(&old.state).await.unwrap(), 0);
+    let detail = old.detail(DETAIL).await;
+    assert_eq!(detail["head"], v3.id);
+    row(&detail, &v3.id);
+    assert_eq!(row(&detail, &v1.id)["pinned"], true);
+    assert_eq!(row(&detail, &v1.id)["label"], "before the boss");
+    assert_eq!(row(&detail, &v2.id)["label"], "mine", "what was set here stays");
+    // The next round writes them back to the mirror as they are now.
+    m.sync(&old).await.unwrap();
+    let fresh = start().await;
+    m.restore(&fresh).await.unwrap();
+    assert_eq!(row(&fresh.detail(DETAIL).await, &v1.id)["pinned"], true);
 }

@@ -12,7 +12,7 @@ use spielstand_core::portable::Anchors;
 use spielstand_protocol::GameProblem;
 
 use super::{Install, Place, Xdg, files_in, games, installs, is_any_save_dir, name, place, real, title_id};
-use crate::engine::{Scanner, normalize_title};
+use crate::engine::{Scanner, UsedNames, normalize_title};
 
 pub struct WithEmulators {
     inner: Arc<dyn Scanner>,
@@ -131,6 +131,18 @@ impl Scanner for WithEmulators {
 
     fn set_custom_games(&self, games: &[spielstand_protocol::CustomGame]) {
         self.inner.set_custom_games(games);
+    }
+
+    fn use_names(&self, used: UsedNames) -> bool {
+        self.inner.use_names(used)
+    }
+
+    fn goes_by(&self, name: &str) -> String {
+        self.inner.goes_by(name)
+    }
+
+    fn lists_saves(&self, game: &str) -> bool {
+        title_id(game).is_some() || self.inner.lists_saves(game)
     }
 
     fn is_shortcut(&self, game: &str) -> bool {

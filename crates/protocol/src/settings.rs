@@ -66,6 +66,13 @@ shared! {
         pub changed_at: DateTime<Utc>,
     }
 
+    /// Takes over the proposal the page showed: `changed_at` of its [`CustomGameRow`].
+    #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    pub struct TakeOverRequest {
+        pub changed_at: DateTime<Utc>,
+    }
+
     /// A device asks for one game to be only backed up (the safe direction; syncing again is
     /// switched on in the web UI).
     #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -200,6 +207,11 @@ shared! {
         pub lost_at: Option<DateTime<Utc>>,
         pub found_version: String,
         pub created_at: DateTime<Utc>,
+        /// The current state is the lost one or was played on from it, by all the server knows: also
+        /// through versions in the trash and removed ones, which the page does not have.
+        pub head_builds_on_lost: bool,
+        /// The other way round: the lost state only moves the current one forward.
+        pub lost_builds_on_head: bool,
     }
 
     /// One device's view of a game, for the game page.

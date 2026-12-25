@@ -23,6 +23,7 @@ export function ConfirmButton({
   onConfirm: () => void;
   disabled?: boolean;
   className?: string;
+  "aria-describedby"?: string;
   children: React.ReactNode;
 } & VariantProps<typeof buttonVariants>) {
   const questionId = useId();

@@ -43,7 +43,7 @@ ludusavi = { version = "=0.31.0", default-features = false }
 zip = { version = "9.0", default-features = false, features = ["deflate", "bzip2", "zstd"] }
 async-trait = "0.1"
 time = "0.3"
-reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "stream"] }
 
 [dev-dependencies]
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }

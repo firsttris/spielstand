@@ -6,7 +6,7 @@ mod common;
 use common::{TestServer, seen, start, version};
 use reqwest::Method;
 use serde_json::{Value, json};
-use spielstand_protocol::refusals;
+use spielstand_protocol::{paths, refusals};
 
 const GAME: &str = "Elden Ring";
 const GAME_PATH: &str = "/api/games/Elden%20Ring";
@@ -63,4 +63,28 @@ async fn general_refusals_have_a_code_too() {
         body,
         json!({ "error": "unauthorized", "code": "unauthorized", "detail": null })
     );
+}
+
+/// The agent forgets a report that is answered 400: only one that can never be right may be.
+#[tokio::test]
+async fn an_overwrite_the_server_cannot_store_now_is_no_fault_of_the_report() {
+    let s = start().await;
+    let a = s.pair("desktop").await;
+    let (v1, blob) = version(s.dir.path(), GAME, "one", None);
+    s.upload_ok(&a, &v1, &blob).await;
+    let (v2, blob) = version(s.dir.path(), GAME, "two", Some(&v1.id));
+    s.upload_ok(&a, &v2, &blob).await;
+    let report = async |game: &str, lost: &str| {
+        let body = json!({ "game": game, "lost": lost, "found": v1.id });
+        let req = s.agent(&a, Method::POST, paths::OVERWRITES).json(&body);
+        req.send().await.unwrap().status().as_u16()
+    };
+    assert_eq!(report(GAME, "20200101T000000000Z-000000000000").await, 400);
+    assert_eq!(report("Hades", &v2.id).await, 400);
+
+    let db = |sql: &'static str| sqlx::query(sql).execute(&s.state.db);
+    db("ALTER TABLE alerts RENAME TO away").await.unwrap();
+    assert_eq!(report(GAME, &v2.id).await, 500);
+    db("ALTER TABLE away RENAME TO alerts").await.unwrap();
+    assert_eq!(report(GAME, &v2.id).await, 200);
 }

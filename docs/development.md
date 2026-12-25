@@ -55,6 +55,8 @@ docker/       the image: server, agent binaries, rclone
   appears).
   `outbox.rs` sends what waits: a flow only its own game's versions (it holds that game's lock), the
   service all of them, and a failure ends the turn of its game, not of the others.
+  `kept.rs` notes what each package in the cache holds, and puts one back into the outbox, set aside, when
+  the server never had it although a version was played on it here (a rebuilt server).
   `client/transfer.rs` moves packages and gives up when nothing moves, not after a total time.
   `expiry.rs` removes old packages and trash, `held_back.rs` checks a first load for other sync
   programs, `conflicts.rs` announces a conflict once. `connection.rs` is the live connection: it
@@ -94,6 +96,8 @@ docker/       the image: server, agent binaries, rclone
   against its manifest. Only an upload that is wrong itself is a 4xx, after which the agent packs the
   saves again; trouble of the server (a full disk) is a 5xx, and the agent sends the same package later. Validation streams file contents, caps decoder history at 64 MiB and
   runs at most two checks at once. Stored versions are not revalidated.
+- **Pairing** (`routes/agent.rs`, `web/src/components/pair-dialog.tsx`): the server notes which device used
+  a code, and the dialog asks about the code it shows, so it also sees a PC that pairs again.
 - **Leftovers** (`server/src/leftovers.rs`): a package is stored before its version, so an upload cut
   off in between leaves one no version names. The hourly sweep notes such packages in
   `unused_packages` and removes one only after 30 days on that list, so a database that is an older
@@ -142,7 +146,8 @@ docker/       the image: server, agent binaries, rclone
 - **Custom games** (`core/src/custom.rs` checks the paths, `server/src/custom_games.rs` stores them):
   a device's proposal goes only into that device's `AgentSettings` and is backed up only there until
   the web UI takes it over; a device proposes only names nobody knows yet (`custom_games::is_new`),
-  so its versions reach no other device. `disk.rs` and `write.rs` never read or write a file in the folders for
+  so its versions reach no other device. Taking over sends back the `changedAt` the page showed, so a proposal
+  changed since is refused. `disk.rs` and `write.rs` never read or write a file in the folders for
   keys and passwords (`custom::is_protected_file`), whatever path or version names it. The agent adds them to Ludusavi's manifest (`Scanner::set_custom_games`).
 - **The command line** for people and assistants: `agent/src/inspect.rs` (what `games` and
   `explain` show), `custom.rs` (try out, propose), `choices.rs` (prefix, back up only), `text/` (the
@@ -161,7 +166,10 @@ docker/       the image: server, agent binaries, rclone
   (`components/app-switches.tsx`, `lib/theme.ts`) and the status box, built like Haul's and Namarr's; the login card has the same head.
 - **Ludusavi** is used as a library, pinned to one version (`ludusavi = "=0.31.0"`), behind the
   `Scanner` trait in `agent/src/engine.rs` with tests against the real crate; `engine/manifest.rs`
-  says when its manifest is downloaded.
+  says when its manifest is downloaded, `engine/names.rs` which name a renamed game goes by (`names.rs`
+  tells it the names in use). `lookup.rs` finds a game's files; `lookup/on_the_way.rs` says
+  what it cannot see (an unreadable folder, a name that is not Unicode), which is an error and never
+  "no saves".
 
 The types in `web/src/bindings` are generated:
 

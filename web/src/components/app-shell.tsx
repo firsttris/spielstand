@@ -16,6 +16,7 @@ import { ErrorNote } from "@/components/ui/error-note";
 import { Dot } from "@/components/ui/misc";
 import { api } from "@/lib/api";
 import { followChanges, live } from "@/lib/live";
+import { mirrorLine } from "@/lib/status-line";
 import { cn } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
 
@@ -90,8 +91,7 @@ function StatusBox() {
           </span>
           <span className="text-xs text-muted-foreground">
             {m.nav_agents_online({ online: o.devicesOnline, total: o.devices })}
-            {o.mirror.enabled &&
-              ` · ${o.mirror.pending === 0 ? m.mirror_current() : m.mirror_pending({ n: o.mirror.pending })}`}
+            {o.mirror.enabled && ` · ${mirrorLine(o.mirror)}`}
           </span>
         </>
       )}

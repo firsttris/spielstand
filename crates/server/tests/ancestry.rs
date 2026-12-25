@@ -145,6 +145,38 @@ async fn an_alert_settles_across_a_removed_version() {
     assert_eq!(alerts(&s.detail(DETAIL).await), []);
 }
 
+/// The page lacks the versions that are gone, so the server says what builds on what.
+#[tokio::test]
+async fn an_alert_says_that_the_current_state_grew_from_the_lost_one_across_a_removed_version() {
+    let s = start().await;
+    let (a, deck) = (s.pair("desktop").await, s.pair("deck").await);
+    let v = chain(&s, &a, &["one", "two", "three", "four"]).await;
+    let report = json!({ "game": GAME, "lost": v[1].id, "found": v[0].id });
+    let sent = s
+        .agent(&deck, Method::POST, paths::OVERWRITES)
+        .json(&report)
+        .send()
+        .await
+        .unwrap();
+    assert!(sent.status().is_success());
+    let built_on = || async {
+        let alert = s.detail(DETAIL).await["alerts"][0].clone();
+        (
+            alert["headBuildsOnLost"] == true,
+            alert["lostBuildsOnHead"] == true,
+        )
+    };
+    assert_eq!(built_on().await, (true, false));
+    purge(&s, &v[2].id).await;
+    assert_eq!(built_on().await, (true, false));
+    sqlx::query("UPDATE games SET head = ?")
+        .bind(&v[0].id)
+        .execute(&s.state.db)
+        .await
+        .unwrap();
+    assert_eq!(built_on().await, (false, true));
+}
+
 #[tokio::test]
 async fn an_older_save_uploaded_without_asking_is_kept_but_does_not_become_the_current_state() {
     let s = start().await;

@@ -26,3 +26,5 @@ cc 74ca8066b08c7fde4f91011896265071499fc9d2405f004b9d02375fb1bb1088 # shrinks to
 cc b486aaf95f58a39b79c6542efc3d847602685802f4b1abb484c1b7cb66d220a2 # shrinks to (mode, n, in_step, ops) = (Sync, 3, true, [Mirror, Rebuild, Play(0, Mine, 0, false), Retention(false)])
 cc dd5c25713ca605512483c8bb3a34ad6cd5329cfff5d36b90c6ddd2e82fb0e8ed # shrinks to a power cut while a load cut off before is settled, on a PC with a state the rebuilt server lost
 cc a47b8ac963c8d4a677ec914a16bd4962140ef3967a52995ba1403309c35040b9 # shrinks to (mode, n, in_step, ops) = (Sync, 2, false, [PowerCut(1, 0, Service, Some([false, false])), Play(0, Mine, 0, false), Retention(false), PutBackAway(1, 3)])
+cc 55f5954fb823b6aae9c3d708cb23ce244dba752cc8070183a82c2a330668f918 # shrinks to a base the rebuilt server never had, put back while another state was there and played on offline
+cc 341c6f7e114f7a308aeda4e4ba04329a2bf0e77c8c4a9aff625c7ca04e4640be # shrinks to a load cut off twice before it was settled, then a rebuilt server that never had what it brought

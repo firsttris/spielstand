@@ -1,6 +1,6 @@
 //! Answers about custom games, choices and what the server refuses.
 
-use spielstand_core::custom::{Invalid, MAX_BYTES, MAX_FILES, MAX_PATHS, TooMuch};
+use spielstand_core::custom::{Invalid, MAX_BYTES, MAX_FILES, MAX_PATH_BYTES, MAX_PATHS, TooMuch};
 use spielstand_protocol::{CustomGame, refusals};
 
 use super::{bytes, count, files};
@@ -69,6 +69,10 @@ fn invalid(e: &Invalid) -> String {
         .into(),
         Invalid::NoPaths => pick("Es fehlt ein Pfad (--path).", "A path is missing (--path).").into(),
         Invalid::TooManyPaths => say!("Höchstens {MAX_PATHS} Pfade.", "At most {MAX_PATHS} paths."),
+        Invalid::PathTooLong => say!(
+            "Ein Pfad hat höchstens {MAX_PATH_BYTES} Zeichen.",
+            "A path has at most {MAX_PATH_BYTES} characters."
+        ),
         Invalid::NoAnchor(p) => say!(
             "{p}: Ein Pfad beginnt mit einem Platzhalter wie <home>, <xdgData> oder <winAppData>.",
             "{p}: a path begins with a placeholder such as <home>, <xdgData> or <winAppData>."
@@ -100,6 +104,10 @@ pub fn refusal(r: &Refusal) -> String {
              anyway.",
         )
         .into(),
+        Refusal::Unreadable(why) => say!(
+            "Was die Pfade treffen, lässt sich nicht lesen: {why}",
+            "What the paths match cannot be read: {why}"
+        ),
         Refusal::TooMuch(TooMuch::Files(n)) => say!(
             "{n} Dateien sind zu viele (höchstens {MAX_FILES}); der Pfad fasst mehr als Spielstände.",
             "{n} files are too many (at most {MAX_FILES}); the path catches more than saves."

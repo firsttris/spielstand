@@ -49,6 +49,21 @@ const version = (id: string, isHead: boolean, files = [file(`<home>/${id}`)], on
   onDevices,
 });
 
+/** Each PC as the server lists it, holding the version that names it. */
+const locations = (versions: ReturnType<typeof version>[]) =>
+  versions.flatMap((v) =>
+    v.onDevices.map((name) => location(name, { version: v.meta.id, isCurrent: v.isHead })),
+  );
+const location = (name: string, more: object = {}) => ({
+  deviceId: `id-${name}`,
+  deviceName: name,
+  online: true,
+  version: null,
+  isCurrent: false,
+  report: null,
+  ...more,
+});
+
 const game = (versions: ReturnType<typeof version>[], more: object = {}) => ({
   id: "G",
   title: null,
@@ -58,7 +73,7 @@ const game = (versions: ReturnType<typeof version>[], more: object = {}) => ({
   playingOn: null,
   mode: "backup",
   modeIsDefault: false,
-  locations: [],
+  locations: locations(versions),
   alerts: [],
   openBranches: [],
   conflictView: null,
@@ -315,6 +330,8 @@ describe("a PC that plays the game", () => {
       deviceName: "Deck",
       lostVersion: "v2",
       lostAt: null,
+      headBuildsOnLost: false,
+      lostBuildsOnHead: true,
     };
     server.game = game(versions, { alerts: [alert] });
     server.devices = [pc("Desk"), pc("Deck", { playing: "G" })];
@@ -350,7 +367,7 @@ describe("what loading does to the files", () => {
 
   it("lists the changed files and folds the unchanged ones into one line", async () => {
     server.game = game([
-      version("v2", true, [...unchanged, file("<home>/slot", "new")]),
+      version("v2", true, [...unchanged, file("<home>/slot", "new")], ["Desk"]),
       version("v1", false, [...unchanged, file("<home>/slot", "old")]),
     ]);
     server.devices = [pc("Desk")];
@@ -362,8 +379,42 @@ describe("what loading does to the files", () => {
     expect(folded?.contains(screen.getByTitle("<home>/slot"))).toBe(false);
   });
 
-  it("says so when nothing changes", async () => {
+  const nothingKnown = /Welcher Stand auf Desk liegt|Which state Desk has/;
+  const report = (more: object) => ({ report: { location: null, problem: null, absent: false, ...more } });
+
+  it("adds every file on a PC without a save", async () => {
+    server.game = game([version("v2", true, [file("a")]), version("v1", false, [file("a")])], {
+      locations: [location("Desk")],
+    });
+    server.devices = [pc("Desk")];
+    await open();
+    expect(screen.queryByText(/bleibt gleich|stays the same/)).toBeNull();
+    expect(screen.getByTitle("a").closest("li")?.textContent).toMatch(/neu|new|added/i);
+    expect(screen.queryByText(nothingKnown)).toBeNull();
+  });
+
+  it.each([
+    ["a save that was never synced", report({ location: "/home/t/saves" })],
+    ["a problem with its save", report({ problem: { kind: "backupFailed", message: "locked" } })],
+  ])("is unknown on a PC with %s", async (_, more) => {
+    server.game = game([version("v2", true, [file("a")]), version("v1", false, [file("a")])], {
+      locations: [location("Desk", more)],
+    });
+    server.devices = [pc("Desk")];
+    await open();
+    expect(screen.getByText(nothingKnown)).toBeTruthy();
+    expect(screen.queryByTitle("a")).toBeNull();
+  });
+
+  it("compares with the current state while no PC is chosen", async () => {
     server.game = game([version("v2", true, [file("a")]), version("v1", false, [file("a")])]);
+    server.devices = [];
+    await open();
+    expect(screen.getByText(/bleibt gleich|stays the same/)).toBeTruthy();
+  });
+
+  it("says so when nothing changes", async () => {
+    server.game = game([version("v2", true, [file("a")], ["Desk"]), version("v1", false, [file("a")])]);
     server.devices = [pc("Desk")];
     await open();
     expect(screen.getByText(/1 (Datei bleibt gleich|file stays the same)/)).toBeTruthy();
@@ -386,7 +437,7 @@ describe("what loading does to the files", () => {
   });
 
   it("claims nothing about the files until both lists are there", async () => {
-    server.game = game([version("v2", true, [file("a")]), version("v1", false, [file("a")])]);
+    server.game = game([version("v2", true, [file("a")], ["Desk"]), version("v1", false, [file("a")])]);
     server.devices = [pc("Desk")];
     server.filesDown = true;
     await open();
@@ -403,7 +454,10 @@ describe("what loading does to the files", () => {
   // its id and gets a new content hash.
   it("compares the lists as the server has them after it rewrote their paths", async () => {
     const saved = (path: string, hash: string) => {
-      const [v2, v1] = [version("v2", true, [file(path, "s")]), version("v1", false, [file(path, "s")])];
+      const [v2, v1] = [
+        version("v2", true, [file(path, "s")], ["Desk"]),
+        version("v1", false, [file(path, "s")]),
+      ];
       return game([v2, v1].map((v) => ({ ...v, meta: { ...v.meta, contentHash: hash } })));
     };
     server.game = saved("/var/home/ann/slot", "old");
@@ -417,7 +471,8 @@ describe("what loading does to the files", () => {
   });
 
   it("keeps the unfolded unchanged files open when another PC uploads", async () => {
-    const saved = (id: string, isHead: boolean) => version(id, isHead, [file("a"), file("b", id)]);
+    const saved = (id: string, isHead: boolean) =>
+      version(id, isHead, [file("a"), file("b", id)], isHead ? ["Desk"] : []);
     const folded = () => screen.getByText(/1 (Datei bleibt gleich|file stays the same)/).closest("details");
     server.game = game([saved("v2", true), saved("v1", false)]);
     server.devices = [pc("Desk")];

@@ -192,3 +192,27 @@ async fn many_first_setups_at_once_are_slowed_down() {
     assert_eq!(count(200), 1, "{statuses:?}");
     assert!(count(429) >= 1, "{statuses:?}");
 }
+
+/// Every address in 127.0.0.0/8 is this machine (on Linux).
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn one_that_guesses_does_not_lock_the_others_out() {
+    let s = start().await;
+    let login = async |from: &str, password: &str, forwarded: usize| {
+        let http = reqwest::Client::builder()
+            .local_address(from.parse::<std::net::IpAddr>().unwrap())
+            .build()
+            .unwrap();
+        let req = http
+            .post(format!("{}/api/login", s.url))
+            .header("x-forwarded-for", format!("10.0.0.{forwarded}"))
+            .json(&json!({ "password": password }));
+        req.send().await.unwrap().status().as_u16()
+    };
+    let guesses = (0..15).map(|n| login("127.0.0.2", "a guess", n));
+    let answers = futures::future::join_all(guesses).await;
+    let refused = answers.iter().filter(|status| **status == 429).count();
+    assert_eq!(refused, 5, "whatever address it claims to be: {answers:?}");
+    assert_eq!(login("127.0.0.3", PASSWORD, 0).await, 200);
+    assert_eq!(login("127.0.0.2", PASSWORD, 0).await, 429);
+}

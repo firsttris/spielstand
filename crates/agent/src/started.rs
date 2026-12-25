@@ -52,9 +52,10 @@ pub fn notice(game: &str, start: &Start<'_>) -> Option<Notice> {
 impl Agent {
     /// The service saw `game` start: says what the person should know, as a notification.
     pub async fn game_started(&self, game: &str) {
-        let Ok(heads) = self.client.heads().await else {
+        let Ok(heads) = self.heads().await else {
             return;
         };
+        let game = &self.scanner.goes_by(game);
         let base = self.store.base(game).await.ok().flatten();
         let pending = self.store.pending().await.unwrap_or_default();
         let start = Start {

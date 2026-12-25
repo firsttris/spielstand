@@ -36,6 +36,8 @@ enum Try {
     Arrived(UploadStatus),
     /// Out of the outbox without arriving: its game's later versions point to its parent now.
     Dropped,
+    /// Not tried yet: the version it was played on waits now too (see `kept`).
+    Joined,
 }
 
 impl Agent {
@@ -74,8 +76,8 @@ impl Agent {
             }
             match self.send_one(&pending).await {
                 Ok(Try::Arrived(status)) => sent.done.push((pending.meta, status)),
-                // Read anew: the waiting versions of that game point to its parent now.
-                Ok(Try::Dropped) => queue = self.store.pending().await?.into_iter(),
+                // Read anew: the waiting versions of that game point to its parent now, or are more.
+                Ok(Try::Dropped | Try::Joined) => queue = self.store.pending().await?.into_iter(),
                 Err(e) => {
                     tracing::warn!(version = pending.meta.id, "{game}: not uploaded: {e:#}");
                     let gone = self.server_is_gone(&e).await;
@@ -101,6 +103,13 @@ impl Agent {
     }
 
     async fn send_one(&self, pending: &Pending) -> anyhow::Result<Try> {
+        // Asked before the server has this one: from then on it knows the parent by name. Sent after it,
+        // so that this one finds its place in the history as if the parent were lost for good.
+        if let Some(parent) = &pending.meta.parent
+            && self.send_if_lost(&pending.meta.game, parent).await?
+        {
+            return Ok(Try::Joined);
+        }
         let _uploading = self.status.busy(Work::Upload(pending.meta.game.clone()));
         let Some(package) = self.package_to_send(pending)? else {
             // The row was kept but not the file (a power cut), or somebody removed it. The disk
@@ -131,6 +140,7 @@ impl Agent {
         // Kept from now on, however long it waited here.
         expiry::keep(&pending.blob);
         let _ = tokio::fs::rename(&pending.blob, self.cached(&pending.meta.id)).await;
+        self.note_kept(&pending.meta);
         self.arrived(&pending.meta, set_aside, outcome.head.as_deref())
             .await?;
         Ok(Try::Arrived(outcome.status))

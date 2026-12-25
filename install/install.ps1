@@ -51,11 +51,16 @@ function Install-Spielstand([string]$Code) {
     }
     # Windows does not replace a program that runs (a game may be running through it), but
     # renames it; the old one goes with the next update.
+    $old = Join-Path $binDir "spielstand-agent.old-$([guid]::NewGuid()).exe"
     if (Test-Path $bin) {
       Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $binDir "spielstand-agent.old*.exe")
-      Move-Item $bin (Join-Path $binDir "spielstand-agent.old-$([guid]::NewGuid()).exe")
+      Move-Item $bin $old
     }
-    Move-Item $new $bin
+    # A virus scanner may hold the new file: the old agent goes back to its place then.
+    try { Move-Item $new $bin } catch {
+      if (Test-Path $old) { Move-Item $old $bin }
+      throw
+    }
   } finally {
     if (Test-Path $new) { Remove-Item -Force $new }
   }

@@ -27,6 +27,7 @@ use crate::{
     framing,
     importer::IMPORT_DEVICE,
     keep_both, known, modes, presence, reports,
+    throttle::Peer,
     versions::{self, NewVersion},
 };
 
@@ -70,9 +71,7 @@ async fn overwritten(
     agent: Agent,
     Json(req): Json<OverwriteReport>,
 ) -> ApiResult<()> {
-    alerts::record(&state, &agent.device_id, &req)
-        .await
-        .map_err(|e| AppError::BadRequest(format!("{e:#}")))
+    alerts::record(&state, &agent.device_id, &req).await
 }
 
 async fn settings(State(state): State<AppState>, agent: Agent) -> ApiResult<Json<AgentSettings>> {
@@ -131,11 +130,15 @@ async fn own_prefix(
     Ok(Json(modes::agent_settings(&state, &agent.device_id).await?))
 }
 
-async fn pair(State(state): State<AppState>, Json(req): Json<PairRequest>) -> ApiResult<Json<PairResponse>> {
+async fn pair(
+    State(state): State<AppState>,
+    peer: Peer,
+    Json(req): Json<PairRequest>,
+) -> ApiResult<Json<PairResponse>> {
     let code = req.code.trim().to_uppercase();
     let attempt = state
         .pairings
-        .attempt(std::time::Instant::now())
+        .attempt(peer, std::time::Instant::now())
         .ok_or(AppError::TooManyAttempts)?;
     let used = sqlx::query(
         "UPDATE pair_codes SET used_at = ? WHERE code = ? AND used_at IS NULL AND expires_at > ?",
@@ -159,6 +162,12 @@ async fn pair(State(state): State<AppState>, Json(req): Json<PairRequest>) -> Ap
         Some(id) => id,
         None => add_device(&state, &req, &name, &token).await?,
     };
+    // Only now: the page that shows the code takes this for a device that is there.
+    sqlx::query("UPDATE pair_codes SET device = ? WHERE code = ?")
+        .bind(&device_id)
+        .bind(&code)
+        .execute(&state.db)
+        .await?;
     db::event(&state.db, Some(&device_id), None, EventKind::Paired).await?;
     Ok(Json(PairResponse { device_id, token }))
 }

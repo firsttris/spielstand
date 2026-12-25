@@ -14,6 +14,8 @@ import decky
 SYNC_SECONDS = 1800
 ANSWER_SECONDS = 600
 STATUS_SECONDS = 30
+# The exit code of the agent's command line for an option it does not know: it did nothing.
+UNKNOWN_OPTION = 2
 
 
 def agent_path(home: str) -> str:
@@ -59,6 +61,8 @@ async def run(home: str, lang: str, args: list, seconds: float) -> dict:
         await talk
         return {"ok": False, "problem": "timeout", "text": ""}
     out, err = (part.decode("utf-8", "replace").strip() for part in talk.result())
+    if process.returncode == UNKNOWN_OPTION:
+        return {"ok": False, "problem": "old", "text": ""}
     if process.returncode != 0:
         return {"ok": False, "problem": "failed", "text": err or out}
     return {"ok": True, "problem": None, "text": out}
@@ -81,7 +85,12 @@ class Plugin:
     async def sync(self, lang: str) -> dict:
         return await run(decky.DECKY_USER_HOME, lang, ["sync"], SYNC_SECONDS)
 
-    async def answer(self, lang: str, game: str, keep: str) -> dict:
+    async def answer(self, lang: str, game: str, keep: str, seen: str) -> dict:
+        """`seen` is the other state the page showed. If another PC has uploaded since, the agent
+        refuses, and one from before `--seen` is called old: it would answer about a state that
+        nobody has looked at.
+        """
         if keep not in ("mine", "theirs"):
             return {"ok": False, "problem": "failed", "text": keep}
-        return await run(decky.DECKY_USER_HOME, lang, ["conflict", "--", game, keep], ANSWER_SECONDS)
+        args = ["conflict", f"--seen={seen}", "--", game, keep]
+        return await run(decky.DECKY_USER_HOME, lang, args, ANSWER_SECONDS)

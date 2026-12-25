@@ -6,7 +6,7 @@ use axum::{
     extract::{Path, State},
     routing::{delete, get, post},
 };
-use spielstand_protocol::{CustomGame, CustomGameRow};
+use spielstand_protocol::{CustomGame, CustomGameRow, TakeOverRequest};
 
 use crate::{
     app::AppState,
@@ -34,8 +34,13 @@ async fn put(
     Ok(Json(custom_games::put(&state, By::Admin, &game).await?))
 }
 
-async fn take_over(State(state): State<AppState>, _admin: Admin, Path(name): Path<String>) -> ApiResult<()> {
-    custom_games::take_over(&state, &name).await
+async fn take_over(
+    State(state): State<AppState>,
+    _admin: Admin,
+    Path(name): Path<String>,
+    Json(req): Json<TakeOverRequest>,
+) -> ApiResult<()> {
+    custom_games::take_over(&state, &name, req.changed_at).await
 }
 
 async fn remove(State(state): State<AppState>, _admin: Admin, Path(name): Path<String>) -> ApiResult<()> {

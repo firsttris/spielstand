@@ -5,6 +5,10 @@
 
 use spielstand_protocol::CustomGame;
 
+mod glob;
+pub use glob::glob_matches;
+use glob::may_match;
+
 /// The placeholders a path may start with (Ludusavi's `src/resource/manifest.rs`,
 /// `placeholder`). `<storeUserId>` and `<osUserName>` may appear further in.
 const ANCHORS: &[&str] = &[
@@ -67,6 +71,9 @@ fn home_relative(anchor: &str) -> Option<&'static [&'static str]> {
 }
 
 pub const MAX_PATHS: usize = 32;
+/// Far above any save's path. A pattern is compared with every protected place, and that takes
+/// longer the longer it is.
+pub const MAX_PATH_BYTES: usize = 1024;
 /// What one custom game may hold on a device; more is a path that caught too much.
 pub const MAX_FILES: usize = 10_000;
 pub const MAX_BYTES: u64 = 1 << 30;
@@ -81,6 +88,8 @@ pub enum Invalid {
     NoPaths,
     #[error("more than {MAX_PATHS} paths")]
     TooManyPaths,
+    #[error("a path is longer than {MAX_PATH_BYTES} bytes")]
+    PathTooLong,
     #[error("{0}: a path starts with a placeholder such as <home> or <winAppData>")]
     NoAnchor(String),
     #[error("{0}: the first folder after the placeholder has to be named, not a pattern")]
@@ -103,58 +112,6 @@ pub enum TooMuch {
 
 fn is_pattern(part: &str) -> bool {
     part.contains(['*', '?', '[', ']', '{', '}', '<'])
-}
-
-/// `pattern` with placeholders as `*` and character classes as `?`, in lower case.
-fn simple_glob(pattern: &str) -> String {
-    let mut out = String::new();
-    let mut chars = pattern.chars();
-    while let Some(c) = chars.next() {
-        match c {
-            '<' => {
-                chars.by_ref().find(|c| *c == '>');
-                out.push('*');
-            }
-            '[' => {
-                chars.by_ref().find(|c| *c == ']');
-                out.push('?');
-            }
-            c => out.extend(c.to_lowercase()),
-        }
-    }
-    out
-}
-
-/// `{a,b}` alternatives, one level deep.
-fn alternatives(pattern: &str) -> Vec<String> {
-    match (pattern.find('{'), pattern.find('}')) {
-        (Some(open), Some(close)) if open < close => pattern[open + 1..close]
-            .split(',')
-            .map(|alt| format!("{}{alt}{}", &pattern[..open], &pattern[close + 1..]))
-            .collect(),
-        _ => vec![pattern.to_string()],
-    }
-}
-
-fn glob_matches(pattern: &[char], name: &[char]) -> bool {
-    match (pattern.first(), name.first()) {
-        (None, None) => true,
-        (Some('*'), _) => {
-            glob_matches(&pattern[1..], name) || (!name.is_empty() && glob_matches(pattern, &name[1..]))
-        }
-        (Some('?'), Some(_)) => glob_matches(&pattern[1..], &name[1..]),
-        (Some(p), Some(n)) if p == n => glob_matches(&pattern[1..], &name[1..]),
-        _ => false,
-    }
-}
-
-/// Whether one path segment (a name, a glob or a placeholder) could be `name`.
-fn may_match(segment: &str, name: &str) -> bool {
-    let name: Vec<char> = name.to_lowercase().chars().collect();
-    alternatives(segment).iter().any(|alt| {
-        let glob: Vec<char> = simple_glob(alt).chars().collect();
-        glob_matches(&glob, &name)
-    })
 }
 
 /// Whether a path of these segments could be `place`, lie inside it or hold it.
@@ -189,6 +146,9 @@ pub fn is_protected_file(file: &std::path::Path, home: &std::path::Path) -> bool
 
 fn check_path(path: &str) -> Result<(), Invalid> {
     let invalid = |f: fn(String) -> Invalid| Err(f(path.to_string()));
+    if path.len() > MAX_PATH_BYTES {
+        return Err(Invalid::PathTooLong);
+    }
     let Some(anchor) = ANCHORS.iter().find(|a| path.starts_with(*a)) else {
         return invalid(Invalid::NoAnchor);
     };
@@ -386,5 +346,18 @@ mod tests {
             Err(TooMuch::Files(MAX_FILES + 1))
         );
         assert_eq!(check_found(&[MAX_BYTES, 1]), Err(TooMuch::Bytes(MAX_BYTES + 1)));
+    }
+
+    #[test]
+    fn a_path_of_many_wildcards_is_checked_at_once() {
+        let started = std::time::Instant::now();
+        let stars = |n: usize| format!("<home>/.local/share/{}x", "*?".repeat(n));
+        assert!(check(&game(&[&stars(400)])).is_ok());
+        assert_eq!(check(&game(&[&stars(600)])), Err(Invalid::PathTooLong));
+        let alternatives = format!("<home>/.config/{{{}}}", "*,".repeat(450));
+        let many: Vec<String> = (0..MAX_PATHS).map(|n| format!("{alternatives}/{n}")).collect();
+        let many: Vec<&str> = many.iter().map(String::as_str).collect();
+        assert!(matches!(check(&game(&many)), Err(Invalid::Protected(_))));
+        assert!(started.elapsed().as_secs() < 5, "{:?}", started.elapsed());
     }
 }

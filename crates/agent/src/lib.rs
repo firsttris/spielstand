@@ -25,11 +25,13 @@ mod held_back;
 pub mod inspect;
 pub mod installs;
 pub mod journal;
+mod kept;
 pub mod lang;
 pub mod listings;
 pub mod locks;
 pub mod lookup;
 mod lost;
+mod names;
 pub mod origin;
 pub mod outbox;
 pub mod overview;
@@ -78,7 +80,7 @@ pub async fn open(
     let config = config::AgentConfig::load(&dirs)?;
     let store = store::Store::open(&dirs.db()).await?;
     let client = client::Client::new(&config.server, &config.token);
-    Ok(Agent::new(
+    let agent = Agent::new(
         dirs,
         config,
         store,
@@ -86,5 +88,7 @@ pub async fn open(
         scanner,
         ui,
         settings::Sources::from_env(),
-    ))
+    );
+    agent.learn_names(None).await;
+    Ok(agent)
 }

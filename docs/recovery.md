@@ -82,8 +82,8 @@ missing and why:
   versions*, put back the last one that is not empty and run the restore again. Without one, pair a
   PC, open the game in the web UI and load the version to continue from.
 - **Another current state than in the mirror**: the server had data already, from an older backup of
-  its data folder. The state it had stays current; to continue from the mirror's, open the game in the
-  web UI and load that version.
+  its data folder. The state it had stays current; the mirror's is marked *keep*, and to continue from it,
+  open the game in the web UI and load that version.
 
 The command also lists the current states a server from an old backup replaced in the mirror (see
 above). Nothing is missing then: to continue from the earlier state, open the game in the web UI and
@@ -98,14 +98,15 @@ newer `blobs/`, the packages it does not know stay for 30 days, then the server 
 
 If you put an old backup back and have a mirror, run `restore-from-mirror` **before** you start the
 server: it adds the versions made since the backup and names the games whose current state in the
-mirror is another one. If a game's mode differs, *Back up only* wins. Started without it, the server goes on from its older states. If the
+mirror is another one. Versions both have get the mirror's marks added: one marked *keep* on either side
+is kept (and leaves the trash), and a label is filled in where there is none. If a game's mode differs, *Back up only* wins. Started without it, the server goes on from its older states. If the
 restore refuses because the backup holds versions the mirror no longer has (retention removed them),
 restore into an empty data folder instead.
 
 ## Forgotten password
 
 To change a password you know, use **Settings → General → Password of the web UI**: it ends every other
-session. One you forgot is set again on the server:
+session, and pairing codes nobody used yet stop working. One you forgot is set again on the server:
 
 ```bash
 docker compose exec spielstand spielstand-server reset-password 'a new password'

@@ -1,4 +1,6 @@
-# Spielstand server. Start with `docker compose up -d`, then open http://<host>:8467.
+# Spielstand server. The container runs as user 1000, so give it its folder once, next to this file:
+#   mkdir -p data && sudo chown 1000:1000 data
+# Start with `docker compose up -d`, then open http://<host>:8467.
 services:
   spielstand:
     image: tristanteu/spielstand:latest

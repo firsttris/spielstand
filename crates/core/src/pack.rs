@@ -30,6 +30,8 @@ pub enum PackError {
     },
     #[error("the package misses {0}")]
     Missing(String),
+    #[error("two files are named {0}")]
+    Duplicate(String),
     #[error("source changed while taking a snapshot: {0}")]
     SourceChanged(String),
     #[error("invalid archive: {0}")]
@@ -218,5 +220,21 @@ mod tests {
             unpack(&out, &packed.files),
             Err(PackError::HashMismatch { .. })
         ));
+    }
+
+    #[test]
+    fn two_files_with_one_name_are_not_packed() {
+        let dir = tempfile::tempdir().unwrap();
+        let sources = ["a", "b"].map(|name| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, name).unwrap();
+            Source {
+                portable: "<home>/save".into(),
+                path,
+            }
+        });
+        let out = dir.path().join("v.tar.zst");
+        assert!(matches!(pack(&sources, &out), Err(PackError::Duplicate(name)) if name == "<home>/save"));
+        assert!(!out.exists());
     }
 }
