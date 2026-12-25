@@ -131,6 +131,7 @@ fn invalid(e: custom::Invalid) -> AppError {
         SwitchName => (ErrorCode::CustomSwitchName, None),
         NoPaths => (ErrorCode::CustomNoPaths, None),
         TooManyPaths => (ErrorCode::CustomTooManyPaths, None),
+        PathTooLong => (ErrorCode::CustomPathTooLong, None),
         NoAnchor(p) => (ErrorCode::CustomNoAnchor, Some(p)),
         TooBroad(p) => (ErrorCode::CustomTooBroad, Some(p)),
         Parent(p) => (ErrorCode::CustomParent, Some(p)),
