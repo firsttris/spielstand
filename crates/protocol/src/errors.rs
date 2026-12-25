@@ -43,6 +43,8 @@ shared! {
         KeepBothImpossible,
         GameFolderNotAbsolute,
         ImportFailed,
+        /// Neither a folder nor on an rclone remote that is set up.
+        ImportSourceUnknown,
         CoversOff,
         CoverKeyMissing,
         CoverKeyMalformed,
@@ -57,6 +59,7 @@ shared! {
         CustomSwitchName,
         CustomNoPaths,
         CustomTooManyPaths,
+        CustomPathTooLong,
         CustomNoAnchor,
         CustomTooBroad,
         CustomParent,

@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeSet,
     fs::File,
     io::{self, Read, Write},
     path::Path,
@@ -16,6 +17,15 @@ fn source_io<T>(source: &Source, result: io::Result<T>) -> Result<T, PackError> 
         io::ErrorKind::NotFound => PackError::SourceChanged(source.portable.clone()),
         _ => PackError::Io(e),
     })
+}
+
+/// A package with one name twice is refused wherever it is read (`validate`).
+fn check_names(sources: &[Source]) -> Result<(), PackError> {
+    let mut seen = BTreeSet::new();
+    match sources.iter().find(|s| !seen.insert(entry_name(&s.portable))) {
+        Some(twice) => Err(PackError::Duplicate(twice.portable.clone())),
+        None => Ok(()),
+    }
 }
 
 pub fn fingerprints(sources: &[Source]) -> Result<Vec<Stamp>, PackError> {
@@ -91,6 +101,7 @@ pub(super) fn pack(
     out: &Path,
     mut after_file: impl FnMut(usize),
 ) -> Result<Packed, PackError> {
+    check_names(sources)?;
     let before = fingerprints(sources)?;
     let parent = out
         .parent()
