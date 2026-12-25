@@ -26,7 +26,8 @@
 //! The server can lose its data and be rebuilt from a mirror that ends earlier. What only it had is
 //! gone then; what a PC still holds is not, and is never replaced there unasked.
 //!
-//! A part of the runs has the saves in a Wine prefix whose folder every other PC spells differently.
+//! A part of the runs has the saves in a Wine prefix, whose folder every other PC spells differently and
+//! whose documents some have in the home; some of these histories an older agent began.
 //!
 //! `SPIELSTAND_SIM_CASES` sets the number of runs (CI: 64, nightly: thousands).
 
@@ -111,7 +112,18 @@ enum Place {
     Home,
     /// In a Wine prefix, where each PC's folder is spelled in its own way.
     #[cfg(unix)]
-    Prefix,
+    Prefix(Older),
+}
+
+/// What an agent up to 0.3.23 and plain Wine left on the PCs with a prefix.
+#[cfg(unix)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Older {
+    /// The PCs whose `Documents` in the prefix is a link to the ones of the home.
+    linked: [bool; 3],
+    /// The history began with that agent: the names are those behind the link, if pc0 has one, and
+    /// none of the PCs noted them.
+    agent: bool,
 }
 
 #[cfg(unix)]
@@ -440,9 +452,13 @@ impl World {
 
 /// pc0 plays both slots and uploads; the others get the same files (loaded, or in backup mode
 /// copied by the other program) and record them.
-async fn start_in_step(w: &mut World) -> Result<(), String> {
+async fn start_in_step(w: &mut World, place: Place) -> Result<(), String> {
     for slot in 0..SLOTS {
         w.replace(0, slot, &format!("start slot {slot}"), true);
+    }
+    let was_older = is_from_older_agent(place);
+    if was_older {
+        as_older_agent(&w.pcs[0], place).await;
     }
     w.agent_step((0, Process::Wrapper), "start", |a| async move {
         a.after_session(GAME, 60)
@@ -465,8 +481,41 @@ async fn start_in_step(w: &mut World) -> Result<(), String> {
         })
         .await?;
     }
+    for pc in w.pcs.iter().filter(|_| was_older) {
+        forget_names(pc).await;
+    }
     Ok(())
 }
+
+#[cfg(unix)]
+fn is_from_older_agent(place: Place) -> bool {
+    matches!(place, Place::Prefix(older) if older.agent)
+}
+
+/// The start on `pc`, as an older agent sent it.
+#[cfg(unix)]
+async fn as_older_agent(pc: &Pc, place: Place) {
+    let below = match place {
+        Place::Prefix(older) if older.linked[0] => "<home>/Dokumente",
+        _ => "<prefix>/drive_c/users/<user>/Documents",
+    };
+    common::wine::back_up_as_before(pc, &format!("{below}/{}", SPELLINGS[0])).await;
+    pc.agent.flush().await.unwrap();
+}
+
+#[cfg(unix)]
+use common::wine::forget_names;
+
+#[cfg(not(unix))]
+fn is_from_older_agent(_: Place) -> bool {
+    false
+}
+
+#[cfg(not(unix))]
+async fn as_older_agent(_: &Pc, _: Place) {}
+
+#[cfg(not(unix))]
+async fn forget_names(_: &Pc) {}
 
 /// The game is played through the wrapper: `saved` is a slot and what it holds at the end. If the
 /// service `looks` while the game runs, it changes nothing.
@@ -620,7 +669,13 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>, place: Place) -> R
         pcs.push(match place {
             Place::Home => pc(&s, &name, false).await,
             #[cfg(unix)]
-            Place::Prefix => common::pc_in_prefix(&s, &name, SPELLINGS[i % SPELLINGS.len()]).await,
+            Place::Prefix(older) => {
+                let pc = common::pc_in_prefix(&s, &name, SPELLINGS[i % SPELLINGS.len()]).await;
+                if older.linked[i] {
+                    common::wine::link_documents(&pc, "Dokumente");
+                }
+                pc
+            }
         });
     }
     if run == Run::Backup {
@@ -655,7 +710,7 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>, place: Place) -> R
         w.wrappers.push(pc.other_process().await);
     }
     if in_step {
-        start_in_step(&mut w).await?;
+        start_in_step(&mut w, place).await?;
     }
 
     for (step, op) in ops.iter().enumerate() {
@@ -1293,11 +1348,15 @@ proptest! {
 proptest! {
     #![proptest_config(ProptestConfig { cases: cases().div_ceil(3), max_shrink_iters: 200, ..ProptestConfig::default() })]
 
-    /// The same, with a folder that is spelled differently on every other PC.
+    /// The same, with a folder that is spelled differently on every other PC, behind a link on some,
+    /// and with a history an older agent began.
     #[test]
-    fn nor_where_the_folder_is_spelled_differently((mode, n, in_step, ops) in scenario()) {
+    fn nor_where_the_folder_is_spelled_differently(
+        (mode, n, in_step, ops) in scenario(),
+        (linked, agent) in any::<([bool; 3], bool)>(),
+    ) {
         let runtime = tokio::runtime::Runtime::new().unwrap();
-        let result = runtime.block_on(run(mode, n, in_step, ops, Place::Prefix));
+        let result = runtime.block_on(run(mode, n, in_step, ops, Place::Prefix(Older { linked, agent })));
         prop_assert!(result.is_ok(), "{}", result.unwrap_err());
     }
 }
