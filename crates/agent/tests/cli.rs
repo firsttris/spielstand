@@ -286,3 +286,26 @@ async fn explain_names_a_save_that_cannot_be_read() {
     let explained = cli.run(&["explain", "Hades", "--json"]).await.json();
     assert_eq!(explained["problem"]["kind"], "backupFailed");
 }
+
+/// The manifest calls the game "Hades (2020)" now; it goes by the name it has versions under.
+#[tokio::test]
+async fn a_renamed_game_is_found_by_either_name() {
+    let s = common::server().await;
+    let cli = Cli::paired(&s).await;
+    cli.save(".local/share/Hades/1.sav", "level 1");
+    let synced = cli.run(&["sync", "Hades"]).await;
+    assert!(synced.ok, "{}", synced.stderr);
+    let renamed =
+        common::cli::MANIFEST.replacen("Hades:", "Hades (2020):", 1) + "Hades:\n  alias: Hades (2020)\n";
+    std::fs::write(cli.root.join("manifest.yaml"), renamed).unwrap();
+    for name in ["Hades", "Hades (2020)"] {
+        let explained = cli.run(&["explain", name, "--json"]).await.json();
+        assert_eq!(explained["game"], "Hades", "{name}");
+        assert_eq!(explained["tracked"], true, "{name}");
+        assert_eq!(
+            explained["files"].as_array().unwrap().len(),
+            1,
+            "{name} {explained}"
+        );
+    }
+}

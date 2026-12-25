@@ -60,6 +60,8 @@ pub(super) fn full_scan_done(dirs: &Dirs) {
 /// Games with saves this agent does not know yet.
 pub(super) async fn discover(agent: &Agent, playing: &Playing) {
     let started = Instant::now();
+    // A game found is new only if the server does not have it under an older name.
+    let _ = agent.heads().await;
     let scanner = agent.scanner.clone();
     let Ok(found) = tokio::task::spawn_blocking(move || scanner.games_with_saves()).await else {
         return;

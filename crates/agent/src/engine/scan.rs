@@ -10,7 +10,7 @@ use spielstand_protocol::CustomGame;
 
 use crate::{listings::Listings, lookup::OddName, pace::Pace};
 
-use super::{BACKGROUND_PERCENT, Ludusavi, Scanner, normalize_title, store_key};
+use super::{BACKGROUND_PERCENT, Ludusavi, Scanner, UsedNames, normalize_title, store_key};
 
 /// `C:\\` on a Windows PC, nearly always.
 fn system_drive() -> Option<PathBuf> {
@@ -120,7 +120,7 @@ impl Scanner for Ludusavi {
     }
 
     fn game_for_steam_app(&self, app_id: u32) -> Option<String> {
-        self.steam_ids.get(&app_id).cloned()
+        self.known().steam_ids.get(&app_id).cloned()
     }
 
     /// Asked for now and then by the service (`daemon::watch_processes`): that is when a game
@@ -174,14 +174,31 @@ impl Scanner for Ludusavi {
     }
 
     fn set_custom_games(&self, games: &[CustomGame]) {
-        if self.known().custom == games {
-            return;
-        }
-        self.learn(&self.base.write().unwrap(), games);
+        self.use_custom_games(games);
     }
 
     fn is_shortcut(&self, game: &str) -> bool {
         self.steam_shortcuts.get().get(game).is_some()
+    }
+
+    fn use_names(&self, used: UsedNames) -> bool {
+        Ludusavi::use_names(self, used)
+    }
+
+    fn goes_by(&self, name: &str) -> String {
+        self.known()
+            .keys
+            .get(name)
+            .map_or(name, String::as_str)
+            .to_string()
+    }
+
+    fn lists_saves(&self, game: &str) -> bool {
+        self.known()
+            .manifest
+            .0
+            .get(game)
+            .is_some_and(|g| !g.files.is_empty())
     }
 
     fn in_manifest(&self, game: &str) -> bool {

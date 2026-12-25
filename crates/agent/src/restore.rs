@@ -9,7 +9,7 @@ use crate::{
     agent::Agent,
     client::Refused,
     gate::{self, Refusal},
-    journal,
+    journal, say,
     status::Work,
     store::Base,
     sync::Mode,
@@ -44,6 +44,7 @@ impl Agent {
 
     /// [`Agent::restore_version`] for a flow that holds the game's lock already.
     pub(crate) async fn load(&self, game: &str, id: &str, mode: Mode, cause: Cause) -> anyhow::Result<()> {
+        self.check_goes_by(game)?;
         self.check_not_running(game, mode).await?;
         self.look_at_prefixes().await;
         let meta = self.client.meta(id).await?;
@@ -86,6 +87,19 @@ impl Agent {
             return Err(e);
         }
         self.loaded(&meta).await
+    }
+
+    /// Its saves are those of another game now, and that one's state would not be kept before a load.
+    fn check_goes_by(&self, game: &str) -> anyhow::Result<()> {
+        let key = self.scanner.goes_by(game);
+        anyhow::ensure!(
+            key == game,
+            say!(
+                "das Spiel heißt jetzt „{key}“ und hat dort eigene Stände; lade einen von dort",
+                "the game is called “{key}” now and has states of its own there; load one of those"
+            )
+        );
+        Ok(())
     }
 
     async fn back_up_and_write(

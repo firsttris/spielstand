@@ -49,14 +49,14 @@ pub fn check(agent: &Agent, game: &str, path: &Path) -> Result<PathBuf, Refusal>
 pub async fn choose(agent: &Agent, game: &str, path: &Path) -> anyhow::Result<()> {
     let settings = agent
         .client
-        .choose_prefix(game, &path.display().to_string())
+        .choose_prefix(&agent.scanner.goes_by(game), &path.display().to_string())
         .await?;
     agent.apply_settings(settings);
     Ok(())
 }
 
 pub async fn backup_only(agent: &Agent, game: &str) -> anyhow::Result<()> {
-    let settings = agent.client.backup_only(game).await?;
+    let settings = agent.client.backup_only(&agent.scanner.goes_by(game)).await?;
     agent.apply_settings(settings);
     Ok(())
 }

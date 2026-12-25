@@ -215,6 +215,8 @@ why:
   backup that fails, is shown when it happens twice in a row.
 - The name of a save is not valid UTF-8, so it could not be stored under it. The game is not backed up
   without it; the message names the file, and once you renamed it the backup goes on.
+- The manifest no longer names any places for a game this PC keeps in step (see
+  [Games the manifest renames or drops](ludusavi.md#games-the-manifest-renames-or-drops)).
 
 The agent also remembers where a game's saves were. If that place is gone and it finds other saves
 somewhere else (an old prefix after the new one was deleted, or only a part of the files while a

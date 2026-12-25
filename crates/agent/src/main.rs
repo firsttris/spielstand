@@ -151,14 +151,13 @@ async fn pair(dirs: &Dirs, server: String, code: String, name: Option<String>) -
 async fn launch(dirs: Dirs, game: Option<String>, command: Vec<String>) -> anyhow::Result<i32> {
     let opened = async {
         let scanner = launch_scanner(&dirs)?;
-        let game = game.or_else(|| {
+        let agent = spielstand_agent::open(dirs.clone(), scanner.clone(), Arc::new(Desktop)).await?;
+        // Only now: a game the manifest renamed goes by the name it has versions under.
+        let game = game.map(|g| scanner.goes_by(&g)).or_else(|| {
             let app: u32 = std::env::var("SteamAppId").ok()?.parse().ok()?;
             scanner.game_for_steam_app(app)
         });
-        anyhow::Ok((
-            spielstand_agent::open(dirs.clone(), scanner, Arc::new(Desktop)).await?,
-            game,
-        ))
+        anyhow::Ok((agent, game))
     }
     .await;
     let (agent, game) = match opened {

@@ -345,8 +345,10 @@ impl Agent {
     /// The games to keep in step: the ones this device knows, and the ones with a state on the
     /// server that are installed here but have no saves yet (a new PC, a fresh install).
     pub async fn games_to_follow(&self) -> Vec<String> {
-        let mut games = self.store.tracked_games().await.unwrap_or_default();
-        if let Ok(heads) = self.client.heads().await {
+        let heads = self.heads().await;
+        let tracked = self.store.tracked_games().await.unwrap_or_default();
+        let mut games: Vec<String> = tracked.iter().map(|g| self.scanner.goes_by(g)).collect();
+        if let Ok(heads) = heads {
             let agent = self.clone();
             let here = tokio::task::spawn_blocking(move || {
                 let installed = agent.scanner.installed_games();

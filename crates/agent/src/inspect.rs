@@ -137,7 +137,7 @@ async fn views(agent: &Agent, games: BTreeSet<String>, heads: Option<&HeadsRespo
 /// Every game this device has something to do with: the ones it keeps in step, the ones with
 /// saves here, and the ones on the server that are installed here.
 pub async fn games(agent: &Agent) -> Games {
-    let heads = agent.client.heads().await.ok();
+    let heads = agent.heads().await.ok();
     let scanner = agent.scanner.clone();
     let (found, installed) =
         tokio::task::spawn_blocking(move || (scanner.games_with_saves(), scanner.installed_games()))
@@ -158,7 +158,9 @@ pub async fn games(agent: &Agent) -> Games {
 
 /// One game in detail; `None` when neither this device nor the server knows it.
 pub async fn explain(agent: &Agent, game: &str) -> Option<Explained> {
-    let heads = agent.client.heads().await.ok();
+    let heads = agent.heads().await.ok();
+    let name = agent.scanner.goes_by(game);
+    let game = name.as_str();
     let head = heads.as_ref().and_then(|h| h.heads.get(game)).cloned();
     let found = files(agent, game);
     let base = agent.store.base(game).await.ok().flatten().map(|b| b.version);

@@ -2,7 +2,7 @@
 //! the simulation run against a fake disk.
 
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::BTreeMap,
     io,
     path::{Path, PathBuf},
     sync::{
@@ -15,24 +15,27 @@ use std::{
 use ludusavi::{
     path::StrictPath,
     resource::{
-        config::{self, Config, Integration, Root},
+        config::{Config, Root},
         manifest::{Game, Manifest, Store},
     },
-    scan::{Launchers, TitleFinder},
+    scan::Launchers,
 };
-use spielstand_protocol::CustomGame;
 
 mod fake;
 mod idle;
+mod known;
 mod manifest;
+mod names;
 mod scan;
 mod scanner;
 mod shortcuts;
 pub use fake::{Dies, FakeScanner};
 pub use manifest::Download;
+pub use names::UsedNames;
 pub use scanner::{ScanPass, Scanner, normalize_title};
 
 use idle::only_when_idle;
+use known::Known;
 use shortcuts::Shortcuts;
 
 use crate::{
@@ -63,30 +66,6 @@ fn store_key(store: ludusavi::resource::manifest::Store) -> String {
     }
 }
 
-/// The manifest with the custom games added, and what is derived from it.
-struct Known {
-    manifest: Manifest,
-    title_finder: TitleFinder,
-    custom: Vec<CustomGame>,
-}
-
-/// A custom game as Ludusavi's configuration holds it (`src/resource/config.rs`, `CustomGame`);
-/// `add_custom_game` in `src/resource/manifest.rs` overrides or extends a known game of the
-/// same name.
-fn to_ludusavi(game: &CustomGame) -> config::CustomGame {
-    config::CustomGame {
-        name: game.name.clone(),
-        integration: if game.extend {
-            Integration::Extend
-        } else {
-            Integration::Override
-        },
-        files: game.files.clone(),
-        install_dir: game.install_dir.clone(),
-        ..Default::default()
-    }
-}
-
 pub struct Ludusavi {
     config: Config,
     /// The manifest as downloaded (with Ludusavi's own extensions), before custom games.
@@ -94,6 +73,7 @@ pub struct Ludusavi {
     /// The manifest is Ludusavi's own, renewed while the service runs (see `manifest`).
     downloads: bool,
     known: RwLock<Arc<Known>>,
+    used: RwLock<UsedNames>,
     app_dir: StrictPath,
     steam_shortcuts: Shortcuts,
     /// The launcher scan, and what it read then (see `installs`).
@@ -104,7 +84,6 @@ pub struct Ludusavi {
     /// Counts `refresh`: a scan begun before one is not kept.
     refreshed: std::sync::atomic::AtomicU64,
     places: Places,
-    steam_ids: HashMap<u32, String>,
     wine_prefixes: RwLock<Vec<PathBuf>>,
     game_folders: RwLock<Vec<PathBuf>>,
     own_prefixes: RwLock<BTreeMap<String, PathBuf>>,
@@ -149,30 +128,24 @@ impl Ludusavi {
     }
 
     pub fn with(config: Config, manifest: Manifest, app_dir: StrictPath) -> Self {
-        let title_finder = TitleFinder::new(&config, &manifest, Default::default());
+        let known = Known::new(&config, &manifest, &[], &UsedNames::default());
         let steam_shortcuts = Shortcuts::default();
         steam_shortcuts.read(
             installs::shortcuts_written(&config.expanded_roots()),
-            &title_finder,
+            &known.title_finder,
         );
-        let steam_ids = manifest.map_steam_ids_to_names();
-        let known = Known {
-            manifest: manifest.clone(),
-            title_finder,
-            custom: vec![],
-        };
         Self {
             config,
             base: RwLock::new(manifest),
             downloads: false,
             known: RwLock::new(Arc::new(known)),
+            used: RwLock::default(),
             app_dir,
             steam_shortcuts,
             launchers: Mutex::new(None),
             launcher_scan: Mutex::new(()),
             refreshed: Default::default(),
             places: Places::default(),
-            steam_ids,
             wine_prefixes: RwLock::default(),
             game_folders: RwLock::default(),
             own_prefixes: RwLock::default(),
@@ -252,7 +225,7 @@ impl Ludusavi {
         let roots = self.launcher_roots();
         let read = installs::fingerprint(&roots);
         let known = self.known();
-        let games: Vec<String> = known.manifest.0.keys().cloned().collect();
+        let games = known.games();
         let scan = || Launchers::scan(&roots, &known.manifest, &games, &known.title_finder, None);
         let launchers = Arc::new(match &self.launcher_pool {
             Some(pool) => pool.install(scan),
@@ -339,32 +312,6 @@ impl Ludusavi {
 }
 
 impl Ludusavi {
-    /// Knows the games of `base` and the custom `games` from now on. The caller holds `base` for
-    /// writing, so what was learned last is what counts.
-    fn learn(&self, base: &Manifest, games: &[CustomGame]) {
-        let mut manifest = base.clone();
-        for game in games {
-            manifest.add_custom_game(to_ludusavi(game));
-        }
-        let title_finder = TitleFinder::new(&self.config, &manifest, Default::default());
-        let written = installs::shortcuts_written(&self.found_roots());
-        self.steam_shortcuts.read(written, &title_finder);
-        *self.known.write().unwrap() = Arc::new(Known {
-            manifest,
-            title_finder,
-            custom: games.to_vec(),
-        });
-        self.refresh();
-    }
-
-    /// Goes on with another manifest; the custom games stay.
-    pub fn use_manifest(&self, manifest: Manifest) {
-        let mut base = self.base.write().unwrap();
-        *base = manifest;
-        let custom = self.known().custom.clone();
-        self.learn(&base, &custom);
-    }
-
     /// Waits while a game runs; whether it waited.
     fn wait_while_paused(&self) -> bool {
         let mut waited = false;

@@ -105,6 +105,7 @@ impl Agent {
         save_mode: Option<SyncMode>,
         pass: Option<&Pass>,
     ) -> anyhow::Result<Outcome> {
+        let game = &self.scanner.goes_by(game);
         let outcome = self.run_once(game, mode, save_mode, pass).await;
         if let (Err(_) | Ok(Outcome::Offline | Outcome::WaitsForUpload), Some(pass)) = (&outcome, pass) {
             pass.forget_heads().await;
@@ -126,6 +127,7 @@ impl Agent {
             Err(e) if gate::refusal(&e) == Some(Refusal::GameRuns) => return Ok(Outcome::GameRuns),
             working => working?,
         };
+        self.check_still_listed(game).await?;
         for n in 0..DECISIONS {
             self.send_of(game).await;
             // Before the heads: a version confirmed after this read may be missing in them.
@@ -294,7 +296,9 @@ impl Agent {
 
     /// Before a game starts. Never stops the start: at worst the local state is played.
     pub async fn prepare_launch(&self, game: &str) -> Outcome {
-        if let Ok(heads) = self.client.heads().await
+        let heads = self.heads().await;
+        let game = &self.scanner.goes_by(game);
+        if let Ok(heads) = heads
             && let Some(device) = heads.playing_elsewhere.get(game)
         {
             self.ui.warn_playing_elsewhere(game, device).await;
@@ -316,12 +320,14 @@ impl Agent {
 
     /// After a game ended: snapshot, upload, tell the server the game stopped.
     pub async fn after_session(&self, game: &str, seconds: u64) -> anyhow::Result<Outcome> {
+        let game = &self.scanner.goes_by(game);
         let working = self.lock_game(game, Mode::Manual).await;
         if working.is_err() {
             let _ = self.client.presence(None).await;
         }
         let _working = working?;
         self.look_at_prefixes().await;
+        self.check_still_listed(game).await?;
         let made = self.snapshot(game, Trigger::Session, Some(seconds)).await?;
         let _ = self.client.presence(None).await;
         let mut sent = self.send_of(game).await;

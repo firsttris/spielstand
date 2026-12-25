@@ -11,6 +11,8 @@ pub use spielstand_core::normalize_title;
 use spielstand_core::portable::Anchors;
 use spielstand_protocol::CustomGame;
 
+use super::UsedNames;
+
 /// What only saves work has no default either: a scanner around another one that forgets to hand
 /// it on would do without, and nothing would show it.
 pub trait Scanner: Send + Sync {
@@ -87,6 +89,19 @@ pub trait Scanner: Send + Sync {
     fn find_title(&self, name: &str) -> Option<String>;
     /// The custom games from the settings, added to the manifest.
     fn set_custom_games(&self, _games: &[CustomGame]) {}
+    /// The names games go by here and on the server: a game the manifest renamed keeps the one in use
+    /// (see `names`). Whether that changed the name of one.
+    fn use_names(&self, _used: UsedNames) -> bool {
+        false
+    }
+    /// The name the game called `name` goes by.
+    fn goes_by(&self, name: &str) -> String {
+        name.to_string()
+    }
+    /// The manifest or a custom game says where `game` keeps its saves.
+    fn lists_saves(&self, _game: &str) -> bool {
+        true
+    }
     /// The manifest itself (without custom games) has a game of this name.
     fn in_manifest(&self, game: &str) -> bool;
 }
