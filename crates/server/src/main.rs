@@ -23,7 +23,7 @@ enum Command {
     RestoreFromMirror,
     /// Take over a Ludusavi backup folder, or `remote:path` through rclone.
     ImportLudusavi { source: String },
-    /// Set a new admin password and end all sessions.
+    /// Set a new admin password; ends all sessions and unused pairing codes.
     ResetPassword { password: String },
     /// Exit 0 when the server on SPIELSTAND_LISTEN answers (for the container health check).
     Health,
@@ -65,11 +65,7 @@ async fn main() -> anyhow::Result<()> {
         Command::ResetPassword { password } => {
             anyhow::ensure!(password.chars().count() >= 8, "at least 8 characters");
             let state = AppState::open(cli.settings).await?;
-            sqlx::query("INSERT INTO admin (id, password_hash) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET password_hash = excluded.password_hash")
-                .bind(auth::hash_password(&password)?)
-                .execute(&state.db)
-                .await?;
-            sqlx::query("DELETE FROM sessions").execute(&state.db).await?;
+            auth::reset_password(&state.db, &password).await?;
             println!("password changed");
             Ok(())
         }

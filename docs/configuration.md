@@ -112,7 +112,7 @@ your games and PCs. The address stays on the server: it is not shown again and n
 spielstand-server serve                       # the default
 spielstand-server import-ludusavi <source>    # folder or rclone remote
 spielstand-server restore-from-mirror         # rebuild an empty server from SPIELSTAND_MIRROR
-spielstand-server reset-password <password>   # and end all sessions
+spielstand-server reset-password <password>   # and end all sessions and unused pairing codes
 spielstand-server health                      # for the container health check
 ```
 

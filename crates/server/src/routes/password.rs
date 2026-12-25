@@ -16,7 +16,8 @@ pub fn router() -> Router<AppState> {
 }
 
 /// Needs the current password: an open browser alone must not be enough to lock the person out.
-/// Every other browser has to log in again, as whoever else knew the old password might use one.
+/// Every other browser has to log in again, as whoever else knew the old password might use one; a pairing
+/// code made with one is no longer taken.
 async fn change(
     State(state): State<AppState>,
     _admin: Admin,
@@ -57,10 +58,7 @@ async fn change(
         ));
     }
     let own = jar.get(SESSION_COOKIE).map(|c| auth::token_hash(c.value()));
-    sqlx::query("DELETE FROM sessions WHERE token_hash IS NOT ?")
-        .bind(own)
-        .execute(&mut *tx)
-        .await?;
+    auth::end_access(&mut tx, own.as_deref()).await?;
     tx.commit().await?;
     Ok(())
 }

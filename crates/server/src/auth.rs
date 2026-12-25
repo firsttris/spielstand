@@ -44,6 +44,34 @@ pub fn token_hash(token: &str) -> String {
     hex::encode(Sha256::digest(token.as_bytes()))
 }
 
+/// Ends what the old password gave access to: every session but `own` (a token's hash), and the
+/// pairing codes nobody used yet. Paired devices stay.
+pub async fn end_access(conn: &mut sqlx::SqliteConnection, own: Option<&str>) -> anyhow::Result<()> {
+    sqlx::query("DELETE FROM sessions WHERE token_hash IS NOT ?")
+        .bind(own)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("DELETE FROM pair_codes WHERE used_at IS NULL")
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+/// Sets the password without knowing the old one: for who has the server's command line.
+pub async fn reset_password(db: &db::Db, password: &str) -> anyhow::Result<()> {
+    let mut tx = db.begin().await?;
+    sqlx::query(
+        "INSERT INTO admin (id, password_hash) VALUES (1, ?)
+         ON CONFLICT (id) DO UPDATE SET password_hash = excluded.password_hash",
+    )
+    .bind(hash_password(password)?)
+    .execute(&mut *tx)
+    .await?;
+    end_access(&mut tx, None).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
 /// The browser session of the one admin.
 pub struct Admin;
 

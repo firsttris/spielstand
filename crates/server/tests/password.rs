@@ -78,3 +78,70 @@ async fn guesses_are_counted_like_logins() {
     }
     assert_eq!(last, 429);
 }
+
+/// The password is changed while a login with the old one is being checked: by then every session
+/// was ended, and this one would stay for whoever knew the old password.
+#[test]
+fn a_login_with_the_old_password_does_not_outlive_its_change() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .max_blocking_threads(1)
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let s = start().await;
+        let new = spielstand_server::auth::hash_password(NEW).unwrap();
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let blocker = tokio::task::spawn_blocking(move || held.recv());
+        let changed = async {
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            sqlx::query("UPDATE admin SET password_hash = ?")
+                .bind(new)
+                .execute(&s.state.db)
+                .await
+                .unwrap();
+            release.send(()).unwrap();
+        };
+        let ((status, cookie), ()) = tokio::join!(login(&s, OLD), changed);
+        blocker.await.unwrap().unwrap();
+        assert_eq!((status, cookie), (401, None));
+        assert_eq!(login(&s, NEW).await.0, 200);
+    });
+}
+
+async fn pair_code(s: &TestServer) -> String {
+    let res = s.admin(Method::POST, "/api/pair-codes").send().await.unwrap();
+    let body: Value = res.json().await.unwrap();
+    body["code"].as_str().unwrap().to_string()
+}
+
+async fn pair(s: &TestServer, code: &str) -> u16 {
+    let device = json!({ "code": code, "name": "pc", "hostname": "pc", "os": "linux", "agentVersion": "t" });
+    let url = format!("{}{}", s.url, spielstand_protocol::paths::PAIR);
+    let res = s.http.post(url).json(&device).send().await.unwrap();
+    res.status().as_u16()
+}
+
+/// Whoever used the old password may have made one, and it would let in a device of theirs.
+#[tokio::test]
+async fn a_pairing_code_from_before_the_change_is_no_longer_taken() {
+    let s = start().await;
+    let code = pair_code(&s).await;
+    assert_eq!(change(&s, OLD, NEW).await.0, 200);
+    assert_eq!(pair(&s, &code).await, 401);
+    let code = pair_code(&s).await;
+    assert_eq!(pair(&s, &code).await, 200);
+}
+
+#[tokio::test]
+async fn a_reset_ends_sessions_and_pairing_codes() {
+    let s = start().await;
+    let code = pair_code(&s).await;
+    spielstand_server::auth::reset_password(&s.state.db, NEW)
+        .await
+        .unwrap();
+    let res = s.admin(Method::GET, "/api/games").send().await.unwrap();
+    assert_eq!(res.status(), 401);
+    assert_eq!(pair(&s, &code).await, 401);
+    assert_eq!((login(&s, OLD).await.0, login(&s, NEW).await.0), (401, 200));
+}
