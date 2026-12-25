@@ -342,6 +342,17 @@ impl World {
         Ok(())
     }
 
+    /// What was on one PC only and is a version nobody has to choose about any more.
+    async fn forget_settled(&mut self) {
+        for only_here in &mut self.only_here {
+            if let Some(slots) = only_here
+                && is_settled(&self.server, slots).await
+            {
+                *only_here = None;
+            }
+        }
+    }
+
     /// Runs an agent step, whatever it does to the disk. What was on it before, which this
     /// returns, has to be kept from then on.
     async fn kept_step<F, Fut>(
@@ -375,13 +386,7 @@ impl World {
         if !before.is_empty() && !self.states.contains(&before) && !self.mixtures.contains(&before) {
             self.states.push(before.clone());
         }
-        for only_here in &mut self.only_here {
-            if let Some(slots) = only_here
-                && is_settled(&self.server, slots).await
-            {
-                *only_here = None;
-            }
-        }
+        self.forget_settled().await;
         for let_go in &mut self.let_go {
             if let Some(slots) = let_go
                 && version_with(&self.server, slots).await.is_some()
@@ -715,6 +720,7 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>, place: Place) -> R
 
     for (step, op) in ops.iter().enumerate() {
         let label = format!("step {step} {op:?}");
+        let is_decision = matches!(op, Op::Choose(_) | Op::KeepBoth | Op::DecideNow(_));
         match op.clone() {
             Op::Play(p, answer, slot, looks) => {
                 w.pcs[p].ui.answers.lock().unwrap().push_back(answer);
@@ -865,6 +871,9 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>, place: Place) -> R
                         .map_err(|e| format!("{label}: {e}"))?;
                 }
             }
+        }
+        if is_decision {
+            w.forget_settled().await;
         }
     }
 
@@ -1359,4 +1368,33 @@ proptest! {
         let result = runtime.block_on(run(mode, n, in_step, ops, Place::Prefix(Older { linked, agent })));
         prop_assert!(result.is_ok(), "{}", result.unwrap_err());
     }
+}
+
+/// A person chooses a state that grew from one only this PC still had: the PC follows, and that is
+/// no save replaced without a word.
+#[tokio::test]
+async fn a_pc_follows_the_choice_about_a_state_only_it_had() {
+    use Op::*;
+    let sent_again_by_another_pc = vec![
+        Mirror,
+        Play(0, Choice::Mine, 0, false),
+        ToggleUploads(0),
+        Play(1, Choice::NoAnswer, 1, false),
+        Background(0),
+        Rebuild,
+        PutBackAway(1, 13),
+        DecideNow(Some(3)),
+    ];
+    let sent_again_by_itself = vec![
+        Play(0, Choice::Mine, 0, false),
+        PlayAway(1, 1),
+        Mirror,
+        Play(0, Choice::Mine, 0, true),
+        Rebuild,
+        Observe(0),
+        DecideNow(Some(1)),
+    ];
+    let first = run(Run::Sync, 2, true, sent_again_by_another_pc, Place::Home).await;
+    let second = run(Run::Sync, 3, true, sent_again_by_itself, Place::Home).await;
+    assert_eq!((first, second), (Ok(()), Ok(())));
 }

@@ -46,11 +46,15 @@ impl Agent {
             // A load does the same before it writes (`restore`).
             Standing::Gone if stays => Ok(self.record_anew(game, Trigger::CatchUp).await?.is_some()),
             // Another PC sent it again (see `kept`), so this server does not know that it is in use
-            // here, and for that did not say that it waits for a choice: ask again once it does.
+            // here, and for that did not say that it waits for a choice. Only asked: the start of a
+            // game does not wait for a report that changes nothing.
             Standing::There => {
-                self.client.report_base(game, &base.version).await?;
-                let open = self.client.heads().await?.open_branches;
-                Ok(open.contains(&base.version))
+                let known = self.client.known(game, &base.content_hash, Some(&base.version));
+                let waits = known.await?.is_open_branch;
+                if waits {
+                    self.client.report_base(game, &base.version).await?;
+                }
+                Ok(waits)
             }
             Standing::Gone => Ok(false),
         }
