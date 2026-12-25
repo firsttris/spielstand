@@ -9,6 +9,8 @@ use crate::{
     agent::Agent,
     disk, gate,
     journal::{self, Load},
+    lang::pick,
+    say,
     store::Base,
     swap::{self, Standing},
     sync::Mode,
@@ -20,15 +22,19 @@ impl Agent {
     /// game's lock. An error: the disk may hold a mixture, so no flow goes on with it.
     pub(crate) async fn settle(&self, game: &str, mode: Mode) -> anyhow::Result<()> {
         let load = match journal::read(&self.dirs, game) {
-            Ok(None) => return Ok(()),
-            Ok(Some(load)) => load,
             // From another version of the agent: it says nothing this one could go by.
-            Err(e) => {
-                tracing::warn!("{game}: the record of a load is unreadable: {e:#}");
-                return journal::remove(&self.dirs, game);
+            Err(e) if e.is::<serde_json::Error>() => {
+                tracing::warn!("{game}: the record of a load makes no sense, put aside: {e:#}");
+                return journal::put_aside(&self.dirs, game);
             }
+            read => read,
         };
-        let settled = self.settle_load(game, mode, load).await;
+        let settled = match load {
+            Ok(Some(load)) => self.settle_load(game, mode, load).await,
+            Ok(None) => return Ok(()),
+            // There is one, and the disk may hold a mixture.
+            Err(e) => Err(e.context("the record of a load that did not end cannot be read")),
+        };
         if let Err(e) = &settled
             && gate::refusal(e).is_none()
         {
@@ -74,10 +80,17 @@ impl Agent {
             Standing::PlayedOn => {
                 self.ui
                     .info(
-                        &format!("{game}: Laden wurde unterbrochen"),
-                        "Danach hat sich der Spielstand auf diesem PC geändert; er bleibt, wie er ist. Der \
-                         Stand von davor und der geladene sind gesichert; in der Web-UI lässt sich jeder \
-                         davon laden.",
+                        &say!(
+                            "{game}: Laden wurde unterbrochen",
+                            "{game}: loading was interrupted"
+                        ),
+                        pick(
+                            "Danach hat sich der Spielstand auf diesem PC geändert; er bleibt, wie er ist. Der \
+                             Stand von davor und der geladene sind gesichert; in der Web-UI lässt sich jeder \
+                             davon laden.",
+                            "The save on this PC changed after that; it stays as it is. The state from before \
+                             and the loaded one are saved; either can be loaded in the web UI.",
+                        ),
                     )
                     .await;
             }
