@@ -210,6 +210,7 @@
   "foreign_syncthing": "Syncthing syncs this save too (folder {folder}). As long as it is not excluded there, Spielstand only backs up here. Set the game to “Back up only” if Syncthing should keep moving it.",
   "game_folders_save": "Save folders",
   "game_folders_saved": "Saved. The device looks there now.",
+  "files_unknown": "Which state {device} has is not known, so neither is which files change.",
   "game_folders_text": "Folders that hold games with their own Wine prefix, one path per line. ~ is the device's home folder.",
   "game_folders_title": "Game folders",
   "game_missing": "This game does not exist (yet).",

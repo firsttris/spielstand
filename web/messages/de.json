@@ -210,6 +210,7 @@
   "foreign_syncthing": "Syncthing synchronisiert diesen Spielstand mit (Ordner {folder}). Solange er dort nicht ausgenommen ist, sichert Spielstand hier nur. Stelle das Spiel auf „Nur sichern“, wenn Syncthing ihn weiter verschieben soll.",
   "game_folders_save": "Ordner speichern",
   "game_folders_saved": "Gespeichert. Das Gerät sucht jetzt dort.",
+  "files_unknown": "Welcher Stand auf {device} liegt, ist nicht bekannt, also auch nicht, welche Dateien sich ändern.",
   "game_folders_text": "Ordner, in denen Spiele mit eigenem Wine-Prefix liegen, ein Pfad pro Zeile. ~ steht für das Home-Verzeichnis des Geräts.",
   "game_folders_title": "Spiele-Ordner",
   "game_missing": "Dieses Spiel gibt es (noch) nicht.",

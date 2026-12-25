@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
+import type { GameDetail } from "../src/bindings/GameDetail";
 import { login } from "./helpers";
 
 // Playwright hides the scrollbars of headless Chromium; a sideways shift only shows with real ones.
@@ -86,6 +87,64 @@ for (const percent of [150, 200]) {
     for (const [i, dot] of dots.entries()) expect(Math.abs(dot - (rows[i]?.middle ?? 0))).toBeLessThan(2);
   });
 }
+
+/** Elden Ring as the server has it, with 20 more versions before its first one. */
+async function longHistory(page: Page) {
+  await page.route("**/api/games/ELDEN%20RING", async (route) => {
+    const response = await route.fetch();
+    const game: GameDetail = await response.json();
+    const first = game.versions.at(-1);
+    if (!first) throw new Error("no version");
+    const more = Array.from({ length: 20 }, (_, i) => ({
+      ...first,
+      meta: { ...first.meta, id: `more-${i}`, parent: i === 19 ? first.meta.id : `more-${i + 1}` },
+    }));
+    const versions = game.versions.slice(0, -1);
+    await route.fulfill({ response, json: { ...game, versions: [...versions, ...more, first] } });
+  });
+}
+
+test.describe("the version chosen far down a long history", () => {
+  const chooseLast = async (page: Page) => {
+    await longHistory(page);
+    await login(page, "/games/ELDEN%20RING");
+    const last = page.getByRole("list", { name: "Versionen" }).getByRole("button").last();
+    await last.focus();
+    await page.keyboard.press("Enter");
+    await expect(last).toHaveAttribute("aria-pressed", "true");
+    return { last, panel: page.getByRole("region", { name: /Wohnzimmer-PC$/ }) };
+  };
+
+  test("stays in view next to the list, which keeps the focus", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 400 });
+    const { last, panel } = await chooseLast(page);
+    await expect(panel.getByRole("heading")).toBeInViewport({ ratio: 1 });
+    await expect(last).toBeFocused();
+    await expect(last).toBeInViewport({ ratio: 1 });
+    // The same in the middle of the list.
+    const middle = page.getByRole("list", { name: "Versionen" }).getByRole("button").nth(12);
+    await middle.click();
+    await expect(middle).toHaveAttribute("aria-pressed", "true");
+    await expect(panel.getByRole("heading")).toBeInViewport({ ratio: 1 });
+    // Higher than the window, it scrolls on its own.
+    const download = panel.getByRole("link", { name: "Herunterladen" });
+    await expect(download).not.toBeInViewport();
+    const before = await page.evaluate(() => window.scrollY);
+    await download.focus();
+    await expect(download).toBeInViewport();
+    expect(await page.evaluate(() => window.scrollY)).toBe(before);
+  });
+
+  for (const reducedMotion of ["reduce", "no-preference"] as const) {
+    test(`is led to on a phone (reduced motion: ${reducedMotion})`, async ({ page }) => {
+      await page.setViewportSize({ width: 375, height: 600 });
+      await page.emulateMedia({ reducedMotion });
+      const { panel } = await chooseLast(page);
+      await expect(panel).toBeFocused();
+      await expect(panel.getByRole("heading")).toBeInViewport({ ratio: 1 });
+    });
+  }
+});
 
 test.describe("in a low window", () => {
   test.use({ viewport: { width: 700, height: 320 } });
