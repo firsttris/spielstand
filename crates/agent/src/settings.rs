@@ -37,6 +37,11 @@ impl Sources {
             .find_map(|c| prefixes::laufzeit_games(c))
     }
 
+    /// Laufzeit's library is there, but makes no sense (it may be written right now).
+    pub fn is_laufzeit_unreadable(&self) -> bool {
+        self.laufzeit_configs.iter().any(|c| c.exists()) && self.laufzeit_games().is_none()
+    }
+
     pub fn stellwerk_installed(&self) -> bool {
         self.stellwerk_dir
             .as_deref()

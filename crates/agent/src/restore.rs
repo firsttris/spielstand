@@ -45,6 +45,7 @@ impl Agent {
     /// [`Agent::restore_version`] for a flow that holds the game's lock already.
     pub(crate) async fn load(&self, game: &str, id: &str, mode: Mode, cause: Cause) -> anyhow::Result<()> {
         self.check_not_running(game, mode).await?;
+        self.look_at_prefixes().await;
         let meta = self.client.meta(id).await?;
         anyhow::ensure!(meta.game == game, "version {id} belongs to {}", meta.game);
         let prefix = match self.place_for(game, &meta) {

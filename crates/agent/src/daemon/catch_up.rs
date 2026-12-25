@@ -26,6 +26,7 @@ pub(super) async fn flush(agent: &Agent, sending: &tokio::sync::Mutex<()>) {
 
 /// Syncs every game to follow that is not running; uploads changes, fetches new heads.
 pub(super) async fn catch_up(agent: &Agent, playing: &Playing) {
+    agent.look_at_prefixes().await;
     let games = agent.games_to_follow().await;
     let pass = agent.pass();
     for game in games.iter().filter(|g| !busy(agent, g, playing)) {
@@ -96,7 +97,7 @@ pub(super) async fn keep_looking(agent: &Agent, playing: &Playing, timings: &Tim
             () = tokio::time::sleep(timings.catch_up) => {
                 let due = !any_game_runs(agent, playing) && is_due();
                 if due {
-                    agent.configure_scanner();
+                    agent.look_at_prefixes().await;
                 }
                 due
             }

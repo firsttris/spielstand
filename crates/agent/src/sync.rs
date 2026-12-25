@@ -321,6 +321,7 @@ impl Agent {
             let _ = self.client.presence(None).await;
         }
         let _working = working?;
+        self.look_at_prefixes().await;
         let made = self.snapshot(game, Trigger::Session, Some(seconds)).await?;
         let _ = self.client.presence(None).await;
         let mut sent = self.send_of(game).await;

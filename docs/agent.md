@@ -114,7 +114,8 @@ Steam, Heroic, Lutris and the default Wine prefix, it looks in:
   `~/.var/app/io.github.firsttris.Laufzeit/config/`). Until Laufzeit's first start after its rename
   the library is still in Prefixr's folder `com.tristan.prefixr`, and the agent reads it there.
   A game found there counts as installed on this PC, so a new PC loads its saves before the first
-  start. See [Games in Wine prefixes](how-it-works.md#games-in-wine-prefixes).
+  start. The library and the game folders are read again at every catch-up, when a game ends and
+  before a load, so a game you add or move to another prefix counts right away. See [Games in Wine prefixes](how-it-works.md#games-in-wine-prefixes).
 - **A prefix chosen in the web UI** for a game on this PC.
 - **Switch emulators**: Eden, Citron, yuzu, Suyu, Sudachi and Ryujinx, see
   [Switch emulators](emulators.md).
