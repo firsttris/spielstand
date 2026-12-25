@@ -11,7 +11,8 @@ use spielstand_core::pack::Source;
 use spielstand_protocol::GameProblem;
 
 use crate::{
-    disk::{in_prefix, real_path, same_content},
+    disk::{in_prefix, real_path},
+    each_once::same_content,
     file_names::Known,
 };
 

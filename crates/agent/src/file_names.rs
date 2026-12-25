@@ -11,13 +11,14 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
-use spielstand_core::portable::{self, Anchors};
+use spielstand_core::portable::{self, documents};
 use spielstand_protocol::VersionMeta;
 
 use crate::{
     agent::Agent,
     disk::{self, real_path},
-    other_names, targets,
+    other_names,
+    targets::{self, Reading},
 };
 
 /// The names in a version.
@@ -37,6 +38,10 @@ impl FileNames {
             paths: paths.into_iter().collect(),
         }
     }
+
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &str> + Clone {
+        self.paths.iter().map(String::as_str)
+    }
 }
 
 /// What this disk's files and folders are called, by their real path.
@@ -46,29 +51,29 @@ pub(crate) struct Known<'a> {
     folders: HashMap<PathBuf, &'a str>,
     /// Folders that are in the version in another spelling as well.
     twice: HashSet<PathBuf>,
+    /// The home's folder the version has instead of the prefix's documents.
+    documents: Option<String>,
 }
 
 /// A folder inherits its name down to what is new in it, unless that is in a launcher's folder,
 /// which is elsewhere on another PC. The game folders are not: another PC may have none.
 fn inherits(derived: &str, folder: &str) -> bool {
     let in_launcher = derived.starts_with("<root:") && !derived.starts_with("<root:games>");
-    !in_launcher || folder.starts_with("<root:")
+    // A full path is of this PC only, and what is above it can be anything.
+    let is_full = !folder.starts_with('<') && derived.starts_with('<');
+    !is_full && (!in_launcher || folder.starts_with("<root:"))
 }
 
 impl<'a> Known<'a> {
-    pub(crate) fn on_disk(
-        names: &'a FileNames,
-        game: &str,
-        anchors: &Anchors,
-        prefix: Option<&Path>,
-    ) -> Self {
+    pub(crate) fn on_disk(names: &'a FileNames, reading: &Reading<'_>) -> Self {
         let mut known = Self {
             names: names.paths.iter().map(String::as_str).collect(),
             files: HashMap::new(),
             folders: HashMap::new(),
             twice: HashSet::new(),
+            documents: reading.documents.clone(),
         };
-        for (name, path) in targets::places_of(&names.paths, game, anchors, prefix) {
+        for (name, path) in targets::places_of(&names.paths, reading) {
             known.files.entry(real_path(&path)).or_insert(name);
             let above = std::iter::successors(name.rsplit_once('/'), |(folder, _)| folder.rsplit_once('/'));
             for ((folder, _), place) in above.zip(path.ancestors().skip(1)) {
@@ -122,7 +127,14 @@ impl<'a> Known<'a> {
                 .replace('\\', "/");
             inherits(&derived, name).then(|| normal(&format!("{name}/{below}")))
         });
-        named.unwrap_or(derived)
+        // One way of naming per version: with the prefix's documents beside the home's, the home's
+        // would no longer stand for those.
+        let named = named.unwrap_or(derived);
+        let at_home = self
+            .documents
+            .as_deref()
+            .and_then(|folder| documents::to_home(&named, folder));
+        at_home.unwrap_or(named)
     }
 }
 
@@ -202,7 +214,10 @@ impl Agent {
 
 #[cfg(all(test, unix))]
 mod tests {
+    use spielstand_core::portable::Anchors;
+
     use super::*;
+    use crate::{engine::FakeScanner, home_documents::Here};
 
     struct Disk {
         dir: tempfile::TempDir,
@@ -232,7 +247,17 @@ mod tests {
         fn name(&self, names: &[&str], file: &str, derived: &str) -> String {
             let names = FileNames::new(names.iter().map(|n| n.to_string()));
             let prefix = self.anchors.home.join("pfx");
-            let known = Known::on_disk(&names, "G", &self.anchors, Some(&prefix));
+            let scanner = FakeScanner {
+                anchors: self.anchors.clone(),
+                ..Default::default()
+            };
+            let here = Here {
+                scanner: &scanner,
+                game: "G",
+                prefix: Some(&prefix),
+                saves: &|| Ok(vec![]),
+            };
+            let known = Known::on_disk(&names, &Reading::of(names.iter(), here).unwrap());
             assert!(self.dir.path().exists());
             known.name(&self.anchors.home.join(file), derived.into())
         }
@@ -282,6 +307,13 @@ mod tests {
                 "Steam/x/b".into(),
                 "<root:steam>/x/b".into(),
                 "<root:steam>/x/b".into(),
+            ),
+            // A full path in a version says nothing about another folder.
+            (
+                disk.anchors.home.join("other/a").display().to_string(),
+                "saves/a".into(),
+                "<home>/saves/a".into(),
+                "<home>/saves/a".into(),
             ),
             (
                 "<home>/other/a".into(),

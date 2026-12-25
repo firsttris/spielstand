@@ -130,8 +130,9 @@ docker/       the image: server, agent binaries, rclone
   disk spells or links a folder. The agent keeps the names of the version the disk holds (`file_names` in
   its database) and calls the files by them (`file_names.rs`); `targets.rs` finds where a name goes,
   `spelling.rs` in which spelling. A name for a new file comes from its folders, or from `disk.rs`.
-  A name in a history is never changed: one from an older agent (`<home>/Documents/…`) is resolved
-  (`targets.rs`, `core/src/portable/documents.rs`), and `other_names.rs` lists what else the files on a disk
+  A name in a history is never changed. Whether one from an older agent (`<home>/Documents/…`) means the
+  home or the prefix is decided once for all names of a version (`home_documents.rs`), and `each_once.rs`
+  sees to it that two files never share a name; `other_names.rs` lists what else the files on a disk
   may be called, for asking the server and for a base whose names were not noted. `spelled_twice.rs`
   decides about a folder in two spellings.
 - **Writing saves** (`agent/src/write.rs`) stages, verifies, renames and rolls back; `disk.rs` reads

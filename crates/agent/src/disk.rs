@@ -8,7 +8,7 @@
 //! up is what a load replaces.
 
 use std::{
-    collections::{HashMap, hash_map::Entry},
+    collections::HashMap,
     io,
     path::{Path, PathBuf},
 };
@@ -27,11 +27,13 @@ pub use crate::{
 };
 
 use crate::{
-    anchored, emulators,
+    anchored, each_once, emulators,
     engine::Scanner,
     file_names::{FileNames, Known},
     hashes::Hashes,
-    prefixes, spelled_twice, targets,
+    home_documents::{self, Here},
+    prefixes, spelled_twice,
+    targets::{self, Reading},
     unclear::Unclear,
 };
 
@@ -137,10 +139,16 @@ fn portable_of(path: &Path, place: Place<'_>, anchors: &Anchors, links: Links) -
         Place::None => None,
     };
     found.unwrap_or_else(|| match links {
-        Links::Inside => anchored::portable_path(path, anchors),
+        Links::Inside => home_documents::portable_path(path, anchors),
         // Their lookup gave them real paths only.
         Links::Outside => anchored::portable_path(&real_path(path), anchors),
     })
+}
+
+/// What the file at `path` is called by where it really is.
+fn own_name(path: &Path, place: Place<'_>, anchors: &Anchors) -> String {
+    let real = home_documents::where_it_is(path, &anchors.home);
+    portable_of(&real, place, anchors, Links::Inside)
 }
 
 /// What a file is called that a link in the prefix leads to.
@@ -246,46 +254,6 @@ fn missing_prefix(scanner: &dyn Scanner, game: &str) -> Option<GameProblem> {
     })
 }
 
-pub(crate) fn same_content(a: &Path, b: &Path) -> bool {
-    let [a, b] = [a, b].map(pack::sha256_file);
-    a.is_ok_and(|a| b.is_ok_and(|b| a == b))
-}
-
-/// Every real file among `files` once. Of the ways that lead to it, through the game's own prefix
-/// comes first, then one outside the prefixes: any prefix can link to the home.
-fn once(scanner: &dyn Scanner, game: &str, files: Vec<PathBuf>, prefix: Option<&Path>) -> Vec<PathBuf> {
-    let own = scanner.own_prefix(game);
-    let rank = |file: &Path| match prefixes::prefix_of(file) {
-        Some(_) if own.as_deref().is_some_and(|own| in_prefix(file, own)) => 0,
-        None => 1,
-        Some(_) if prefix.is_some_and(|prefix| in_prefix(file, prefix)) => 2,
-        Some(_) => 3,
-    };
-    let mut at: HashMap<PathBuf, usize> = HashMap::new();
-    let mut out: Vec<PathBuf> = vec![];
-    for file in files {
-        match at.entry(real_path(&file)) {
-            Entry::Vacant(new) => {
-                new.insert(out.len());
-                out.push(file);
-            }
-            Entry::Occupied(known) => {
-                let known = &mut out[*known.get()];
-                if rank(&file) < rank(known) {
-                    *known = file;
-                }
-            }
-        }
-    }
-    // Through another prefix than the saves are in, a link says nothing about the game.
-    let as_it_is = |file: PathBuf| {
-        let real = (rank(&file) == 3).then(|| real_path(&file));
-        real.filter(|real| prefixes::prefix_of(real).is_none())
-            .unwrap_or(file)
-    };
-    out.into_iter().map(as_it_is).collect()
-}
-
 /// Every real file among `files` once, with its portable path, and the prefix they are in.
 pub(crate) fn sources_of(
     scanner: &dyn Scanner,
@@ -293,34 +261,54 @@ pub(crate) fn sources_of(
     files: Vec<PathBuf>,
     names: &FileNames,
 ) -> (Vec<Source>, Option<PathBuf>) {
-    let (sources, prefix, _) = named(scanner, game, files, names);
+    let prefix = main_place(scanner, game, &files);
+    let saves = || Ok(files.clone());
+    let here = Here {
+        scanner,
+        game,
+        prefix: prefix.as_deref(),
+        saves: &saves,
+    };
+    let sources = named(names, here, files.clone()).sources;
     (sources, prefix)
 }
 
-fn named<'a>(
-    scanner: &dyn Scanner,
-    game: &str,
-    files: Vec<PathBuf>,
-    names: &'a FileNames,
-) -> (Vec<Source>, Option<PathBuf>, Known<'a>) {
-    let anchors = scanner.anchors();
+/// The prefix the save `files` are in; for a Switch game its save folder.
+fn main_place(scanner: &dyn Scanner, game: &str, files: &[PathBuf]) -> Option<PathBuf> {
     let save_dir = scanner.emulator_place(game).and_then(Result::ok).map(|p| p.dir);
-    let prefix = save_dir.or_else(|| prefixes::main_of(&files));
-    let place = place_of(scanner, game, prefix.as_deref());
-    let known = Known::on_disk(names, game, &anchors, prefix.as_deref());
-    let sources = once(scanner, game, files, prefix.as_deref())
+    save_dir.or_else(|| prefixes::main_of(files))
+}
+
+/// The save files with their names, and what these were worked out by.
+struct Named<'a> {
+    sources: Vec<Source>,
+    known: Known<'a>,
+    reading: Reading<'a>,
+}
+
+/// `at` is the prefix or save folder the files are in.
+fn named<'a>(names: &'a FileNames, here: Here<'a>, files: Vec<PathBuf>) -> Named<'a> {
+    let Here {
+        scanner,
+        game,
+        prefix: at,
+        ..
+    } = here;
+    let reading = Reading::of(names.iter(), here).unwrap_or_else(|_| Reading::literal(here));
+    let place = place_of(scanner, game, at);
+    let known = Known::on_disk(names, &reading);
+    let sources = each_once::files(scanner, game, files, at)
         .into_iter()
         .map(|path| Source {
-            portable: known.name(&path, portable_of(&path, place, &anchors, Links::Inside)),
+            portable: known.name(&path, portable_of(&path, place, &reading.anchors, Links::Inside)),
             path,
         })
         .collect();
-    (sources, prefix, known)
-}
-
-/// Two names that are one file for a game in a Wine prefix, its own or one in a launcher's folder.
-fn is_same_ignoring_case(a: &str, b: &str) -> bool {
-    portable::split_at_drive_c(a).is_some() && a.to_lowercase() == b.to_lowercase()
+    Named {
+        sources: each_once::own_names(sources, |path| own_name(path, place, &reading.anchors)),
+        known,
+        reading,
+    }
 }
 
 /// Two files for one place: which one counts, if that is clear.
@@ -331,17 +319,35 @@ enum Rival {
 }
 
 fn found(scanner: &dyn Scanner, game: &str, files: Vec<PathBuf>, names: &FileNames) -> Found {
-    let (all, prefix, known) = named(scanner, game, files, names);
-    let anchors = scanner.anchors();
+    let prefix = main_place(scanner, game, &files);
+    let saves = || Ok(files.clone());
+    let here = Here {
+        scanner,
+        game,
+        prefix: prefix.as_deref(),
+        saves: &saves,
+    };
+    let Named {
+        sources: all,
+        known,
+        reading,
+    } = named(names, here, files.clone());
     let written = |source: &Source| {
         let name = std::slice::from_ref(&source.portable);
-        let target = targets::places_of(name, game, &anchors, prefix.as_deref()).pop();
+        let target = targets::places_of(name, &reading).pop();
         target.is_some_and(|(_, target)| real_path(&target) == real_path(&source.path))
     };
+    let place = place_of(scanner, game, prefix.as_deref());
+    let own_name = |source: &Source| own_name(&source.path, place, &reading.anchors).to_lowercase();
+    let is_same_place = |first: &Source, second: &Source| own_name(first) == own_name(second);
     let rival = |first: &Source, second: &Source| {
         // Two real profiles, or two Steam libraries, with the same save path: the one a load
         // would write to.
         let same_name = first.portable == second.portable;
+        // Not a file of the home and one of the prefix: that is no copy, but another save.
+        if same_name && !is_same_place(first, second) {
+            return Rival::Unclear;
+        }
         if same_name && written(second) {
             return Rival::Second;
         }
@@ -350,7 +356,7 @@ fn found(scanner: &dyn Scanner, game: &str, files: Vec<PathBuf>, names: &FileNam
         }
         // Also a file that is there in two spellings, of which the game uses one: which one is the
         // save is for the person to say, unless it makes no difference.
-        match same_content(&first.path, &second.path) {
+        match each_once::same_content(&first.path, &second.path) {
             true if known.has(&second.portable) => Rival::Second,
             true => Rival::First,
             false => Rival::Unclear,
@@ -366,7 +372,7 @@ fn found(scanner: &dyn Scanner, game: &str, files: Vec<PathBuf>, names: &FileNam
         let clashes = |other: &Source| {
             let both_known = || known.has(&other.portable) && known.has(&source.portable);
             other.portable == source.portable
-                || (is_same_ignoring_case(&other.portable, &source.portable) && !both_known())
+                || (each_once::is_same_ignoring_case(&other.portable, &source.portable) && !both_known())
         };
         let Some(first) = at.iter().copied().find(|at| clashes(&sources[*at])) else {
             at.push(sources.len());

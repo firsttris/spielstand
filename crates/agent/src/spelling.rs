@@ -12,7 +12,7 @@ use std::{
 
 use ludusavi::path::StrictPath;
 
-use crate::lookup::is_absent;
+use crate::{disk::real_path, lookup::is_absent};
 
 fn lower(name: &OsStr) -> String {
     name.to_string_lossy().to_lowercase()
@@ -67,12 +67,24 @@ fn reach(dir: &Path, rest: Components<'_>) -> usize {
         .unwrap_or(0)
 }
 
+/// The game's saves, looked up when two folders are to be compared.
+type Saves<'a> = &'a dyn Fn() -> io::Result<Vec<PathBuf>>;
+
+/// How many of `saves` are in `folder`.
+fn held_in(folder: &Path, saves: &[PathBuf]) -> usize {
+    let folder = real_path(folder);
+    saves
+        .iter()
+        .filter(|file| real_path(file).starts_with(&folder))
+        .count()
+}
+
 type Below<'a> = Vec<(usize, Components<'a>)>;
 
 /// Which of the entries `there` of `dir`, that differ in case only, is `name`: the one that has most
 /// of what is looked for `below`, as a folder left behind empty is not the one in use; of several,
-/// the one spelled exactly so. The error has those it could be.
-fn one_of(dir: &Path, name: &OsStr, there: &[&OsString], below: &Below<'_>) -> Spelled {
+/// the one with the most saves (see `spelled_twice`), then the one spelled exactly so. The error has those it could be.
+fn one_of(dir: &Path, name: &OsStr, there: &[&OsString], below: &Below<'_>, saves: Saves<'_>) -> Spelled {
     match there {
         [] => return Ok(dir.join(name)),
         [only] => return Ok(dir.join(only)),
@@ -92,6 +104,14 @@ fn one_of(dir: &Path, name: &OsStr, there: &[&OsString], below: &Below<'_>) -> S
     let most = measured.iter().map(|(n, _)| *n).max();
     let best = measured.into_iter().filter(|(n, _)| Some(*n) == most);
     let mut best: Vec<PathBuf> = best.map(|(_, path)| path).collect();
+    if best.len() > 1 {
+        let saves = match saves() {
+            Ok(saves) => saves,
+            Err(e) => return Err(Unknown::Unreadable(format!("{}: {e}", dir.display()))),
+        };
+        let most = best.iter().map(|path| held_in(path, &saves)).max();
+        best.retain(|path| Some(held_in(path, &saves)) == most);
+    }
     let exact = dir.join(name);
     match best.len() {
         1 => Ok(best.remove(0)),
@@ -100,7 +120,7 @@ fn one_of(dir: &Path, name: &OsStr, there: &[&OsString], below: &Below<'_>) -> S
     }
 }
 
-fn settle(dir: &Path, below: Below<'_>, out: &mut [Spelled]) {
+fn settle(dir: &Path, below: Below<'_>, saves: Saves<'_>, out: &mut [Spelled]) {
     let mut asked: BTreeMap<&OsStr, Below<'_>> = BTreeMap::new();
     for (i, mut rest) in below {
         match rest.next() {
@@ -113,7 +133,7 @@ fn settle(dir: &Path, below: Below<'_>, out: &mut [Spelled]) {
     }
     let names = match names_in(dir) {
         Ok(names) => names,
-        Err(e) => return settle_unlisted(dir, &e, asked, out),
+        Err(e) => return settle_unlisted(dir, &e, asked, saves, out),
     };
     let mut there: HashMap<String, Vec<&OsString>> = HashMap::new();
     for name in &names {
@@ -130,25 +150,31 @@ fn settle(dir: &Path, below: Below<'_>, out: &mut [Spelled]) {
         // The version itself has both spellings, as two folders or files: so they stay, unless the
         // game has one folder here.
         let at = match spellings[&folded].as_slice() {
-            [_] => one_of(dir, name, here, &below),
+            [_] => one_of(dir, name, here, &below, saves),
             both if is_folder && !here.is_empty() && !both.iter().all(|s| here.iter().any(|h| h == s)) => {
                 Err(Unknown::Twice(both.iter().map(|s| dir.join(s)).collect()))
             }
             _ => Ok(dir.join(name)),
         };
         match at {
-            Ok(at) => settle(&at, below, out),
+            Ok(at) => settle(&at, below, saves, out),
             Err(unknown) => below.iter().for_each(|(i, _)| out[*i] = Err(unknown.clone())),
         }
     }
 }
 
 /// [`settle`] for a `dir` that cannot be listed: what is there spelled exactly so is certain.
-fn settle_unlisted(dir: &Path, e: &io::Error, asked: BTreeMap<&OsStr, Below<'_>>, out: &mut [Spelled]) {
+fn settle_unlisted(
+    dir: &Path,
+    e: &io::Error,
+    asked: BTreeMap<&OsStr, Below<'_>>,
+    saves: Saves<'_>,
+    out: &mut [Spelled],
+) {
     for (name, below) in asked {
         let exact = dir.join(name);
         match e.kind() == io::ErrorKind::PermissionDenied && exact.exists() {
-            true => settle(&exact, below, out),
+            true => settle(&exact, below, saves, out),
             false => below.iter().for_each(|(i, _)| {
                 out[*i] = Err(Unknown::Unreadable(format!("{}: {e}", dir.display())));
             }),
@@ -159,22 +185,15 @@ fn settle_unlisted(dir: &Path, e: &io::Error, asked: BTreeMap<&OsStr, Below<'_>>
 /// `paths`, the ones below `base` as they are spelled on the disk; what is not there yet stays as
 /// given. Settled together: names that differ only in case among them are different files. An error
 /// says why the place of a path is not known.
-pub(crate) fn on_disk(base: &Path, paths: &[PathBuf]) -> Vec<Spelled> {
+pub(crate) fn on_disk(base: &Path, paths: &[PathBuf], saves: Saves<'_>) -> Vec<Spelled> {
     let mut out: Vec<Spelled> = paths.iter().cloned().map(Ok).collect();
     let is_plain = |rest: &Path| rest.components().all(|c| matches!(c, Component::Normal(_)));
     let below = paths.iter().enumerate().filter_map(|(i, path)| {
         let rest = path.strip_prefix(base).ok().filter(|rest| is_plain(rest))?;
         Some((i, rest.components()))
     });
-    settle(base, below.collect(), &mut out);
+    settle(base, below.collect(), saves, &mut out);
     out
-}
-
-/// Whether the folder `file` goes into is in `base` already, in any spelling.
-pub(crate) fn folder_is_there(base: &Path, file: &Path) -> bool {
-    let folder = file.parent().map(Path::to_path_buf);
-    let spelled = folder.and_then(|folder| on_disk(base, &[folder]).pop());
-    spelled.is_some_and(|folder| folder.map_or(true, |folder| folder.is_dir()))
 }
 
 /// Where a pattern goes into a Wine prefix.
@@ -277,7 +296,7 @@ mod tests {
     fn on(files: &[&str], wanted: &[&str]) -> Vec<String> {
         let dir = disk(files);
         let paths: Vec<PathBuf> = wanted.iter().map(|w| dir.path().join(w)).collect();
-        let found = on_disk(dir.path(), &paths).into_iter();
+        let found = on_disk(dir.path(), &paths, &|| Ok(vec![])).into_iter();
         let below = |p: PathBuf| p.strip_prefix(dir.path()).unwrap().display().to_string();
         found.map(|p| p.map_or("?".into(), below)).collect()
     }
@@ -335,7 +354,7 @@ mod tests {
             let mut out: Vec<Spelled> = vec![Ok(dir.path().join("My Games/G/a"))];
             let rest = Path::new("G/a").components();
             let asked = BTreeMap::from([(OsStr::new(folder), vec![(0, rest)])]);
-            settle_unlisted(dir.path(), &refused, asked, &mut out);
+            settle_unlisted(dir.path(), &refused, asked, &|| Ok(vec![]), &mut out);
             out.remove(0)
         };
         assert!(matches!(unlisted("My Games"), Err(Unknown::Unreadable(_))));
@@ -346,7 +365,7 @@ mod tests {
     fn what_climbs_or_lies_elsewhere_stays_as_given() {
         let dir = disk(&["x/a"]);
         let paths = [dir.path().join("X/../../a"), PathBuf::from("/elsewhere/X")];
-        assert_eq!(on_disk(dir.path(), &paths), paths.map(Ok));
+        assert_eq!(on_disk(dir.path(), &paths, &|| Ok(vec![])), paths.map(Ok));
     }
 
     #[test]

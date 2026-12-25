@@ -43,9 +43,13 @@ even where it would be named differently today:
 - **Linked folders.** Plain Wine links a profile's `Documents` to the one in your home. Saves
   found through the link are named by their place in the prefix, where a PC with Proton or Windows
   has them. Older agents named them after the home folder (`<home>/Documents/…`). Such a history keeps
-  its names, and a PC on which the game has documents of its own loads it into those. If the agent
-  does not know the game's prefix, it asks. A documents folder moved to a place of its own
-  (`~/data/docs`) is not recognised; loading such an older version there fails and changes nothing.
+  its names. A PC reads them as the documents of the game's prefix, unless the version has files in
+  those as well, or the game has saves in the home's documents there: then they mean the home. If the
+  agent does not know the game's prefix, it asks.
+- **Two places.** A native game saves in the home's documents and its Windows version in a prefix. If
+  a PC has both, both are backed up, each under its own name, and a version puts each back where it
+  was. After a load the agent looks where the game's saves are; if one is not where it was written,
+  the load is undone.
 
 A PC where a game is new takes the names from the server's current version. Only a save made there
 without the server, before it ever had one of the versions, can look like another state although the

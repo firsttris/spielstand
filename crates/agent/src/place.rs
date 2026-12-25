@@ -5,13 +5,13 @@ use std::path::PathBuf;
 use spielstand_core::portable::{self, documents};
 use spielstand_protocol::{GameProblem, VersionMeta};
 
-use crate::{agent::Agent, disk, file_names::FileNames, prefixes, settings, unclear};
+use crate::{agent::Agent, disk, file_names::FileNames, home_documents, prefixes, settings, unclear};
 
 impl Agent {
     /// [`Agent::prefix_for`], when every file of the version has a clear place here.
     pub fn place_for(&self, game: &str, meta: &VersionMeta) -> Result<Option<PathBuf>, GameProblem> {
         let prefix = self.prefix_for(game, meta)?;
-        let targets = disk::targets(meta, &self.scanner.anchors(), prefix.as_deref());
+        let targets = disk::targets(self.scanner.as_ref(), meta, prefix.as_deref());
         match targets.err().and_then(|e| unclear::problem_of(&e)) {
             Some(problem) => Err(problem),
             None => Ok(prefix),
@@ -29,13 +29,16 @@ impl Agent {
         let anchors = self.scanner.anchors();
         let has = |is_so: &dyn Fn(&str) -> bool| meta.files.iter().any(|f| is_so(&f.path));
         let needs_one = has(&|path| portable::windows::needs_prefix(path, &anchors));
-        let may_have = anchors.windows.is_none() && has(&|path| documents::in_prefix(path).is_some());
+        let may_have = anchors.windows.is_none() && has(&|path| documents::folder_of(path).is_some());
         if !needs_one && !may_have {
             return Ok(None);
         }
         let existing = |p: PathBuf| prefixes::is_wine_prefix(&p).then_some(p);
         let found = disk::fresh(self.scanner.as_ref(), game, &FileNames::of(meta)).ok();
-        let is_at_home = |f: &disk::Found| f.prefix.is_none() && !f.sources.is_empty();
+        let is_at_home = |f: &disk::Found| {
+            let saves = f.sources.iter().map(|s| s.path.as_path());
+            f.prefix.is_none() && home_documents::has_saves(saves, &anchors)
+        };
         if !needs_one && found.as_ref().is_some_and(is_at_home) {
             return Ok(None);
         }

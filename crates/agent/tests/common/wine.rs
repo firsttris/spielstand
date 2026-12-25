@@ -3,6 +3,8 @@
 
 use spielstand_core::pack::{self, Source};
 
+use spielstand_agent::{engine::FakeScanner, settings::Sources};
+
 use super::{GAME, Pc, cli::Cli, make_prefix};
 
 pub const MANIFEST: &str = "Hades:\n  files:\n    <winDocuments>/My Games/Hades:\n      tags: [save]\n";
@@ -51,14 +53,16 @@ pub fn link_documents(pc: &Pc, name: &str) {
 /// Makes what is on the disk of `pc` a version whose files are below `folder`, as an agent up to
 /// 0.3.23 did, and forgets what only a newer one notes. It waits for its upload.
 pub async fn back_up_as_before(pc: &Pc, folder: &str) -> String {
-    let sources: Vec<Source> = pc
-        .read_slots()
-        .into_keys()
-        .map(|name| Source {
-            portable: format!("{folder}/{name}"),
-            path: pc.save_file().with_file_name(name),
-        })
-        .collect();
+    let source = |name: String| Source {
+        portable: format!("{folder}/{name}"),
+        path: pc.save_file().with_file_name(name),
+    };
+    record_as_before(pc, pc.read_slots().into_keys().map(source).collect()).await
+}
+
+/// The same with these files, under these names.
+pub async fn record_as_before(pc: &Pc, sources: Vec<Source>) -> String {
+    let in_prefix = sources.iter().any(|s| s.portable.starts_with("<prefix>/"));
     let id = spielstand_core::new_version_id(chrono::Utc::now());
     let blob = pc.home.with_file_name(&id);
     let packed = pack::pack(&sources, &blob).unwrap();
@@ -74,7 +78,7 @@ pub async fn back_up_as_before(pc: &Pc, folder: &str) -> String {
         blob_sha256: packed.blob_sha256,
         blob_size: packed.blob_size,
         files: packed.files,
-        prefix: None,
+        prefix: in_prefix.then(|| "<home>/pfx".into()),
         title: None,
         merged_from: None,
     };
@@ -87,4 +91,70 @@ pub async fn forget_names(pc: &Pc) {
     let db = format!("sqlite://{}", pc.agent.dirs.db().display());
     let db = sqlx::SqlitePool::connect(&db).await.unwrap();
     sqlx::query("DELETE FROM file_names").execute(&db).await.unwrap();
+}
+
+const TWO_PLACES: [&str; 2] = [
+    "Documents/EldenRing",
+    "pfx/drive_c/users/steamuser/Documents/EldenRing",
+];
+
+/// A PC with a native version of the game, which saves in the home's documents, and the Windows
+/// version in a prefix with documents of its own. With `plain` the native one is a Windows version as
+/// well, in a prefix that plain Wine made, and found through its link.
+pub async fn pc_with_two_places(s: &super::Server, name: &str, plain: bool) -> Pc {
+    let [at_home, in_prefix] = TWO_PLACES;
+    let pc = super::pc_with(s, name, |home| {
+        make_prefix(&home.join("pfx"), &["steamuser"]);
+        for place in TWO_PLACES {
+            std::fs::create_dir_all(home.join(place)).unwrap();
+        }
+        let users = home.join("plain/drive_c/users/tristan");
+        if plain {
+            make_prefix(&home.join("plain"), &["tristan"]);
+            std::os::unix::fs::symlink(home.join("Documents"), users.join("Documents")).unwrap();
+        }
+        let found = if plain {
+            users.join(at_home)
+        } else {
+            home.join(at_home)
+        };
+        let scanner = FakeScanner {
+            anchors: spielstand_core::portable::Anchors {
+                home: home.to_path_buf(),
+                ..Default::default()
+            },
+            games: [(GAME.to_string(), vec![found, home.join(in_prefix)])].into(),
+            ..Default::default()
+        };
+        (scanner, Sources::default())
+    })
+    .await;
+    Pc {
+        saves: at_home.into(),
+        second: Some(in_prefix.into()),
+        ..pc
+    }
+}
+
+/// Both saves of [`pc_with_two_places`] as an agent up to 0.3.23 backed them up.
+pub async fn back_up_two_places_as_before(pc: &Pc) -> String {
+    let names = [
+        "<home>/Documents/EldenRing/ER0000.sl2",
+        "<prefix>/drive_c/users/<user>/Documents/EldenRing/ER0000.sl2",
+    ];
+    let source = |(slot, name): (usize, &str)| Source {
+        portable: name.into(),
+        path: pc.slot_file(slot),
+    };
+    record_as_before(pc, names.into_iter().enumerate().map(source).collect()).await
+}
+
+/// The name in [`Pc::read_slots`] of the file `portable` of a version.
+pub fn slot_name(portable: &str) -> String {
+    let name = portable.rsplit('/').next().unwrap();
+    let is_second = portable == format!("<prefix>/drive_c/users/<user>/{}/{name}", TWO_PLACES[0]);
+    match is_second {
+        true => name.replace("ER0000", "ER0001"),
+        false => name.to_string(),
+    }
 }

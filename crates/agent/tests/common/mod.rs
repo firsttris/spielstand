@@ -133,6 +133,8 @@ pub struct Pc {
     pub home: PathBuf,
     /// The folder of the game's saves, below the home.
     pub saves: PathBuf,
+    /// Slot 1 is a file of the same name in this folder, for a game with saves in two places.
+    pub second: Option<PathBuf>,
     pub server_url: String,
     /// When this PC's agents die, if its disk is a [`FakeScanner`] made by [`pc_with`].
     pub dies: Dies,
@@ -160,6 +162,9 @@ impl Pc {
 
     /// Save slot `slot` (0 is [`Pc::save_file`]), for games that keep one file per slot.
     pub fn slot_file(&self, slot: usize) -> PathBuf {
+        if let Some(second) = self.second.as_ref().filter(|_| slot == 1) {
+            return self.home.join(second).join("ER0000.sl2");
+        }
         self.save_file().with_file_name(format!("ER000{slot}.sl2"))
     }
 
@@ -171,6 +176,13 @@ impl Pc {
 
     /// Every save file of the game on this PC, by name.
     pub fn read_slots(&self) -> BTreeMap<String, String> {
+        if self.second.is_some() {
+            let read = |slot| {
+                let content = std::fs::read_to_string(self.slot_file(slot)).ok()?;
+                Some((format!("ER000{slot}.sl2"), content))
+            };
+            return (0..2).filter_map(read).collect();
+        }
         let Ok(dir) = std::fs::read_dir(self.save_file().parent().unwrap()) else {
             return BTreeMap::new();
         };
@@ -341,6 +353,7 @@ pub async fn pc_with_scanner(
         agent,
         ui,
         home,
+        second: None,
         saves: ".local/share/EldenRing".into(),
         server_url: server.url.clone(),
         dies: Dies::default(),

@@ -136,10 +136,18 @@ fn extras(disk: Disk<'_>, version: &VersionMeta, places: &[(String, PathBuf)]) -
     // The same save in another real profile of the prefix, or in another Steam library, does not
     // count either (`disk::found`).
     let anchors = disk.scanner.anchors();
+    let lower = |path: &Path| path.to_string_lossy().to_lowercase();
+    let spelled: BTreeSet<String> = targets.iter().map(|target| lower(target)).collect();
+    // But the copy in a folder that differs in case only does: left there, it would differ from the new
+    // state, and nobody could say which of the two the game reads (`spelled_twice`).
+    let is_other_spelling = |s: &Source| {
+        let real = real_path(&s.path);
+        !targets.contains(&real) && spelled.contains(&lower(&real))
+    };
     let other_copy = |s: &Source| {
         let is_beside = !portable::windows::needs_prefix(&s.portable, &anchors)
             || disk.prefix.is_some_and(|p| in_prefix(&s.path, p));
-        portables.contains(s.portable.as_str()) && is_beside
+        portables.contains(s.portable.as_str()) && is_beside && !is_other_spelling(s)
     };
     let (sources, _) = disk::sources_of(
         disk.scanner,
@@ -181,7 +189,7 @@ fn through_links(
 fn begin(disk: Disk<'_>, new: Package<'_>, previous: Option<&VersionMeta>) -> anyhow::Result<Begun> {
     let game = &new.meta.game;
     refuse_changed(new.meta)?;
-    let places = targets(new.meta, &disk.scanner.anchors(), disk.prefix)?;
+    let places = targets(disk.scanner, new.meta, disk.prefix)?;
     refuse_protected(&places, &disk.scanner.anchors().home)?;
     let places = through_links(disk, game, places)?;
     let load = Load {
@@ -241,7 +249,7 @@ fn swap_in(disk: Disk<'_>, planned: &Planned) -> anyhow::Result<Origins> {
     let check = disk::read(disk.scanner, &meta.game, &FileNames::of(meta))?;
     if check.content_hash.as_deref() != Some(meta.content_hash.as_str()) {
         // The documents of the home are not where the game reads: those of a prefix nobody named.
-        let is_in_documents = |f: &FileEntry| documents::in_prefix(&f.path).is_some();
+        let is_in_documents = |f: &FileEntry| documents::folder_of(&f.path).is_some();
         let unnamed = disk.prefix.is_none() && !cfg!(windows) && meta.files.iter().any(is_in_documents);
         return match unnamed && check.files.is_empty() {
             true => Err(Unclear(GameProblem::NoPrefix).into()),
@@ -250,6 +258,29 @@ fn swap_in(disk: Disk<'_>, planned: &Planned) -> anyhow::Result<Origins> {
                 meta.id
             )),
         };
+    }
+    let places: BTreeMap<&str, PathBuf> = check
+        .sources
+        .iter()
+        .map(|s| (s.portable.as_str(), real_path(&s.path)))
+        .collect();
+    // The lookup may call another file so, which happens to have the same content.
+    let is_there = |(file, target): (&FileEntry, &Place)| {
+        places
+            .get(file.path.as_str())
+            .is_some_and(|at| *at == real_path(&target.0))
+    };
+    let elsewhere = meta
+        .files
+        .iter()
+        .zip(&planned.load.targets)
+        .find(|pair| !is_there(*pair));
+    if let Some((file, target)) = elsewhere {
+        anyhow::bail!(
+            "{} was written to {}, but the game's save is another one",
+            file.path,
+            target.0.display()
+        );
     }
     Ok(Origins::of(&meta.game, &check.sources, check.prefix.as_deref()))
 }
