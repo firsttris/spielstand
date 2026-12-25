@@ -340,6 +340,16 @@ impl Agent {
         games
     }
 
+    /// Whether `game`, which has a state on the server, is among [`Agent::games_to_follow`].
+    pub async fn follows_game(&self, game: &str) -> bool {
+        if matches!(self.store.base(game).await, Ok(Some(_))) {
+            return true;
+        }
+        let (agent, game) = (self.clone(), game.to_string());
+        let is_here = move || agent.installed_here(&game, &agent.scanner.installed_games());
+        tokio::task::spawn_blocking(is_here).await.unwrap_or_default()
+    }
+
     /// Install folders to recognise running games: the launchers' and Laufzeit's (the folder of
     /// each game's `.exe`, under the manifest's name for it).
     pub fn install_dirs(&self) -> InstallDirs {

@@ -9,6 +9,8 @@ use common::{GAME, Pc, pc, pc_with, server, server_contents};
 use spielstand_agent::{
     client::Client,
     daemon::{Timings, run_with},
+    engine::FakeScanner,
+    settings::Sources,
     sync::Outcome,
 };
 use spielstand_protocol::SaveMode;
@@ -89,6 +91,45 @@ async fn a_new_head_is_pushed_and_loaded_on_the_other_pc() {
         deck.read_save().as_deref() == Some("v2")
     })
     .await;
+    daemon.abort();
+}
+
+/// The same rule as for the catch-up: only a game that is here, or was, has a place for it.
+#[tokio::test]
+async fn a_pushed_head_of_a_game_that_is_not_installed_is_not_loaded() {
+    let s = server().await;
+    let desktop = pc(&s, "desktop", false).await;
+    let deck = pc_with(&s, "deck", |home| {
+        let scanner = FakeScanner {
+            anchors: spielstand_core::portable::Anchors {
+                home: home.to_path_buf(),
+                ..Default::default()
+            },
+            games: [GAME, "Hades"]
+                .map(|game| {
+                    (
+                        game.to_string(),
+                        vec![home.join(".local/share/EldenRing").join(game)],
+                    )
+                })
+                .into(),
+            not_installed: vec![GAME.into()],
+            ..Default::default()
+        };
+        (scanner, Sources::default())
+    })
+    .await;
+    let daemon = start(&deck);
+    eventually("the deck is online", || async {
+        deck.agent.status.subscribe().borrow().connected
+    })
+    .await;
+    desktop.write_save("v1");
+    desktop.agent.after_session(GAME, 60).await.unwrap();
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(deck.read_slots().is_empty());
+    assert_eq!(deck.agent.store.base(GAME).await.unwrap(), None);
+    assert_eq!(deck.agent.problem(GAME), None);
     daemon.abort();
 }
 
