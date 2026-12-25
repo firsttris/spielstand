@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CustomGameRow } from "@/bindings/CustomGameRow";
 import type { GameSummary } from "@/bindings/GameSummary";
+import type { MirrorStatus } from "@/bindings/MirrorStatus";
 import { createQueryClient } from "@/lib/query-client";
 import { routeTree } from "./routeTree.gen";
 
@@ -53,7 +54,13 @@ const custom = (name: string, proposedBy: string | null = null): CustomGameRow =
   changedAt: NOW.toISOString(),
 });
 
-const mirror = { enabled: true, remote: "gdrive:x", pending: 0, lastOk: NOW.toISOString(), lastError: null };
+const mirror: MirrorStatus = {
+  enabled: true,
+  remote: "gdrive:x",
+  pending: 0,
+  lastOk: NOW.toISOString(),
+  lastError: null,
+};
 
 const server = {
   games: [] as GameSummary[],
@@ -61,6 +68,9 @@ const server = {
   activity: [] as object[],
   custom: [] as CustomGameRow[],
   sent: [] as { method: string; url: string; body: unknown }[],
+  mirror,
+  /** The code the server refuses changes with. */
+  refusal: undefined as string | undefined,
   /** How long the server takes for a change. */
   slow: 0,
 };
@@ -68,12 +78,9 @@ const server = {
 const answer = (path: string): unknown => {
   switch (path) {
     case "/api/session":
-  mirror,
-  /** The code the server refuses changes with. */
-  refusal: undefined as string | undefined,
       return { setupRequired: false, loggedIn: true };
     case "/api/overview":
-      return { devices: 1, devicesOnline: 1, games: 1, versions: 1, version: "1.0.0", mirror };
+      return { devices: 1, devicesOnline: 1, games: 1, versions: 1, version: "1.0.0", mirror: server.mirror };
     case "/api/games":
       return server.games;
     case "/api/devices":
@@ -92,22 +99,22 @@ const answer = (path: string): unknown => {
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW });
   Object.assign(server, { games: [], devices: [deck], activity: [], custom: [], sent: [], slow: 0 });
+  Object.assign(server, { mirror, refusal: undefined });
   vi.stubGlobal("scrollTo", () => {});
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     const { method = "GET", body } = init;
     if (method !== "GET") {
       server.sent.push({ method, url, body: body && JSON.parse(String(body)) });
       await new Promise((done) => setTimeout(done, server.slow));
+      if (server.refusal)
+        return new Response(JSON.stringify({ error: "no", code: server.refusal }), { status: 409 });
     }
-  Object.assign(server, { mirror, refusal: undefined });
     return new Response(JSON.stringify(answer(url.split("?")[0] ?? url)), {
       headers: { "content-type": "application/json" },
     });
   });
 });
 
-      if (server.refusal)
-        return new Response(JSON.stringify({ error: "no", code: server.refusal }), { status: 409 });
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -211,13 +218,6 @@ describe("times keep going when nothing new comes in", () => {
   });
 });
 
-it("a device's card names the game it plays, not its id", async () => {
-  const id = "Switch 0100F2C0115B6000";
-  server.games = [summary(id, { title: "Zelda" })];
-  server.devices = [{ ...deck, playing: id, playingSince: NOW.toISOString() }];
-  await open("/devices");
-  expect(main()).toContain("Zelda");
-  expect(main()).not.toContain(id);
 it("the sidebar says that the mirror failed, also when nothing waits", async () => {
   server.mirror = { ...mirror, lastError: "no quota" };
   await open("/games");
@@ -255,6 +255,13 @@ describe("a proposed custom game", () => {
   });
 });
 
+it("a device's card names the game it plays, not its id", async () => {
+  const id = "Switch 0100F2C0115B6000";
+  server.games = [summary(id, { title: "Zelda" })];
+  server.devices = [{ ...deck, playing: id, playingSince: NOW.toISOString() }];
+  await open("/devices");
+  expect(main()).toContain("Zelda");
+  expect(main()).not.toContain(id);
 });
 
 describe("editing a custom game", () => {

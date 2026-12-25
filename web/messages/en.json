@@ -318,20 +318,9 @@
   "login_title": "Spielstand",
   "login_wrong": "Wrong password.",
   "logout": "Sign out",
-  "mirror_current": "mirror current",
   "mirror_error": "Error",
   "mirror_how": "No mirror set up. Set SPIELSTAND_MIRROR, e.g. to an rclone remote like gdrive:Spielstand.",
   "mirror_last": "Last synced",
-  "mirror_pending": [
-    {
-      "declarations": ["input n", "local nPlural = n: plural"],
-      "selectors": ["nPlural"],
-      "match": {
-        "nPlural=one": "{n} waiting",
-        "nPlural=other": "{n} waiting"
-      }
-    }
-  ],
   "mirror_target": "Target",
   "mirror_text": "Every version is also copied offsite. A lost server can be rebuilt from it.",
   "mirror_title": "Offsite mirror",

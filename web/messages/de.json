@@ -318,20 +318,9 @@
   "login_title": "Spielstand",
   "login_wrong": "Das Passwort stimmt nicht.",
   "logout": "Abmelden",
-  "mirror_current": "Spiegel aktuell",
   "mirror_error": "Fehler",
   "mirror_how": "Kein Spiegel eingerichtet. Setze SPIELSTAND_MIRROR, z. B. auf ein rclone-Ziel wie gdrive:Spielstand.",
   "mirror_last": "Zuletzt abgeglichen",
-  "mirror_pending": [
-    {
-      "declarations": ["input n", "local nPlural = n: plural"],
-      "selectors": ["nPlural"],
-      "match": {
-        "nPlural=one": "{n} wartet",
-        "nPlural=other": "{n} warten"
-      }
-    }
-  ],
   "mirror_target": "Ziel",
   "mirror_text": "Jede Version wird zusätzlich außer Haus kopiert. Daraus lässt sich ein verlorener Server wiederherstellen.",
   "mirror_title": "Offsite-Spiegel",
