@@ -59,6 +59,9 @@ async fn refuse(
             refused.iter().any(is_meant)
         });
     if is_refused {
+        // With a body left unread the server closes the connection, and the agent's next request can be
+        // on its way there already.
+        let _ = axum::body::to_bytes(request.into_body(), usize::MAX).await;
         return axum::response::IntoResponse::into_response(axum::http::StatusCode::PAYLOAD_TOO_LARGE);
     }
     next.run(request).await

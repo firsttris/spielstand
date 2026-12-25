@@ -33,3 +33,4 @@ cc 483a6db435a8b09e89383af04496d7c71882b52c3340e8606aa5bec87a87f6c7 # shrinks to
 cc 0247a9cc63936487fd76ce02c1f9be7fa5a49c6bd626569f77e1bb12c91b2390 # shrinks to a state loaded by hand while an older one waits, then a rebuilt server that has neither
 cc b32638d8773fb8c13916e71cae92e1fee7ecd0310de28d2404106f2d20133807 # shrinks to a load cut off at its end, whose version retention takes, then replaced by another program
 cc 0a972d1330a7bdf59e4ffe65bfa7724a46c31899f2d5003668bf2c0b0ac260cd # shrinks to a state in the trash of a rebuilt server when a person chooses against what grew from it
+cc e610db0b26289dd0cb5b3944d880e194c8d65c39690276e87e0a7a513c6d4642 # shrinks to an upload refused with its body unread, after which the server closed the connection under the next request (the test server's fault; it is a race, so this seed alone does not show it)

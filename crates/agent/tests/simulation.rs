@@ -944,15 +944,13 @@ async fn trashed_with(s: &common::Server, slots: &Slots) -> Option<String> {
             .fetch_all(&s.state.db)
             .await
             .unwrap();
-    let wanted: BTreeSet<(&str, String)> = slots
+    let wanted: BTreeSet<(String, String)> = slots
         .iter()
-        .map(|(name, content)| (name.as_str(), sha256_hex(content.as_bytes())))
+        .map(|(name, content)| (name.clone(), sha256_hex(content.as_bytes())))
         .collect();
     let holds_them = |files: &str| {
         let files: Vec<FileEntry> = serde_json::from_str(files).unwrap();
-        let held = files
-            .iter()
-            .map(|f| (f.path.rsplit('/').next().unwrap(), f.sha256.clone()));
+        let held = files.iter().map(|f| (slot_name(&f.path), f.sha256.clone()));
         held.collect::<BTreeSet<_>>() == wanted
     };
     rows.into_iter()
