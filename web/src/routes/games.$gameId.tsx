@@ -20,7 +20,6 @@ import { gameName } from "@/lib/game-name";
 import { live } from "@/lib/live";
 import { useShownVersion, useTargetDevice } from "@/lib/load-choice";
 import { viewLocation } from "@/lib/locations";
-import { seenOf } from "@/lib/seen";
 import { m } from "@/paraglide/messages";
 
 export const Route = createFileRoute("/games/$gameId")({ component: GamePage });
@@ -107,12 +106,7 @@ function Game({ gameId }: { gameId: string }) {
       </header>
 
       {changed && <StateChanged onClose={() => setChanged(false)} />}
-      <OverwriteAlerts
-        alerts={g.alerts}
-        devices={devices.data ?? []}
-        seen={seenOf(g)}
-        onStateChanged={onStateChanged}
-      />
+      <OverwriteAlerts game={g} devices={devices.data ?? []} onStateChanged={onStateChanged} />
       {g.conflict && <ConflictChooser game={g} onStateChanged={onStateChanged} />}
 
       <Versions

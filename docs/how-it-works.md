@@ -149,7 +149,11 @@ Two ways back to an older state are meant, and work as before:
 If you play on from an older save that another program put back while the PC was offline, the page
 asks as well: both states are kept, neither replaces the other on its own.
 
-The alert offers to load the newer state back onto that PC, or to dismiss it. It goes away on its
+The alert offers to load the newer state back onto that PC, or to dismiss it. If the current state
+builds on the newer one, because another PC played on from it, that PC gets the current state instead.
+Otherwise the newer state becomes the current one, as with any [version you load](#loading-a-version);
+the page asks first if that takes the place of a state that does not build on it, or settles an open
+conflict. The alert goes away on its
 own once the PC holds the newer state again, or a state built on it.
 
 ![An older save over a newer one](screenshots/overwritten.png)
