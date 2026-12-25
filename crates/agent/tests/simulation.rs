@@ -375,23 +375,16 @@ impl World {
         step(self.agent(p, process))
             .await
             .map_err(|e| format!("{label}: {e}"))?;
+        self.unobserved[p] = Default::default();
         // What half a load brought is in the version it came from, for as long as that is kept.
         let halfway = self.halfway[p].as_ref() == Some(&before);
         // Without the server the agent cannot know that a state it had sent is gone there.
         let died_settling = self.died_settling.take();
-        let died_settling = died_settling.is_some_and(|died| died.load(Ordering::SeqCst));
-        if !died_settling {
-            self.unobserved[p] = Default::default();
-        }
-        let asked = self.online[p] && !died_settling;
+        let asked = self.online[p] && !died_settling.is_some_and(|died| died.load(Ordering::SeqCst));
         let unaware = !asked && self.only_here[p].as_ref() == Some(&before);
         // Nor what retention took; and in sync mode a PC that is behind only leaves it.
         let left = (!self.online[p] || self.run == Run::Sync) && self.let_go[p].as_ref() == Some(&before);
-        // Nor did an agent that died before it looked see what is there.
-        for content in before
-            .values()
-            .filter(|_| !halfway && !unaware && !left && !died_settling)
-        {
+        for content in before.values().filter(|_| !halfway && !unaware && !left) {
             if !self.written.contains(content) {
                 self.written.push(content.clone());
             }
@@ -994,19 +987,19 @@ async fn is_settled(s: &common::Server, slots: &Slots) -> bool {
     true
 }
 
-/// The PCs whose disk holds their base, one the server can load: `(pc, base, disk)`. It never goes
+/// The PCs whose disk holds their base, or what a load brought whose end the power cut off, one the server can load: `(pc, base, disk)`. It never goes
 /// once the server knows that the PC holds it (`in_use_is_kept`).
 async fn held_bases(w: &World) -> Vec<(usize, String, Slots)> {
     let mut held = vec![];
     for (p, pc) in w.pcs.iter().enumerate() {
-        let Some(base) = pc.agent.store.base(GAME).await.unwrap() else {
+        let slots = pc.read_slots();
+        let Some(version) = version_with(&w.server, &slots).await else {
             continue;
         };
-        let slots = pc.read_slots();
-        if is_live(&w.server, &base.version).await
-            && version_with(&w.server, &slots).await == Some(base.version.clone())
-        {
-            held.push((p, base.version, slots));
+        let base = pc.agent.store.base(GAME).await.unwrap();
+        let is_loaded = !w.cut_off[p].is_empty() && slots == w.loading[p];
+        if is_loaded || base.is_some_and(|base| base.version == version) {
+            held.push((p, version, slots));
         }
     }
     held
@@ -1488,18 +1481,21 @@ async fn a_pc_follows_the_choice_about_a_state_in_the_trash() {
     assert_eq!(run(Run::Sync, 3, false, ops, Place::Home).await, Ok(()));
 }
 
-/// The power goes twice, the second time before the agent looked; then another program replaces what
-/// it never saw.
+/// The power goes at the end of a load, so the server does not hear of it and retention takes that
+/// version. Later another program replaces it on the PC.
 #[tokio::test]
-async fn what_no_agent_saw_need_not_be_a_version() {
+async fn what_retention_took_during_a_load_that_was_cut_off_need_not_stay() {
     use Op::*;
-    let ops = vec![
-        PowerCut(1, 0, Process::Service, Some([false, false])),
-        Toggle(1),
-        Play(0, Choice::Mine, 0, false),
-        Retention(false),
-        PowerCut(1, 0, Process::Service, None),
-        PutBack(1, 27),
-    ];
-    assert_eq!(run(Run::Sync, 2, true, ops, Place::Home).await, Ok(()));
+    for (second, state) in [(None, 27), (Some([false, false]), 33)] {
+        let ops = vec![
+            PowerCut(1, 0, Process::Service, Some([false, false])),
+            Toggle(1),
+            Play(0, Choice::Mine, 0, false),
+            Retention(false),
+            PowerCut(1, 0, Process::Service, second),
+            PutBack(1, state),
+        ];
+        let result = run(Run::Sync, 2, true, ops, Place::Home).await;
+        assert_eq!(result, Ok(()), "{second:?}");
+    }
 }
