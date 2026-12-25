@@ -99,7 +99,8 @@ address: `https://:tk_…@ntfy.example.org/saves`.
 ```
 
 `kind` is `conflict`, `overwritten`, `mirrorFailing` or `deviceAbsent`; `url` can be `null`, and the
-first message, which tests the address, has no `notices`.
+first message, which tests the address, has no `notices`. An address that only redirects (`http://` to
+`https://`, for example) is refused; enter the one it leads to.
 
 The messages use the language the web UI had when you entered the address. They carry the names of
 your games and PCs. The address stays on the server: it is not shown again and not in the
