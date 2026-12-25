@@ -6,7 +6,7 @@ const conflict: Conflict = {
   game: "Hades",
   title: null,
   mineAt: "2026-12-24T18:00:00Z",
-  theirs: { device: "id-1", deviceName: "Wohnzimmer", createdAt: "2026-12-24T19:00:00Z" },
+  theirs: { id: "v2", device: "id-1", deviceName: "Wohnzimmer", createdAt: "2026-12-24T19:00:00Z" },
 };
 const status: Status = {
   device: "Steam Deck",
@@ -42,7 +42,10 @@ describe("the texts", () => {
 
   test("fall back to ids where there is no name", () => {
     expect(nameOf({ ...conflict, title: "Zelda" })).toBe("Zelda");
-    const unnamed = { ...conflict, theirs: { device: "id-1", createdAt: conflict.theirs.createdAt } };
+    const unnamed = {
+      ...conflict,
+      theirs: { id: "v2", device: "id-1", createdAt: conflict.theirs.createdAt },
+    };
     expect(choice("en", unnamed, "theirs").label).toBe("Load the state of id-1");
   });
 

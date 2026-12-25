@@ -48,12 +48,17 @@ class Backend(unittest.TestCase):
 
     def test_a_game_is_passed_on_as_one_word_whatever_its_name(self):
         self.agent('printf "%s|" "$@"')
-        answer = self.call(self.plugin.answer("en", "--It's; $HOME", "theirs"))
-        self.assertEqual(answer["text"], "conflict|--|--It's; $HOME|theirs|")
+        answer = self.call(self.plugin.answer("en", "--It's; $HOME", "theirs", "v2"))
+        self.assertEqual(answer["text"], "conflict|--seen=v2|--|--It's; $HOME|theirs|")
+
+    def test_an_agent_that_cannot_check_the_shown_state_does_not_answer(self):
+        self.agent("echo \"error: unexpected argument '--seen' found\" >&2; exit 2")
+        answer = self.call(self.plugin.answer("en", "Hades", "mine", "v2"))
+        self.assertEqual((answer["ok"], answer["problem"]), (False, "old"))
 
     def test_only_the_two_answers_reach_the_agent(self):
         self.agent("echo called")
-        self.assertFalse(self.call(self.plugin.answer("en", "Hades", "--help"))["ok"])
+        self.assertFalse(self.call(self.plugin.answer("en", "Hades", "--help", "v2"))["ok"])
 
     def test_the_agents_reason_comes_back(self):
         self.agent("echo 'Hades is running' >&2; exit 1")

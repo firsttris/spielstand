@@ -83,6 +83,10 @@ enum Command {
         game: String,
         #[arg(value_enum)]
         keep: commands::Keep,
+        /// The current state the answer is about (`theirs.id` in the JSON of `status`, `games` and
+        /// `explain`): refuses if it is another one by now.
+        #[arg(long, value_name = "VERSION")]
+        seen: Option<String>,
     },
     /// The instructions for Claude Code that come with this agent.
     Skill {
@@ -223,7 +227,9 @@ async fn main() -> anyhow::Result<()> {
         Command::Custom { command } => commands::custom_command(&dirs, command).await,
         Command::Choose { game, path } => commands::choose(&dirs, game, path).await,
         Command::BackupOnly { game } => commands::backup_only(&dirs, &game).await,
-        Command::Conflict { game, keep } => commands::conflict(&dirs, &game, keep).await,
+        Command::Conflict { game, keep, seen } => {
+            commands::conflict(&dirs, &game, keep, seen.as_deref()).await
+        }
         Command::Skill { command } => commands::skill_command(command),
     }
 }

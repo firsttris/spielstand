@@ -127,6 +127,51 @@ async fn keeping_this_pcs_state_makes_it_the_current_one() {
     );
 }
 
+/// The page of the plugin for gaming mode may be old: what it asks about is `--seen`.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_about_a_state_that_is_no_longer_the_current_one_changes_nothing() {
+    let server = common::server().await;
+    let cli = Cli::paired(&server).await;
+    cli.save(SAVE, "desktop, day 1");
+    assert!(cli.run(&["sync", "Hades"]).await.ok);
+    let deck = deck(&server).await;
+    deck.agent.sync_game("Hades", Mode::Background).await.unwrap();
+    std::fs::write(deck.home.join(SAVE), "deck, day 4").unwrap();
+    deck.agent.after_session("Hades", 600).await.unwrap();
+    cli.save(SAVE, "desktop, day 2");
+    assert!(cli.run(&["sync", "Hades"]).await.ok);
+    let theirs = async || {
+        let status = cli.run(&["status", "--json"]).await.json();
+        let id = &status["conflicts"][0]["theirs"]["id"];
+        id.as_str().expect("an open conflict").to_string()
+    };
+    let shown = theirs().await;
+
+    std::fs::write(deck.home.join(SAVE), "deck, day 5").unwrap();
+    deck.agent.after_session("Hades", 600).await.unwrap();
+    let current = theirs().await;
+    assert_ne!(shown, current);
+    for keep in ["mine", "theirs"] {
+        let refused = cli.run(&["conflict", "--seen", &shown, "Hades", keep]).await;
+        assert!(!refused.ok, "{}", refused.stdout);
+        assert!(refused.stderr.contains("nichts geändert"), "{}", refused.stderr);
+        assert_eq!(
+            theirs().await,
+            current,
+            "still open, the deck's state is still the current one"
+        );
+        let disk = std::fs::read_to_string(cli.home.join(SAVE)).unwrap();
+        assert_eq!(disk, "desktop, day 2");
+    }
+
+    let answered = cli
+        .run(&["conflict", "--seen", &current, "Hades", "theirs"])
+        .await;
+    assert!(answered.ok, "{}", answered.stderr);
+    let disk = std::fs::read_to_string(cli.home.join(SAVE)).unwrap();
+    assert_eq!(disk, "deck, day 5");
+}
+
 #[tokio::test]
 async fn an_answer_given_in_the_service_clears_the_trays_conflict() {
     let s = common::server().await;

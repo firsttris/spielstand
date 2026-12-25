@@ -100,5 +100,6 @@ spielstand-agent custom remove "<game>"   # withdraw a custom game this PC propo
 Versions, conflicts and loading an older state are in the web UI; send the user there. The web
 UI compares both states of a conflict file by file and can keep both. Only if the user has
 decided which state to continue with, answer it here:
-`spielstand-agent conflict "<game>" mine` (this PC's state wins) or `theirs` (load the other PC's;
-refused while the game runs). Never choose for them.
+`spielstand-agent conflict --seen "<conflict.theirs.id>" "<game>" mine` (this PC's state wins) or `theirs`
+(load the other PC's; refused while the game runs). `--seen` is the state the user decided about; if it
+is refused because another one is current by now, show them that one and ask again. Never choose for them.
