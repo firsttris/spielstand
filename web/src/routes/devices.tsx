@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { ActivityList } from "@/components/activity-list";
 import { UpdateAll } from "@/components/agent-update";
-import { DeviceCard } from "@/components/device-card";
+import { DeviceCards } from "@/components/device-card";
 import { PairDialog } from "@/components/pair-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardTitle } from "@/components/ui/card";
@@ -39,11 +39,7 @@ function Devices() {
       ) : devices.data.length === 0 ? (
         <Card className="p-6 text-center text-muted-foreground">{m.devices_empty()}</Card>
       ) : (
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(300px,1fr))] gap-4">
-          {devices.data.map((d) => (
-            <DeviceCard key={d.id} device={d} />
-          ))}
-        </div>
+        <DeviceCards devices={devices.data} />
       )}
 
       <Card className="flex flex-wrap items-center gap-3 p-5">

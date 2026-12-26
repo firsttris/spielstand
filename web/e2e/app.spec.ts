@@ -77,17 +77,41 @@ test("devices show who is online and what is played", async ({ page }) => {
 test("an older agent is updated with a click, one that cannot do it shows the command", async ({ page }) => {
   await login(page, "/devices");
   const living = page.getByRole("region", { name: "Wohnzimmer-PC" });
-  await expect(living.getByText("Update verfügbar")).toBeVisible();
-  await expect(living.getByText(/Agent 0\.1\.2 → \d+\.\d+\.\d+/)).toBeVisible();
+  await expect(living.getByText(/0\.1\.2 → \d+\.\d+\.\d+/)).toBeVisible();
   await living.getByRole("button", { name: "Aktualisieren" }).click();
   await expect(living.getByText(/Wird aktualisiert/)).toBeVisible();
 
   const office = page.getByRole("region", { name: "Arbeitszimmer" });
-  await expect(office.getByText("Update verfügbar")).toBeVisible();
-  await expect(office.locator("code")).toHaveText(
+  await expect(office.getByText(/0\.1\.0 → \d+\.\d+\.\d+/)).toBeVisible();
+  await office.getByRole("button", { name: "Update-Befehl" }).click();
+  await expect(page.getByRole("dialog").locator("code")).toHaveText(
     /^curl -fsSL http:\/\/127\.0\.0\.1:\d+\/install\.sh \| sh$/,
   );
-  await expect(page.getByRole("region", { name: "Steam Deck" }).getByText("Update verfügbar")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("region", { name: "Steam Deck" }).getByText("→")).toHaveCount(0);
+});
+
+test("the lines of the device cards are level and the same on every card", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await login(page, "/devices");
+  const lines = (name: string) =>
+    page
+      .getByRole("region", { name })
+      .locator("dt")
+      .evaluateAll((all) =>
+        all.map((line) => `${line.textContent} ${Math.round(line.getBoundingClientRect().top)}`),
+      );
+  await expect(page.getByRole("region", { name: "Steam Deck" })).toBeVisible();
+  const first = await lines("Steam Deck");
+  expect(first.map((line) => line.split(" ")[0])).toEqual([
+    "Gerade",
+    "Konflikte",
+    "Agent",
+    "Gesehen",
+    "System",
+  ]);
+  expect(await lines("Wohnzimmer-PC")).toEqual(first);
+  expect(await lines("Arbeitszimmer")).toEqual(first);
 });
 
 test("pairing shows a one-line install command and the update without a code", async ({ page, request }) => {
