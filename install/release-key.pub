@@ -1,0 +1,3 @@
+# The public half of the key a release's agents are signed with (Ed25519, 64 hex digits per line).
+# Any key listed here is accepted, so a new one can be added a release before it is used.
+# How to make one: docs/development.md, "The release key".

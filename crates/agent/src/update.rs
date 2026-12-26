@@ -1,7 +1,14 @@
-//! Updating the agent when the web UI asks: the server's binary replaces this one, but only after
-//! it ran, and the service carries on as the new version.
+//! Updating the agent when the web UI asks: the release's binary for the server's version replaces
+//! this one, but only if the project signed it and it runs, and the service carries on as the new
+//! version.
 
 use std::path::{Path, PathBuf};
+
+pub use signature::Keys;
+
+use crate::client::Client;
+
+mod signature;
 
 /// The running binary. After an earlier update replaced the file, Linux reports the path with
 /// " (deleted)" appended; the file there now is the one to replace.
@@ -11,6 +18,14 @@ pub fn current_exe() -> anyhow::Result<PathBuf> {
         Some(path) => PathBuf::from(path),
         None => exe,
     })
+}
+
+/// The agent of the server's version, if one of `keys` signed it; nothing of it ran before that.
+pub async fn fetch(client: &Client, keys: &Keys) -> anyhow::Result<Vec<u8>> {
+    let binary = client.release("").await?;
+    let signature = client.release(".sig").await?;
+    keys.check(&binary, &signature)?;
+    Ok(binary)
 }
 
 /// `spielstand-agent.new`; Windows runs only what ends in `.exe`.
@@ -48,6 +63,15 @@ pub async fn replace(exe: &Path, binary: &[u8]) -> anyhow::Result<String> {
     Ok(version)
 }
 
+fn is_older(version: &str, than: &str) -> bool {
+    let parts = |v: &str| {
+        v.split('.')
+            .map(|p| p.parse::<u64>().ok())
+            .collect::<Option<Vec<_>>>()
+    };
+    matches!((parts(version), parts(than)), (Some(a), Some(b)) if a < b)
+}
+
 async fn check(new: &Path) -> anyhow::Result<String> {
     #[cfg(unix)]
     {
@@ -57,6 +81,10 @@ async fn check(new: &Path) -> anyhow::Result<String> {
     let out = run_version(new).await?;
     let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
     match text.strip_prefix("spielstand-agent ") {
+        // Signed as well, but with mistakes that were mended since.
+        Some(version) if is_older(version, env!("CARGO_PKG_VERSION")) => {
+            anyhow::bail!("the downloaded agent is older: {version}")
+        }
         Some(version) if out.status.success() => Ok(version.to_string()),
         _ => anyhow::bail!("the downloaded file is not the agent: {text}"),
     }
@@ -130,7 +158,8 @@ mod tests {
         let exe = script(dir.path(), "spielstand-agent", "echo old");
         for broken in [
             &b"<html>not found</html>"[..],
-            b"#!/bin/sh\necho 'spielstand-agent 1.0'\nexit 1\n",
+            b"#!/bin/sh\necho 'spielstand-agent 9.9.9'\nexit 1\n",
+            b"#!/bin/sh\necho 'spielstand-agent 0.0.1'\n",
         ] {
             assert!(replace(&exe, broken).await.is_err());
             assert_eq!(std::fs::read_to_string(&exe).unwrap(), "#!/bin/sh\necho old\n");

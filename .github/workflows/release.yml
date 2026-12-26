@@ -72,15 +72,22 @@ jobs:
           name: agent-decky
           path: decky/spielstand-decky.zip
 
+  # The only job that sees the key the agents are signed with, and it builds nothing: no code of a
+  # dependency runs next to it. The secret belongs into the environment `release`.
   agents:
     needs: [agent, agent-windows, decky]
     runs-on: ubuntu-latest
+    environment: release
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: agent-*
           merge-multiple: true
           path: agents
+      - run: install/sign.sh agents/spielstand-agent-*
+        env:
+          AGENT_SIGNING_KEY: ${{ secrets.AGENT_SIGNING_KEY }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: agents

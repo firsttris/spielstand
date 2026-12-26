@@ -64,6 +64,25 @@ synchronization fails.
 
 Backing up a running game cannot guarantee consistency across its save files.
 
+## Updates
+
+When the server is newer, the web UI offers to update the agent of each PC, or all at once. The
+agent then:
+
+1. waits for no game: while one runs it changes nothing and says so,
+2. loads the released agent of the server's version (the server sends it on to the GitHub release)
+   and its signature,
+3. checks the signature with the key it was built with. What the project did not sign, or an older
+   version, is refused before it runs, whoever sent it: a server somebody took over, or anyone on
+   the way to it, cannot hand out another program as an update,
+4. starts it once to see that it runs here, puts it in its place and goes on as the new version.
+
+The first install has no key to check with: it trusts the server's address, so use HTTPS or a network
+you trust for it. An agent up to 0.3.22 takes its next update without a signature as well.
+
+A PC without the internet needs the release's binary and its `.sig` file in the server's
+[`SPIELSTAND_AGENT_DIR`](configuration.md), under the names they have in the release.
+
 ## The tray icon
 
 While the service runs, the agent shows an icon in the panel's tray (system tray, notification

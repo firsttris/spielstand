@@ -85,7 +85,7 @@ jobs:
           git diff --exit-code -- web/src/bindings
       - name: Install script
         run: |
-          shellcheck install/install.sh install/test.sh
+          shellcheck install/install.sh install/test.sh install/sign.sh
           cargo build -p spielstand-server -p spielstand-agent --locked
           install/test.sh target/debug
       # The demo server and the whole chain (server plus two real agents) for the end-to-end

@@ -68,10 +68,14 @@ async fn refuse(
 }
 
 pub async fn server() -> Server {
+    server_with(|_| {}).await
+}
+
+pub async fn server_with(change: impl FnOnce(&mut Settings)) -> Server {
     let dir = tempfile::tempdir().unwrap();
-    let state = AppState::open(Settings::for_tests(dir.path().join("server")))
-        .await
-        .unwrap();
+    let mut settings = Settings::for_tests(dir.path().join("server"));
+    change(&mut settings);
+    let state = AppState::open(settings).await.unwrap();
     tokio::fs::create_dir_all(state.settings.tmp_dir()).await.unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
