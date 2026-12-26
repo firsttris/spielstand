@@ -172,6 +172,9 @@ impl Agent {
         save_mode: Option<SyncMode>,
         asked: Asked<'_>,
     ) -> anyhow::Result<Step> {
+        let head = asked.heads.heads.get(game);
+        self.learn_file_names(game, head.map(|h| h.id.as_str())).await?;
+        let names = self.store.file_names(game).await?;
         // One lookup, off the runtime's threads, for both the mode and the state.
         let again = asked.again;
         let looked = {
@@ -182,7 +185,7 @@ impl Agent {
                     true => scanner.save_files(&g),
                     false => scanner.save_files_for_deciding(&g),
                 }?;
-                disk::read_changed(scanner.as_ref(), &g, files.clone(), &hashes).map(|d| (d, files))
+                disk::read_changed(scanner.as_ref(), &g, files.clone(), &names, &hashes).map(|d| (d, files))
             })
             .await?
         };
@@ -196,12 +199,9 @@ impl Agent {
             return Ok(Step::Again);
         }
         let save_mode = save_mode.unwrap_or_else(|| sync_mode(self.mode_with(game, &files).0));
-        let head = asked.heads.heads.get(game);
-        let planned = match self
-            .plan(game, asked, disk.content_hash.as_deref(), save_mode)
-            .await
-        {
-            Ok(planned) => planned,
+        let base = asked.base.map(|(base, _)| base);
+        let (disk, known) = match self.recognised(game, base, disk).await {
+            Ok(recognised) => recognised,
             Err(e) => {
                 // Whether the disk holds a state of its own or an older one again is not known:
                 // kept like without the server, and nothing decided by it.
@@ -210,6 +210,8 @@ impl Agent {
                 return Ok(Step::Done(Outcome::Offline));
             }
         };
+        let state = (disk.content_hash.as_deref(), known.as_ref());
+        let planned = self.plan(game, asked, state, save_mode);
         let cloud = self.scanner.steam_cloud(game) && !self.config.restore_steam_cloud_games;
         // Heads a pass fetched a while ago may be older than what another process of this PC
         // uploaded since (the launch wrapper): never load, or ask a question, by those.

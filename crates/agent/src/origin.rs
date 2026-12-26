@@ -8,21 +8,33 @@
 //! before anything is backed up at all.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
 };
 
 use serde::{Deserialize, Serialize};
-use spielstand_core::{pack::Source, portable, steam};
+use spielstand_core::{
+    pack::Source,
+    portable::{self, documents},
+    steam,
+};
 use spielstand_protocol::GameProblem;
 
 use crate::{
     disk::real_path,
     emulators,
     engine::Scanner,
+    home_documents,
     store::{Base, Store},
     unclear::Unclear,
 };
+
+/// Where the names in the home's documents (`<home>/Dokumente/…`) led: to the home, or to the prefix
+/// whose documents they stand for (see `home_documents`). No anchor of a path; `Origins` of agents
+/// that did not note it have none, which is no difference.
+const HOME_DOCUMENTS: &str = "<documents>";
+/// Where those in the prefix's documents led: to the prefix, or by plain Wine's link to the home.
+const PREFIX_DOCUMENTS: &str = "<prefix documents>";
 
 /// By the anchor of the portable paths (`<prefix>`, `<switch>`, a game's folder in a store root)
 /// the folder it is on this disk. The home folder is always there, so it is left out.
@@ -31,18 +43,56 @@ pub struct Origins(BTreeMap<String, PathBuf>);
 
 impl Origins {
     /// `place` is the prefix the saves are in; for a Switch game its save folder, also an empty one.
-    pub fn of(game: &str, sources: &[Source], place: Option<&Path>) -> Self {
+    pub fn of(scanner: &dyn Scanner, game: &str, sources: &[Source], place: Option<&Path>) -> Self {
         let switch = place.filter(|_| emulators::title_id(game).is_some());
         let switch = switch.map(|dir| (portable::SWITCH.to_string(), real_path(dir)));
+        let is_switch = switch.is_some();
         let found = sources.iter().filter_map(|s| {
+            // Whatever it is called; not a file a link in the prefix leads to, which is where it is
+            // whatever the prefix.
+            let prefix = place.filter(|_| !is_switch).map(real_path);
+            if let Some(prefix) = prefix.filter(|prefix| real_path(&s.path).starts_with(prefix)) {
+                return Some((portable::PREFIX.to_string(), prefix));
+            }
             if portable::is_in_prefix(&s.portable) {
-                return Some((portable::PREFIX.to_string(), real_path(place?)));
+                return None;
             }
             let (anchor, below) = steam::split_at_root(&s.portable)?;
             let up = below.split('/').filter(|part| !part.is_empty()).count();
             Some((anchor.to_string(), real_path(s.path.ancestors().nth(up)?)))
         });
-        Self(switch.into_iter().chain(found).collect())
+        let in_home = |s: &&Source| documents::folder_of(&s.portable).is_some();
+        let in_prefix = |s: &&Source| documents::is_in_prefix(&s.portable);
+        let documents = [
+            (
+                HOME_DOCUMENTS,
+                led_to(scanner, sources.iter().filter(in_home), place),
+            ),
+            (
+                PREFIX_DOCUMENTS,
+                led_to(scanner, sources.iter().filter(in_prefix), place),
+            ),
+        ];
+        let documents = documents
+            .into_iter()
+            .filter_map(|(key, dir)| Some((key.to_string(), dir?)));
+        Self(switch.into_iter().chain(found).chain(documents).collect())
+    }
+}
+
+/// The home, or the prefix, in whose documents `files` are.
+fn led_to<'a>(
+    scanner: &dyn Scanner,
+    files: impl Iterator<Item = &'a Source>,
+    place: Option<&Path>,
+) -> Option<PathBuf> {
+    let files: Vec<&Path> = files.map(|s| s.path.as_path()).collect();
+    let anchors = scanner.anchors();
+    let is_home = home_documents::has_saves(files.iter().copied(), &anchors);
+    match files.is_empty() {
+        true => None,
+        false if is_home => Some(real_path(&anchors.home)),
+        false => place.map(real_path),
     }
 }
 
@@ -71,14 +121,26 @@ fn relation(scanner: &dyn Scanner, game: &str, known: &Origins, now: &Origins) -
         };
     }
     let same = known.0.iter().all(|(anchor, old)| match now.0.get(anchor) {
+        // The home's save has its own name since there is one in a prefix as well.
+        Some(_) if anchor == PREFIX_DOCUMENTS && now.0.get(HOME_DOCUMENTS) == Some(old) => true,
         Some(new) => new == old,
         // Deleted, or on a drive that is not there.
         None => old.exists(),
     });
-    match same {
+    match same && !has_moved_documents(known, now) {
         true => Relation::Follows,
         false => Relation::Apart,
     }
+}
+
+/// None of the documents the saves were in has one now, but others do: begun anew there, also where the
+/// names differ and the old folder is still there.
+fn has_moved_documents(known: &Origins, now: &Origins) -> bool {
+    let [old, new] = [known, now].map(|origins| {
+        let dirs = [HOME_DOCUMENTS, PREFIX_DOCUMENTS].map(|key| origins.0.get(key));
+        dirs.into_iter().flatten().collect::<BTreeSet<_>>()
+    });
+    !old.is_empty() && !new.is_empty() && old.is_disjoint(&new)
 }
 
 /// The disk as a flow found it.
@@ -99,7 +161,7 @@ pub(crate) async fn base_of(
     base: Option<Base>,
 ) -> anyhow::Result<Option<Base>> {
     let Some(base) = base else { return Ok(None) };
-    let now = Origins::of(here.game, here.sources, here.place);
+    let now = Origins::of(here.scanner, here.game, here.sources, here.place);
     let known = store.origins(here.game).await?;
     let same_content = here.content_hash == Some(base.content_hash.as_str());
     if same_content {

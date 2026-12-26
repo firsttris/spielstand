@@ -26,7 +26,8 @@ like every other game's; the web UI says *Custom game* where they were found.
 
 To keep a path from catching more than saves, it has to start with a placeholder followed by a
 named folder (`<home>/*` is refused) and may not contain `..`. Nor may it reach the folders that
-hold keys or passwords (`~/.ssh`, `~/.gnupg`, the keyrings, Spielstand's own folders), by name, by
+hold keys or passwords (`~/.ssh`, `~/.gnupg`, the keyrings, Spielstand's own folders) or the places
+programs start from by themselves (`~/.bashrc`, `~/.config/autostart`, systemd's folders), by name, by
 a pattern that could match them (`<home>/.local/share/key*`, `<home>/.config/<game>`) or as a
 folder above them (`<home>/.local`). Whatever path or version names such a file, the agent never
 backs it up and never writes it.

@@ -10,6 +10,7 @@ use spielstand_protocol::CustomGame;
 
 use crate::{
     agent::Agent,
+    file_names::FileNames,
     inspect::{self, FoundFile},
 };
 
@@ -64,7 +65,7 @@ async fn overlap(agent: &Agent, name: &str, files: &[FoundFile]) -> Option<(Stri
     others.extend(agent.settings().custom_games.into_iter().map(|g| g.name));
     others.remove(name);
     others.into_iter().find_map(|other| {
-        inspect::files(agent, &other)
+        inspect::files(agent, &other, &FileNames::default())
             .unwrap_or_default()
             .into_iter()
             .find(|f| mine.contains(f.path.as_str()))
@@ -82,7 +83,7 @@ pub async fn preview(agent: &Agent, game: &CustomGame, allow_empty: bool) -> Res
         return Err(Refusal::InManifest);
     }
     agent.scanner.set_custom_games(&with(agent, &game));
-    let files = inspect::files(agent, &game.name);
+    let files = inspect::files(agent, &game.name, &FileNames::default());
     agent.configure_scanner();
     let files = files.map_err(|e| Refusal::Unreadable(format!("{e:#}")))?;
     if files.is_empty() && !allow_empty {

@@ -2,8 +2,8 @@
 //! first: carried out, judged after a crash, and undone.
 
 use std::{
-    cell::OnceCell,
     collections::{BTreeMap, BTreeSet},
+    fs::File,
     path::{Component, Path, PathBuf},
 };
 
@@ -12,7 +12,7 @@ use spielstand_core::{
     pack::{self, Source},
     stamp::Stamp,
 };
-use spielstand_protocol::VersionMeta;
+use spielstand_protocol::{FileEntry, VersionMeta};
 
 use crate::{
     config::Dirs,
@@ -121,19 +121,21 @@ pub(crate) fn plan(
         .collect()
 }
 
-/// Also to another file system, and what a link leads to rather than the link. Complete before
-/// `from` is gone.
+/// Also to another file system, and what a link leads to rather than the link. Complete and under
+/// its new name for good before `from` is gone.
 fn move_file(from: &Path, to: &Path) -> anyhow::Result<()> {
-    if let Some(dir) = to.parent() {
-        std::fs::create_dir_all(dir)?;
+    let dir = to.parent().unwrap_or(Path::new("/"));
+    let holders = flush::create_folders(dir)?;
+    if !from.is_symlink() && std::fs::rename(from, to).is_ok() {
+        return Ok(holders.iter().try_for_each(|h| flush::folder(h))?);
     }
-    if from.is_symlink() || std::fs::rename(from, to).is_err() {
-        let staged = staged_name(to);
-        std::fs::copy(from, &staged)?;
-        flush::file(&staged)?;
-        std::fs::rename(&staged, to)?;
-        std::fs::remove_file(from)?;
-    }
+    let staged = staged_name(to);
+    let modified = std::fs::metadata(from)?.modified().ok();
+    flush::write(&mut File::open(from)?, modified, &staged)?;
+    std::fs::rename(&staged, to)?;
+    flush::folder(dir)?;
+    holders.iter().try_for_each(|h| flush::folder(h))?;
+    std::fs::remove_file(from)?;
     Ok(())
 }
 
@@ -146,14 +148,14 @@ fn sync_folders<'a>(places: impl Iterator<Item = &'a Place>) -> anyhow::Result<(
 }
 
 /// Carries the changes out, the new files being staged; what changed since they were planned is
-/// not touched.
+/// not touched, nor is a file that already has its new content.
 pub(crate) fn apply(changes: &[(Change, Seen)]) -> anyhow::Result<()> {
     for (change, seen) in changes {
         seen.check(&change.place.0)?;
         if let Some(kept) = &change.kept {
             move_file(&change.place.0, &kept.0)?;
         }
-        if change.after.is_some() {
+        if change.after.is_some() && change.after != change.before {
             std::fs::rename(staged_name(&change.place.0), &change.place.0)?;
         }
     }
@@ -236,70 +238,88 @@ pub(crate) fn remove_staged(load: &Load) {
     }
 }
 
-/// Puts `bytes` at `place`, at once.
-fn put(bytes: &[u8], place: &Path) -> anyhow::Result<()> {
-    let staged = staged_name(place);
-    let put = std::fs::write(&staged, bytes)
-        .and_then(|()| flush::file(&staged))
-        .and_then(|()| std::fs::rename(&staged, place));
-    if put.is_err() {
-        let _ = std::fs::remove_file(&staged);
-    }
-    Ok(put?)
+/// How a change is undone.
+enum Undo<'a> {
+    /// The file is as before, or neither state: the load never came to it, or it was written since.
+    Leave,
+    /// There was no file.
+    ToTrash,
+    FromTrash(&'a Path),
+    /// From the previous version's package, by its content.
+    FromPackage(&'a str),
 }
 
-type Contents = BTreeMap<String, Vec<u8>>;
-
-fn undo(
-    change: &Change,
-    trash: &Path,
-    previous: &dyn Fn(&str) -> anyhow::Result<Vec<u8>>,
-) -> anyhow::Result<()> {
-    let place = &change.place.0;
-    let now = content(place)?;
-    if now == change.before {
-        return Ok(());
-    }
-    // Neither state: the load never came to this file, or it was written since.
-    if now.is_some() && now != change.after {
-        return Ok(());
+fn undo_of(change: &Change) -> anyhow::Result<Undo<'_>> {
+    let now = content(&change.place.0)?;
+    if now == change.before || (now.is_some() && now != change.after) {
+        return Ok(Undo::Leave);
     }
     let Some(before) = &change.before else {
-        return move_file(place, &in_trash(trash, place));
+        return Ok(Undo::ToTrash);
     };
-    if let Some(kept) = &change.kept
-        && content(&kept.0)?.as_ref() == Some(before)
-    {
-        return move_file(&kept.0, place);
+    Ok(match &change.kept {
+        Some(kept) if content(&kept.0)?.as_ref() == Some(before) => Undo::FromTrash(&kept.0),
+        _ => Undo::FromPackage(before),
+    })
+}
+
+fn undo(change: &Change, trash: &Path) -> anyhow::Result<()> {
+    let place = &change.place.0;
+    match undo_of(change)? {
+        Undo::Leave => Ok(()),
+        Undo::ToTrash => move_file(place, &in_trash(trash, place)),
+        Undo::FromTrash(kept) => move_file(kept, place),
+        Undo::FromPackage(_) => Ok(std::fs::rename(staged_name(place), place)?),
     }
-    put(&previous(before)?, place)
+}
+
+/// Stages what comes back from the previous version's package, reading that once. A place that cannot
+/// be written now is passed over, so the others still get theirs.
+fn stage_previous(load: &Load, package: &dyn Fn(&VersionMeta) -> PathBuf) -> anyhow::Result<()> {
+    let mut places: BTreeMap<&str, Vec<PathBuf>> = BTreeMap::new();
+    for change in &load.changes {
+        if let Ok(Undo::FromPackage(sha)) = undo_of(change) {
+            places.entry(sha).or_default().push(staged_name(&change.place.0));
+        }
+    }
+    if places.is_empty() {
+        return Ok(());
+    }
+    let meta = load
+        .previous
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("there is no version to take it from"))?;
+    let by_content: BTreeMap<&str, &FileEntry> = meta.files.iter().map(|f| (f.sha256.as_str(), f)).collect();
+    let wanted: Vec<FileEntry> = places
+        .keys()
+        .filter_map(|sha| by_content.get(sha).copied().cloned())
+        .collect();
+    let mut last: &[PathBuf] = &[];
+    let read = pack::read_files(&package(meta), &meta.files, &wanted, |file, modified, input| {
+        last = places.get(file.sha256.as_str()).map_or(&[], Vec::as_slice);
+        flush::write_to_each(input, modified, last)
+    });
+    if read.is_err() {
+        // Checked only after it was written.
+        last.iter().for_each(|staged| drop(std::fs::remove_file(staged)));
+    }
+    Ok(read?)
 }
 
 /// Puts everything a load changed back as it was: from the trash, or from the previous version's
 /// package. Files that were not there before go to the trash. Can be interrupted and repeated.
 pub(crate) fn roll_back(load: &Load, package: &dyn Fn(&VersionMeta) -> PathBuf) -> anyhow::Result<()> {
-    let unpacked: OnceCell<Contents> = OnceCell::new();
-    let previous = |sha: &str| {
-        let meta = load
-            .previous
-            .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("there is no version to take it from"))?;
-        if unpacked.get().is_none() {
-            let files = pack::unpack(&package(meta), &meta.files)?;
-            let by_content = files.into_values().map(|b| (pack::sha256_hex(&b), b)).collect();
-            let _ = unpacked.set(by_content);
-        }
-        let bytes = unpacked.get().and_then(|c| c.get(sha)).cloned();
-        bytes.ok_or_else(|| anyhow::anyhow!("version {} does not have it", meta.id))
-    };
-    let failed: Vec<String> = load
-        .changes
-        .iter()
-        .rev()
-        .filter_map(|c| {
-            let e = undo(c, &load.trash.0, &previous).err()?;
-            Some(format!("{}: {e:#}", c.place.0.display()))
-        })
+    remove_staged(load);
+    let staged = stage_previous(load, package);
+    let failed = load.changes.iter().rev().filter_map(|c| {
+        let e = undo(c, &load.trash.0).err()?;
+        Some(format!("{}: {e:#}", c.place.0.display()))
+    });
+    let failed: Vec<String> = staged
+        .err()
+        .map(|e| format!("{e:#}"))
+        .into_iter()
+        .chain(failed)
         .collect();
     remove_staged(load);
     anyhow::ensure!(failed.is_empty(), "{}", failed.join("; "));

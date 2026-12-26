@@ -31,10 +31,15 @@ impl Ran {
 
 impl Cli {
     pub async fn paired(server: &super::Server) -> Self {
-        let root = server.dir.path().join("cli");
+        Self::named(server, "desktop", MANIFEST).await
+    }
+
+    /// A PC of its own with this name, whose agent knows the games of `manifest`.
+    pub async fn named(server: &super::Server, name: &str, manifest: &str) -> Self {
+        let root = server.dir.path().join(format!("cli-{name}"));
         let home = root.join("home");
         std::fs::create_dir_all(&home).unwrap();
-        std::fs::write(root.join("manifest.yaml"), MANIFEST).unwrap();
+        std::fs::write(root.join("manifest.yaml"), manifest).unwrap();
         let code: Value = server
             .admin(reqwest::Method::POST, "/api/pair-codes")
             .send()
@@ -45,8 +50,8 @@ impl Cli {
             .unwrap();
         let req = PairRequest {
             code: code["code"].as_str().unwrap().into(),
-            name: "desktop".into(),
-            hostname: "desktop".into(),
+            name: name.into(),
+            hostname: name.into(),
             os: "test".into(),
             agent_version: "test".into(),
             previous: None,
@@ -56,7 +61,7 @@ impl Cli {
             server: server.url.clone(),
             device_id: paired.device_id,
             token: paired.token,
-            name: "desktop".into(),
+            name: name.into(),
             restore_steam_cloud_games: false,
             question_seconds: 1,
         }

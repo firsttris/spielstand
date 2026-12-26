@@ -2,6 +2,8 @@
 
 pub mod cli;
 pub mod front;
+#[cfg(unix)]
+pub mod wine;
 
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
@@ -57,6 +59,9 @@ async fn refuse(
             refused.iter().any(is_meant)
         });
     if is_refused {
+        // With a body left unread the server closes the connection, and the agent's next request can be
+        // on its way there already.
+        let _ = axum::body::to_bytes(request.into_body(), usize::MAX).await;
         return axum::response::IntoResponse::into_response(axum::http::StatusCode::PAYLOAD_TOO_LARGE);
     }
     next.run(request).await
@@ -129,6 +134,10 @@ pub struct Pc {
     pub agent: Agent,
     pub ui: Arc<Scripted>,
     pub home: PathBuf,
+    /// The folder of the game's saves, below the home.
+    pub saves: PathBuf,
+    /// Slot 1 is a file of the same name in this folder, for a game with saves in two places.
+    pub second: Option<PathBuf>,
     pub server_url: String,
     /// When this PC's agents die, if its disk is a [`FakeScanner`] made by [`pc_with`].
     pub dies: Dies,
@@ -141,7 +150,7 @@ pub const WRITTEN: usize = 4;
 
 impl Pc {
     pub fn save_file(&self) -> PathBuf {
-        self.home.join(".local/share/EldenRing/ER0000.sl2")
+        self.home.join(&self.saves).join("ER0000.sl2")
     }
 
     pub fn write_save(&self, content: &str) {
@@ -156,6 +165,9 @@ impl Pc {
 
     /// Save slot `slot` (0 is [`Pc::save_file`]), for games that keep one file per slot.
     pub fn slot_file(&self, slot: usize) -> PathBuf {
+        if let Some(second) = self.second.as_ref().filter(|_| slot == 1) {
+            return self.home.join(second).join("ER0000.sl2");
+        }
         self.save_file().with_file_name(format!("ER000{slot}.sl2"))
     }
 
@@ -167,6 +179,13 @@ impl Pc {
 
     /// Every save file of the game on this PC, by name.
     pub fn read_slots(&self) -> BTreeMap<String, String> {
+        if self.second.is_some() {
+            let read = |slot| {
+                let content = std::fs::read_to_string(self.slot_file(slot)).ok()?;
+                Some((format!("ER000{slot}.sl2"), content))
+            };
+            return (0..2).filter_map(read).collect();
+        }
         let Ok(dir) = std::fs::read_dir(self.save_file().parent().unwrap()) else {
             return BTreeMap::new();
         };
@@ -241,6 +260,37 @@ pub async fn pc(server: &Server, name: &str, steam_cloud: bool) -> Pc {
     .await
 }
 
+/// A PC with the game in a Wine prefix, where `folder` below the profile's documents has its saves.
+#[cfg(unix)]
+pub async fn pc_in_prefix(server: &Server, name: &str, folder: &str) -> Pc {
+    let documents = "pfx/drive_c/users/steamuser/Documents";
+    let pc = pc_with(server, name, |home| {
+        make_prefix(&home.join("pfx"), &["steamuser"]);
+        std::fs::create_dir_all(home.join(documents).join(folder)).unwrap();
+        let scanner = FakeScanner {
+            anchors: Anchors {
+                home: home.to_path_buf(),
+                roots: vec![],
+                windows: None,
+            },
+            games: BTreeMap::from([(GAME.to_string(), vec![home.join(documents)])]),
+            ..Default::default()
+        };
+        // Laufzeit says whose prefix it is.
+        let library = home.join("laufzeit.json");
+        let game = serde_json::json!({ "name": GAME, "prefix_path": home.join("pfx") });
+        std::fs::write(&library, serde_json::json!({ "games": [game] }).to_string()).unwrap();
+        let sources = Sources {
+            laufzeit_configs: vec![library],
+            ..Default::default()
+        };
+        (scanner, sources)
+    })
+    .await;
+    let saves = Path::new(documents).join(folder);
+    Pc { saves, ..pc }
+}
+
 /// A paired PC whose disk and outside programs `setup` describes, given its home folder.
 pub async fn pc_with(server: &Server, name: &str, setup: impl FnOnce(&Path) -> (FakeScanner, Sources)) -> Pc {
     let dies = Dies::default();
@@ -306,6 +356,8 @@ pub async fn pc_with_scanner(
         agent,
         ui,
         home,
+        second: None,
+        saves: ".local/share/EldenRing".into(),
         server_url: server.url.clone(),
         dies: Dies::default(),
     }

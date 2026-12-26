@@ -153,7 +153,7 @@
   "error_custom_no_paths": "Es fehlt mindestens ein Pfad.",
   "error_custom_parent": "{path}: „..“ ist nicht erlaubt.",
   "error_custom_path_too_long": "Ein Pfad ist zu lang.",
-  "error_custom_protected": "{path}: In diesem Ordner liegen Schlüssel oder Passwörter, keine Spielstände.",
+  "error_custom_protected": "{path}: Hier liegen Schlüssel, Passwörter oder was von selbst startet, keine Spielstände.",
   "error_custom_switch_name": "Dieser Name ist für Switch-Spiele vergeben.",
   "error_custom_too_broad": "{path}: Der erste Ordner nach dem Platzhalter muss einen Namen haben, kein Muster.",
   "error_custom_too_many_paths": "Das sind zu viele Pfade für ein Spiel.",

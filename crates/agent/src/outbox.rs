@@ -8,7 +8,7 @@ use std::{collections::BTreeSet, future::Future, io, path::PathBuf, time::Durati
 
 use spielstand_protocol::{UploadManifest, UploadStatus, VersionMeta};
 
-use crate::{agent::Agent, client::Refused, expiry, status::Work, store::Pending};
+use crate::{agent::Agent, client::Refused, expiry, kept::ReplacedBy, status::Work, store::Pending};
 
 /// How long one package may be on its way while a game waits for it to start; then it starts
 /// with the state on the disk. Without a game waiting only silence ends a transfer.
@@ -106,7 +106,9 @@ impl Agent {
         // Asked before the server has this one: from then on it knows the parent by name. Sent after it,
         // so that this one finds its place in the history as if the parent were lost for good.
         if let Some(parent) = &pending.meta.parent
-            && self.send_if_lost(&pending.meta.game, parent).await?
+            && self
+                .send_if_lost(&pending.meta.game, parent, ReplacedBy::Nothing)
+                .await?
         {
             return Ok(Try::Joined);
         }

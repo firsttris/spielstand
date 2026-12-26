@@ -28,13 +28,46 @@ starts, for the users whose home the PC named in its last report, without touchi
 Until then, conflicts compare such paths as `<home>/…`, so identical files are not listed as
 different.
 
+A file keeps its name. Once it is in a version, every PC that has the version goes on calling it so,
+even where it would be named differently today:
+
+- **Upper and lower case.** In a Wine prefix, as on Windows, `My Games` and `my games` are the same
+  folder. Saves are loaded into the folder that is there, however it is spelled. If a prefix has both
+  spellings, only you know which one the game uses: the game shows both places, and nothing is backed
+  up or loaded for it until you moved one of them away. Only if one folder has everything that is in the
+  other, with the same content, the fuller one counts. A version that has both spellings already is not
+  loaded on a PC that has the folder once, as the game would read only a part of it; the message says
+  what to do.
+- **A game folder added later.** Saves below it keep the names they had, so older versions still
+  load.
+- **Linked folders.** Plain Wine links a profile's `Documents` to the one in your home. Saves
+  found through the link are named by their place in the prefix, where a PC with Proton or Windows
+  has them. Older agents named them after the home folder (`<home>/Documents/…`). Such a history keeps
+  its names. A PC reads them as the documents of the game's prefix, unless the version has files in
+  those as well, or the game has saves in the home's documents there: then they mean the home. If the
+  agent does not know the game's prefix, it asks.
+- **Two places.** A native game saves in the home's documents and its Windows version in a prefix. If
+  a PC has both, both are backed up, each under its own name, and a version puts each back where it
+  was. If the home's save goes and the game begins anew in the prefix, or the other way round, that
+  does not follow on the save that went: the web UI asks which one counts. Files moved without a change
+  are no question. A prefix you chose gets what is loaded; a save in the home that only another prefix
+  links to is backed up as well, and goes to the trash when a version without it is loaded.
+  After a load the agent looks where the game's saves are; if one is not where it was written,
+  the load is undone.
+
+A PC where a game is new takes the names from the server's current version. Only a save made there
+without the server, before it ever had one of the versions, can look like another state although the
+files are the same. Saves that are new to the server are looked up under the other names they may have
+had as well, so an older save another program put back is recognised.
+
 ## The safety rules
 
 1. **Back up before writing.** Before the agent writes saves to a disk, it stores what is on that
    disk as a version of its own (*saved before loading*). If the disk holds something no version has
    yet, it is uploaded first; offline it waits in the agent's outbox.
-2. **Write atomically.** New files are written next to the old ones, checked against their hashes and
-   only then renamed into place, and only if the disk still holds what was just backed up; if it
+2. **Write atomically.** A version whose file list does not match its hash is refused. New files are
+   written next to the old ones, with the time they were last played, checked against their hashes and
+   only then renamed into place (one that is the same already is left alone), and only if the disk still holds what was just backed up; if it
    changed meanwhile, the agent looks again and decides anew. Files the version does not have go to
    the agent's trash (kept for 30 days), not away, and so does a file in a target's place that is in no version. If
    anything fails, the previous state is put back.

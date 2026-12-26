@@ -7,7 +7,9 @@ use spielstand_protocol::GameProblem;
 
 use crate::{
     agent::Agent,
-    disk, gate,
+    disk,
+    file_names::FileNames,
+    gate,
     journal::{self, Load},
     lang::pick,
     say,
@@ -63,6 +65,7 @@ impl Agent {
         {
             tracing::warn!("{game}: package of {}: {e:#}", previous.id);
         }
+        let names = FileNames::of(&load.version);
         let writing = self.writes.clone().read_owned().await;
         let (agent, g) = (self.clone(), game.to_string());
         let put_right = move || agent.put_right(&g, mode, &load).map(|s| (s, writing));
@@ -71,7 +74,7 @@ impl Agent {
         match standing {
             Standing::Away => return Ok(()),
             Standing::Whole if base.as_ref() != Some(&version) => {
-                self.store.set_base(game, &version).await?;
+                self.store.hold(game, &version, &names).await?;
                 self.places_changed.notify_one();
                 if let Err(e) = self.client.report_base(game, &version.version).await {
                     tracing::warn!("report base: {e:#}");

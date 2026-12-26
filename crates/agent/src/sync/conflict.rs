@@ -4,7 +4,9 @@ use std::time::Duration;
 
 use spielstand_protocol::Trigger;
 
-use crate::{agent::Agent, disk, origin::Origins, restore::Cause, status, store::Base};
+use crate::{
+    agent::Agent, disk, file_names::FileNames, origin::Origins, restore::Cause, status, store::Base,
+};
 
 use super::{Choice, Mode, Outcome};
 
@@ -46,15 +48,16 @@ impl Agent {
     ) -> anyhow::Result<()> {
         let is_new_here = self.store.base(game).await?.is_none();
         self.store
-            .set_base(
+            .hold(
                 game,
                 &Base {
                     version: version.to_string(),
                     content_hash: hash.to_string(),
                 },
+                &FileNames::new(disk.files.iter().map(|f| f.path.clone())),
             )
             .await?;
-        let origins = Origins::of(game, &disk.sources, disk.prefix.as_deref());
+        let origins = Origins::of(self.scanner.as_ref(), game, &disk.sources, disk.prefix.as_deref());
         self.store.set_origins(game, version, &origins).await?;
         if is_new_here {
             self.places_changed.notify_one();

@@ -26,6 +26,9 @@
 //! The server can lose its data and be rebuilt from a mirror that ends earlier. What only it had is
 //! gone then; what a PC still holds is not, and is never replaced there unasked.
 //!
+//! A part of the runs has the saves in a Wine prefix, whose folder every other PC spells differently and
+//! whose documents some have in the home; some of these histories an older agent began.
+//!
 //! `SPIELSTAND_SIM_CASES` sets the number of runs (CI: 64, nightly: thousands).
 
 mod common;
@@ -101,6 +104,51 @@ enum Op {
     /// The chooser is opened and the person decides right away: choice `Some(k)` or keep both.
     DecideNow(Option<usize>),
 }
+
+/// Where the saves are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Place {
+    /// In the home folder, under the same name on every PC.
+    Home,
+    /// In a Wine prefix, where each PC's folder is spelled in its own way.
+    #[cfg(unix)]
+    Prefix(Older),
+    /// A native version of the game in the home's documents and a Windows one in a prefix that has its
+    /// own, with a file of the same name: slot 0 and slot 1. On the PCs marked here the first is found
+    /// through the link of another prefix. An older agent (`agent`) or this one saw the beginning.
+    #[cfg(unix)]
+    Two {
+        plain: [bool; 3],
+        agent: bool,
+        begins: Begins,
+    },
+}
+
+/// How the history of a game with saves in two places begins.
+#[cfg(unix)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Begins {
+    WithBoth,
+    /// With the home's save alone; the prefix's comes when someone plays there. At the end the home's
+    /// goes on the first PC, and the game begins anew in the prefix.
+    AtHome,
+    /// With both, then the one of the home goes.
+    LeavingHome,
+}
+
+/// What an agent up to 0.3.23 and plain Wine left on the PCs with a prefix.
+#[cfg(unix)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Older {
+    /// The PCs whose `Documents` in the prefix is a link to the ones of the home.
+    linked: [bool; 3],
+    /// The history began with that agent: the names are those behind the link, if pc0 has one, and
+    /// none of the PCs noted them.
+    agent: bool,
+}
+
+#[cfg(unix)]
+const SPELLINGS: [&str; 2] = ["My Games/EldenRing", "my games/eldenring"];
 
 /// Which of a PC's agents takes a step.
 #[derive(Clone, Copy, Debug)]
@@ -260,7 +308,7 @@ impl World {
         };
         for slot in 0..SLOTS {
             let file = self.pcs[p].slot_file(slot);
-            let name = file.file_name().unwrap().to_string_lossy().into_owned();
+            let name = format!("ER000{slot}.sl2");
             // Whatever is there and was not looked at yet is erased, as in `replace`.
             self.replace(p, slot, state.get(&name).map_or("", String::as_str), false);
             if !state.contains_key(&name) {
@@ -296,7 +344,12 @@ impl World {
         let only_here = self.only_here[p].as_ref() == Some(&disk) && self.cut_off[p].is_empty();
         self.agent_step((p, Process::Service), label, step).await?;
         if only_here && self.pcs[p].read_slots() != disk {
-            return Err(format!("{label}: {disk:?} was only on pc{p} and was replaced"));
+            // It waited here all along, since someone loaded another version instead: it is sent, and
+            // that choice stands, as without a rebuilt server.
+            let now = version_with(&self.server, &disk).await;
+            if !now.is_some_and(|id| self.set_aside.contains(&id)) {
+                return Err(format!("{label}: {disk:?} was only on pc{p} and was replaced"));
+            }
         }
         match head(&self.server).await {
             Some(now) if Some(&now.0) != before.as_ref().map(|(id, ..)| id) => {
@@ -308,6 +361,17 @@ impl World {
             _ => {}
         }
         Ok(())
+    }
+
+    /// What was on one PC only and is a version nobody has to choose about any more.
+    async fn forget_settled(&mut self) {
+        for only_here in &mut self.only_here {
+            if let Some(slots) = only_here
+                && is_settled(&self.server, slots).await
+            {
+                *only_here = None;
+            }
+        }
     }
 
     /// Runs an agent step, whatever it does to the disk. What was on it before, which this
@@ -323,19 +387,28 @@ impl World {
         Fut: std::future::Future<Output = Result<(), String>>,
     {
         let before = self.pcs[p].read_slots();
-        step(self.agent(p, process))
-            .await
-            .map_err(|e| format!("{label}: {e}"))?;
-        self.unobserved[p] = Default::default();
+        step(self.agent(p, process)).await.or_else(|e| {
+            // While the uploads fail it says so, and looks again later.
+            match !self.uploads[p] && e.contains("is not uploaded yet") {
+                true => Ok(()),
+                false => Err(format!("{label}: {e}")),
+            }
+        })?;
+        // An agent that died while it settled an earlier load had not looked at the saves yet.
+        let died_settling = self.died_settling.take();
+        let died_settling = died_settling.is_some_and(|died| died.load(Ordering::SeqCst));
+        if !died_settling {
+            self.unobserved[p] = Default::default();
+        }
         // What half a load brought is in the version it came from, for as long as that is kept.
         let halfway = self.halfway[p].as_ref() == Some(&before);
         // Without the server the agent cannot know that a state it had sent is gone there.
-        let died_settling = self.died_settling.take();
-        let asked = self.online[p] && !died_settling.is_some_and(|died| died.load(Ordering::SeqCst));
+        let asked = self.online[p] && !died_settling;
         let unaware = !asked && self.only_here[p].as_ref() == Some(&before);
         // Nor what retention took; and in sync mode a PC that is behind only leaves it.
         let left = (!self.online[p] || self.run == Run::Sync) && self.let_go[p].as_ref() == Some(&before);
-        for content in before.values().filter(|_| !halfway && !unaware && !left) {
+        let looked = !died_settling && !halfway && !unaware && !left;
+        for content in before.values().filter(|_| looked) {
             if !self.written.contains(content) {
                 self.written.push(content.clone());
             }
@@ -343,13 +416,7 @@ impl World {
         if !before.is_empty() && !self.states.contains(&before) && !self.mixtures.contains(&before) {
             self.states.push(before.clone());
         }
-        for only_here in &mut self.only_here {
-            if let Some(slots) = only_here
-                && is_settled(&self.server, slots).await
-            {
-                *only_here = None;
-            }
-        }
+        self.forget_settled().await;
         for let_go in &mut self.let_go {
             if let Some(slots) = let_go
                 && version_with(&self.server, slots).await.is_some()
@@ -403,15 +470,15 @@ impl World {
             Some((id, ..)) => files_of(&self.server, &id).await,
             None => BTreeMap::new(),
         };
-        let expected: BTreeMap<&str, &String> = head
+        let expected: BTreeMap<String, String> = head
             .iter()
-            .map(|(path, sha)| (path.rsplit('/').next().unwrap(), sha))
+            .map(|(path, sha)| (slot_name(path), sha.clone()))
             .collect();
-        let hashes: BTreeMap<&str, String> = after
+        let hashes: BTreeMap<String, String> = after
             .iter()
-            .map(|(name, content)| (name.as_str(), sha256_hex(content.as_bytes())))
+            .map(|(name, content)| (name.clone(), sha256_hex(content.as_bytes())))
             .collect();
-        match hashes.iter().map(|(n, h)| (*n, h)).eq(expected) {
+        match hashes == expected {
             true => Ok(()),
             false => Err("which is not the head".into()),
         }
@@ -420,9 +487,14 @@ impl World {
 
 /// pc0 plays both slots and uploads; the others get the same files (loaded, or in backup mode
 /// copied by the other program) and record them.
-async fn start_in_step(w: &mut World) -> Result<(), String> {
-    for slot in 0..SLOTS {
+async fn start_in_step(w: &mut World, place: Place) -> Result<(), String> {
+    let slots = slots_at_the_start(place);
+    for slot in 0..slots {
         w.replace(0, slot, &format!("start slot {slot}"), true);
+    }
+    let was_older = is_from_older_agent(place);
+    if was_older {
+        as_older_agent(&w.pcs[0], place).await;
     }
     w.agent_step((0, Process::Wrapper), "start", |a| async move {
         a.after_session(GAME, 60)
@@ -433,7 +505,7 @@ async fn start_in_step(w: &mut World) -> Result<(), String> {
     .await?;
     for p in 1..w.pcs.len() {
         if w.run == Run::Backup {
-            for slot in 0..SLOTS {
+            for slot in 0..slots {
                 w.replace(p, slot, &format!("start slot {slot}"), false);
             }
         }
@@ -445,8 +517,121 @@ async fn start_in_step(w: &mut World) -> Result<(), String> {
         })
         .await?;
     }
+    for pc in w.pcs.iter().filter(|_| was_older) {
+        forget_names(pc).await;
+    }
+    if leaves_home(place) {
+        std::fs::remove_file(w.pcs[0].slot_file(0)).unwrap();
+        play(w, 0, (1, "played on in the prefix"), false, "start").await?;
+    }
     Ok(())
 }
+
+#[cfg(unix)]
+fn slots_at_the_start(place: Place) -> usize {
+    match place {
+        Place::Two {
+            begins: Begins::AtHome,
+            ..
+        } => 1,
+        _ => SLOTS,
+    }
+}
+
+#[cfg(unix)]
+fn leaves_home(place: Place) -> bool {
+    matches!(
+        place,
+        Place::Two {
+            begins: Begins::LeavingHome,
+            ..
+        }
+    )
+}
+
+/// The home's save goes on the first PC, and the game begins anew in the prefix, for whose documents
+/// the names of the home's stand from then on. That replaces nobody's save.
+#[cfg(unix)]
+async fn begin_anew_in_the_prefix(w: &World) -> Result<(), String> {
+    for pc in w.pcs.iter().chain(&w.pcs) {
+        sync_after_flush(pc.agent.clone()).await?;
+    }
+    let first = &w.pcs[0];
+    if !first.read_slots().keys().eq(["ER0000.sl2"]) {
+        return Ok(());
+    }
+    let before: Vec<Slots> = w.pcs.iter().map(Pc::read_slots).collect();
+    std::fs::remove_file(first.slot_file(0)).unwrap();
+    first.write_slot(1, "begun anew");
+    for pc in w.pcs.iter().chain(&w.pcs) {
+        sync_after_flush(pc.agent.clone()).await?;
+    }
+    let after: Vec<Slots> = w.pcs.iter().map(Pc::read_slots).collect();
+    let begun = Slots::from([("ER0001.sl2".to_string(), "begun anew".to_string())]);
+    let is_kept = server_contents(&w.server, GAME)
+        .await
+        .contains(&"begun anew".into());
+    match is_kept && after[0] == begun && after[1..] == before[1..] {
+        true => Ok(()),
+        false => Err(format!(
+            "begun anew (a version: {is_kept}): {before:?} became {after:?}"
+        )),
+    }
+}
+
+#[cfg(unix)]
+fn is_from_older_agent(place: Place) -> bool {
+    match place {
+        Place::Home => false,
+        Place::Prefix(older) => older.agent,
+        Place::Two { agent, .. } => agent,
+    }
+}
+
+/// The start on `pc`, as an older agent sent it.
+#[cfg(unix)]
+async fn as_older_agent(pc: &Pc, place: Place) {
+    if matches!(place, Place::Two { .. }) {
+        common::wine::back_up_two_places_as_before(pc, slots_at_the_start(place)).await;
+        pc.agent.flush().await.unwrap();
+        return;
+    }
+    let below = match place {
+        Place::Prefix(older) if older.linked[0] => "<home>/Dokumente",
+        _ => "<prefix>/drive_c/users/<user>/Documents",
+    };
+    common::wine::back_up_as_before(pc, &format!("{below}/{}", SPELLINGS[0])).await;
+    pc.agent.flush().await.unwrap();
+}
+
+#[cfg(unix)]
+use common::wine::{forget_names, slot_name};
+
+#[cfg(not(unix))]
+fn is_from_older_agent(_: Place) -> bool {
+    false
+}
+
+#[cfg(not(unix))]
+async fn as_older_agent(_: &Pc, _: Place) {}
+
+#[cfg(not(unix))]
+fn slots_at_the_start(_: Place) -> usize {
+    SLOTS
+}
+
+#[cfg(not(unix))]
+fn leaves_home(_: Place) -> bool {
+    false
+}
+
+#[cfg(not(unix))]
+fn slot_name(portable: &str) -> String {
+    portable.rsplit('/').next().unwrap().to_string()
+}
+
+#[cfg(not(unix))]
+async fn forget_names(_: &Pc) {}
 
 /// The game is played through the wrapper: `saved` is a slot and what it holds at the end. If the
 /// service `looks` while the game runs, it changes nothing.
@@ -520,7 +705,7 @@ async fn power_cut(
     let old = old.filter(|_| unsettled.is_empty());
     for slot in (0..SLOTS).filter(|slot| old.is_some_and(|old| old[*slot])) {
         let file = w.pcs[p].slot_file(slot);
-        let name = file.file_name().unwrap().to_string_lossy().to_string();
+        let name = format!("ER000{slot}.sl2");
         match found.get(&name) {
             Some(content) => std::fs::write(file, content).unwrap(),
             None => drop(std::fs::remove_file(file)),
@@ -530,34 +715,40 @@ async fn power_cut(
     // Also when the agent died before it undid the load cut off before: that is what is still there.
     let still_halfway = left == found && w.halfway[p].as_ref() == Some(&found);
     w.halfway[p] = (still_halfway || left != found && left != loaded).then(|| left.clone());
-    // One of the two may be a state someone made before by copying.
-    if left != found && left != loaded && version_with(&w.server, &left).await.is_none() {
+    // One of the two may be a state someone made before by copying; also one that is no version now, as
+    // the PC that holds it did not send it yet.
+    let is_mixture = left != found && left != loaded && !w.states.contains(&left);
+    if is_mixture && version_with(&w.server, &left).await.is_none() {
         w.mixtures.push(left);
     }
     w.cut_off[p] = [unsettled, vec![found]].concat();
     Ok(())
 }
 
-/// The version that holds exactly `slots`.
+/// The newest version that holds exactly `slots`.
 async fn version_with(s: &common::Server, slots: &Slots) -> Option<String> {
+    versions_with(s, slots).await.into_iter().next()
+}
+
+/// Every version that holds exactly `slots`, the newest first.
+async fn versions_with(s: &common::Server, slots: &Slots) -> Vec<String> {
     let wanted: Slots = slots
         .iter()
         .map(|(name, content)| (name.clone(), sha256_hex(content.as_bytes())))
         .collect();
     let detail = s.game(GAME).await;
     // "Keep both" makes a mixture on purpose.
-    let versions = detail["versions"].as_array()?.iter();
+    let versions = detail["versions"].as_array().into_iter().flatten();
     let taken = versions.filter(|v| v["meta"]["mergedFrom"].is_null());
+    let mut found = vec![];
     for id in taken.filter_map(|v| v["meta"]["id"].as_str()) {
         let files = files_of(s, id).await.into_iter();
-        let by_name: Slots = files
-            .map(|(path, sha)| (path.rsplit('/').next().unwrap().to_string(), sha))
-            .collect();
+        let by_name: Slots = files.map(|(path, sha)| (slot_name(&path), sha)).collect();
         if by_name == wanted {
-            return Some(id.to_string());
+            found.push(id.to_string());
         }
     }
-    None
+    found
 }
 
 async fn service_looks(w: &mut World, p: usize, label: &str) -> Result<(), String> {
@@ -592,11 +783,24 @@ async fn back_online(agent: Agent) -> Result<(), String> {
     clippy::too_many_lines,
     reason = "from before the check; to be split in a pull request of its own"
 )]
-async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), String> {
+async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>, place: Place) -> Result<(), String> {
     let s = server().await;
     let mut pcs: Vec<Pc> = vec![];
     for i in 0..n {
-        pcs.push(pc(&s, &format!("pc{i}"), false).await);
+        let name = format!("pc{i}");
+        pcs.push(match place {
+            Place::Home => pc(&s, &name, false).await,
+            #[cfg(unix)]
+            Place::Prefix(older) => {
+                let pc = common::pc_in_prefix(&s, &name, SPELLINGS[i % SPELLINGS.len()]).await;
+                if older.linked[i] {
+                    common::wine::link_documents(&pc, "Dokumente");
+                }
+                pc
+            }
+            #[cfg(unix)]
+            Place::Two { plain, .. } => common::wine::pc_with_two_places(&s, &name, plain[i]).await,
+        });
     }
     if run == Run::Backup {
         let refs: Vec<&Pc> = pcs.iter().collect();
@@ -630,11 +834,12 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), Stri
         w.wrappers.push(pc.other_process().await);
     }
     if in_step {
-        start_in_step(&mut w).await?;
+        start_in_step(&mut w, place).await?;
     }
 
     for (step, op) in ops.iter().enumerate() {
         let label = format!("step {step} {op:?}");
+        let is_decision = matches!(op, Op::Choose(_) | Op::KeepBoth | Op::DecideNow(_));
         match op.clone() {
             Op::Play(p, answer, slot, looks) => {
                 w.pcs[p].ui.answers.lock().unwrap().push_back(answer);
@@ -786,6 +991,9 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), Stri
                 }
             }
         }
+        if is_decision {
+            w.forget_settled().await;
+        }
     }
 
     // Everyone comes back and catches up.
@@ -825,19 +1033,43 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>) -> Result<(), Stri
             }
         }
     }
+    #[cfg(unix)]
+    if slots_at_the_start(place) == 1 {
+        begin_anew_in_the_prefix(&w).await?;
+    }
     Ok(())
 }
 
+/// A version in the trash that holds exactly `slots`: any PC and the web UI can still have it.
+async fn trashed_with(s: &common::Server, slots: &Slots) -> Option<String> {
+    let rows: Vec<(String, String)> =
+        sqlx::query_as("SELECT id, files_json FROM versions WHERE deleted_at IS NOT NULL")
+            .fetch_all(&s.state.db)
+            .await
+            .unwrap();
+    let holds_them = |files: &str| holds(&serde_json::from_str::<Vec<FileEntry>>(files).unwrap(), slots);
+    rows.into_iter()
+        .find(|(_, files)| holds_them(files))
+        .map(|(id, _)| id)
+}
+
 /// `slots` are a version, and the current state grew from it or no branch that waits for a choice did.
+/// Several can hold them: one the current state grew from is enough.
 async fn is_settled(s: &common::Server, slots: &Slots) -> bool {
-    let Some(id) = version_with(s, slots).await else {
-        return false;
+    let live = versions_with(s, slots).await;
+    let ids = match live.is_empty() {
+        true => Vec::from_iter(trashed_with(s, slots).await),
+        false => live,
     };
     let grew_from = async |version: &str| {
         let mut conn = s.state.db.acquire().await.unwrap();
-        version == id || known::ancestors(&mut conn, version).await.unwrap().contains(&id)
+        let line = known::ancestors(&mut conn, version).await.unwrap();
+        ids.iter().any(|id| version == id || line.contains(id))
     };
     let (head, open) = state(&s.game(GAME).await);
+    if ids.is_empty() {
+        return false;
+    }
     if let Some(head) = head.as_str()
         && grew_from(head).await
     {
@@ -851,19 +1083,19 @@ async fn is_settled(s: &common::Server, slots: &Slots) -> bool {
     true
 }
 
-/// The PCs whose disk holds their base, one the server can load: `(pc, base, disk)`. It never goes
+/// The PCs whose disk holds their base, or what a load brought whose end the power cut off, one the server can load: `(pc, base, disk)`. It never goes
 /// once the server knows that the PC holds it (`in_use_is_kept`).
 async fn held_bases(w: &World) -> Vec<(usize, String, Slots)> {
     let mut held = vec![];
     for (p, pc) in w.pcs.iter().enumerate() {
-        let Some(base) = pc.agent.store.base(GAME).await.unwrap() else {
+        let slots = pc.read_slots();
+        let Some(version) = version_with(&w.server, &slots).await else {
             continue;
         };
-        let slots = pc.read_slots();
-        if is_live(&w.server, &base.version).await
-            && version_with(&w.server, &slots).await == Some(base.version.clone())
-        {
-            held.push((p, base.version, slots));
+        let base = pc.agent.store.base(GAME).await.unwrap();
+        let is_loaded = !w.cut_off[p].is_empty() && slots == w.loading[p];
+        if is_loaded || base.is_some_and(|base| base.version == version) {
+            held.push((p, version, slots));
         }
     }
     held
@@ -884,6 +1116,20 @@ async fn mirrored(s: &common::Server) -> Option<Mirrored> {
     })
 }
 
+/// Whether a version with exactly `slots` waits for its upload on `pc`.
+async fn waits(pc: &Pc, slots: &Slots) -> bool {
+    let pending = pc.agent.store.pending().await.unwrap();
+    pending.iter().any(|waiting| holds(&waiting.meta.files, slots))
+}
+
+fn holds(files: &[FileEntry], slots: &Slots) -> bool {
+    let held = files.iter().map(|f| (slot_name(&f.path), f.sha256.clone()));
+    let wanted = slots
+        .iter()
+        .map(|(name, content)| (name.clone(), sha256_hex(content.as_bytes())));
+    held.collect::<BTreeSet<_>>() == wanted.collect()
+}
+
 /// Leaves of the server what `mirror::restore` brings back: the versions of then with their marks,
 /// and the current state. What retention removed since is gone from the mirror as well.
 async fn rebuild(w: &mut World) {
@@ -895,7 +1141,9 @@ async fn rebuild(w: &mut World) {
     let mut held = vec![];
     for pc in &w.pcs {
         let slots = pc.read_slots();
-        held.push(version_with(&w.server, &slots).await.map(|_| slots));
+        // What waits in the outbox does not get lost with the server: it is sent in its turn.
+        let is_known = version_with(&w.server, &slots).await.is_some() && !waits(pc, &slots).await;
+        held.push(is_known.then_some(slots));
     }
     let mut tx = w.server.state.db.begin().await.unwrap();
     let ids: Vec<&String> = m.versions.iter().map(|(id, _)| id).collect();
@@ -1259,7 +1507,225 @@ proptest! {
     #[test]
     fn no_save_state_is_ever_lost((mode, n, in_step, ops) in scenario()) {
         let runtime = tokio::runtime::Runtime::new().unwrap();
-        let result = runtime.block_on(run(mode, n, in_step, ops));
+        let result = runtime.block_on(run(mode, n, in_step, ops, Place::Home));
         prop_assert!(result.is_ok(), "{}", result.unwrap_err());
     }
+}
+
+#[cfg(unix)]
+proptest! {
+    #![proptest_config(ProptestConfig { cases: cases().div_ceil(3), max_shrink_iters: 200, ..ProptestConfig::default() })]
+
+    /// The same, with a folder that is spelled differently on every other PC, behind a link on some,
+    /// and with a history an older agent began.
+    #[test]
+    fn nor_where_the_folder_is_spelled_differently(
+        (mode, n, in_step, ops) in scenario(),
+        (linked, agent) in any::<([bool; 3], bool)>(),
+    ) {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let result = runtime.block_on(run(mode, n, in_step, ops, Place::Prefix(Older { linked, agent })));
+        prop_assert!(result.is_ok(), "{}", result.unwrap_err());
+    }
+}
+
+#[cfg(unix)]
+proptest! {
+    #![proptest_config(ProptestConfig { cases: cases().div_ceil(3), max_shrink_iters: 200, ..ProptestConfig::default() })]
+
+    /// The same, for a game that saves in the home's documents and in those of a prefix.
+    #[test]
+    fn nor_where_a_game_has_saves_in_two_places(
+        (mode, n, _, ops) in scenario(),
+        (plain, agent) in any::<([bool; 3], bool)>(),
+        begins in prop_oneof![Just(Begins::WithBoth), Just(Begins::AtHome), Just(Begins::LeavingHome)],
+    ) {
+        // This agent would call the home's save by the way through the link, and a PC that has it
+        // without one could not say where that is.
+        let plain = [plain[0] && (agent || begins != Begins::AtHome), plain[1], plain[2]];
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let result = runtime.block_on(run(mode, n, true, ops, Place::Two { plain, agent, begins }));
+        prop_assert!(result.is_ok(), "{}", result.unwrap_err());
+    }
+}
+
+/// A person chooses a state that grew from one only this PC still had: the PC follows, and that is
+/// no save replaced without a word.
+#[tokio::test]
+async fn a_pc_follows_the_choice_about_a_state_only_it_had() {
+    use Op::*;
+    let sent_again_by_another_pc = vec![
+        Mirror,
+        Play(0, Choice::Mine, 0, false),
+        ToggleUploads(0),
+        Play(1, Choice::NoAnswer, 1, false),
+        Background(0),
+        Rebuild,
+        PutBackAway(1, 13),
+        DecideNow(Some(3)),
+    ];
+    let sent_again_by_itself = vec![
+        Play(0, Choice::Mine, 0, false),
+        PlayAway(1, 1),
+        Mirror,
+        Play(0, Choice::Mine, 0, true),
+        Rebuild,
+        Observe(0),
+        DecideNow(Some(1)),
+    ];
+    let first = run(Run::Sync, 2, true, sent_again_by_another_pc, Place::Home).await;
+    let second = run(Run::Sync, 3, true, sent_again_by_itself, Place::Home).await;
+    assert_eq!((first, second), (Ok(()), Ok(())));
+}
+
+/// The state of the first PC is only in the trash of the rebuilt server when a person chooses against
+/// what grew from it.
+#[tokio::test]
+async fn a_pc_follows_the_choice_about_a_state_in_the_trash() {
+    use Op::*;
+    let ops = vec![
+        Play(0, Choice::Mine, 0, false),
+        Mirror,
+        PlayAway(0, 0),
+        Play(1, Choice::Theirs, 1, true),
+        Rebuild,
+        PlayAway(1, 1),
+        Retention(false),
+        OpenChooser,
+        Choose(2),
+    ];
+    assert_eq!(run(Run::Sync, 3, false, ops, Place::Home).await, Ok(()));
+}
+
+/// The power goes at the end of a load, so the server does not hear of it and retention takes that
+/// version. Later another program replaces it on the PC.
+#[tokio::test]
+async fn what_retention_took_during_a_load_that_was_cut_off_need_not_stay() {
+    use Op::*;
+    for (second, state) in [(None, 27), (Some([false, false]), 33)] {
+        let ops = vec![
+            PowerCut(1, 0, Process::Service, Some([false, false])),
+            Toggle(1),
+            Play(0, Choice::Mine, 0, false),
+            Retention(false),
+            PowerCut(1, 0, Process::Service, second),
+            PutBack(1, state),
+        ];
+        let result = run(Run::Sync, 2, true, ops, Place::Home).await;
+        assert_eq!(result, Ok(()), "{second:?}");
+    }
+}
+
+/// What a load that was cut off left is by chance the state another PC holds and did not send yet.
+#[tokio::test]
+async fn a_state_of_another_pc_is_no_mixture() {
+    use Op::*;
+    let ops = vec![
+        PlayAway(0, 0),
+        Play(0, Choice::Mine, 0, false),
+        Toggle(1),
+        ToggleUploads(2),
+        PutBack(1, 19),
+        Play(0, Choice::Mine, 0, false),
+        Play(0, Choice::Mine, 0, false),
+        PutBack(0, 51),
+        PlayAway(0, 1),
+        OpenChooser,
+        Choose(1),
+        Retention(false),
+        PowerCut(2, 1, Process::Service, Some([false, true])),
+    ];
+    assert_eq!(run(Run::Sync, 3, true, ops, Place::Home).await, Ok(()));
+}
+
+/// A PC loads by hand the saves of an older version, which another program put back on another PC, while
+/// a version waits for its upload. The rebuilt server has none of them. Sent again with what waits, the
+/// older version is what the PC has, not one it left behind.
+#[tokio::test]
+async fn a_loaded_state_stays_though_another_version_has_it() {
+    use Op::*;
+    let ops = vec![
+        Play(0, Choice::Mine, 0, false),
+        Play(0, Choice::Mine, 1, false),
+        Play(0, Choice::Mine, 0, false),
+        Mirror,
+        Play(0, Choice::Mine, 0, false),
+        Play(0, Choice::Mine, 0, false),
+        ToggleUploads(0),
+        PutBack(0, 0),
+        PutBackAway(1, 4),
+        LoadByHand(0, 0),
+        Rebuild,
+    ];
+    assert_eq!(run(Run::Sync, 2, true, ops, Place::Home).await, Ok(()));
+}
+
+/// The power goes twice, the second time while the agent settles the load cut off before: it never saw
+/// the save that another program replaces next.
+#[tokio::test]
+async fn what_an_agent_that_died_settling_did_not_see_is_not_lost() {
+    use Op::*;
+    let ops = vec![
+        PowerCut(1, 0, Process::Service, None),
+        Missed(1, 1),
+        PowerCut(1, 1, Process::Service, None),
+        PutBack(1, 0),
+    ];
+    assert_eq!(run(Run::Sync, 2, true, ops, Place::Home).await, Ok(()));
+}
+
+/// Two versions hold what was only on the second PC: the current state grew from one, what waits for a
+/// choice from the other. The PC is behind like any other.
+#[tokio::test]
+async fn a_state_the_head_grew_from_is_settled_though_a_branch_has_it_too() {
+    use Op::*;
+    let ops = vec![
+        Mirror,
+        ToggleUploads(0),
+        Play(0, Choice::Mine, 0, false),
+        Play(0, Choice::Mine, 0, false),
+        PutBackAway(1, 4),
+        Rebuild,
+        Play(0, Choice::Mine, 0, false),
+        Copy(1, 0),
+        Play(0, Choice::Mine, 0, false),
+    ];
+    assert_eq!(run(Run::Sync, 2, true, ops, Place::Home).await, Ok(()));
+}
+
+/// Another program replaced a version the rebuilt server does not have, and it cannot be sent now: that
+/// is said, and noticed again later.
+#[tokio::test]
+async fn a_replaced_version_that_cannot_be_sent_again_yet_is_no_failure() {
+    use Op::*;
+    for mode in [Run::Backup, Run::Sync] {
+        let ops = vec![
+            Mirror,
+            Play(1, Choice::Theirs, 1, false),
+            Rebuild,
+            ToggleUploads(1),
+            PutBack(1, 0),
+            Observe(1),
+        ];
+        assert_eq!(run(mode, 2, true, ops, Place::Home).await, Ok(()), "{mode:?}");
+    }
+}
+
+/// A state that waits here for its upload is on the server from another PC too, until that is
+/// rebuilt. Another program put it back over a newer one: that one comes back, as always.
+#[tokio::test]
+async fn a_state_that_waits_for_its_upload_is_not_lost_with_the_server() {
+    use Op::*;
+    let ops = vec![
+        Missed(1, 1),
+        ToggleUploads(2),
+        Play(0, Choice::NoAnswer, 0, true),
+        Play(2, Choice::Theirs, 0, false),
+        PlayAway(2, 0),
+        PutBack(2, 61),
+        Mirror,
+        StartOver(1, Choice::NoAnswer, 57),
+        Rebuild,
+    ];
+    assert_eq!(run(Run::Sync, 3, false, ops, Place::Home).await, Ok(()));
 }

@@ -5,6 +5,7 @@ use std::{
     fs::File,
     io::{self, Read},
     path::{Path, PathBuf},
+    time::{Duration, SystemTime},
 };
 
 use sha2::{Digest, Sha256};
@@ -12,15 +13,22 @@ use spielstand_protocol::FileEntry;
 
 use super::{PackError, capture::HashingReader, climbs, entry_name, home_entry};
 
-/// Hands the files `wanted` of a package that holds `stored` to `take` as they are read; other
+/// When the file was last changed on the PC that packed it; `None`: not known.
+fn modified(header: &tar::Header) -> Option<SystemTime> {
+    let seconds = header.mtime().ok().filter(|s| *s > 0)?;
+    SystemTime::UNIX_EPOCH.checked_add(Duration::from_secs(seconds))
+}
+
+/// Hands the files `wanted` of a package that holds `stored` to `take` as they are read, with the
+/// time each was last changed; other
 /// entries are passed over. All of `stored` tells which file an entry is, by its name or by the one
 /// it has since its home became portable. A file is checked only after `take` had it, so what it
 /// kept counts only if this succeeds.
-fn read_files(
+pub fn read_files(
     blob: &Path,
     stored: &[FileEntry],
     wanted: &[FileEntry],
-    mut take: impl FnMut(&FileEntry, &mut dyn Read) -> io::Result<()>,
+    mut take: impl FnMut(&FileEntry, Option<SystemTime>, &mut dyn Read) -> io::Result<()>,
 ) -> Result<(), PackError> {
     let decoder = zstd::Decoder::new(File::open(blob)?)?;
     let mut archive = tar::Archive::new(decoder);
@@ -39,12 +47,13 @@ fn read_files(
         if !wanted.contains(meta.path.as_str()) || !done.insert(&meta.path) {
             continue;
         }
+        let modified = modified(entry.header());
         let mut input = HashingReader {
             reader: entry,
             hash: Sha256::new(),
             size: 0,
         };
-        take(meta, &mut input)?;
+        take(meta, modified, &mut input)?;
         let actual = hex::encode(input.hash.finalize());
         if actual != meta.sha256 {
             return Err(PackError::HashMismatch {
@@ -63,7 +72,7 @@ fn read_files(
 /// Read every file of a package into memory, checked against the manifest's hashes.
 pub fn unpack(blob: &Path, expected: &[FileEntry]) -> Result<BTreeMap<String, Vec<u8>>, PackError> {
     let mut out = BTreeMap::new();
-    read_files(blob, expected, expected, |meta, input| {
+    read_files(blob, expected, expected, |meta, _, input| {
         let mut bytes = Vec::with_capacity(meta.size as usize);
         input.read_to_end(&mut bytes)?;
         out.insert(meta.path.clone(), bytes);
@@ -81,7 +90,7 @@ pub fn unpack_to(
     dir: &Path,
 ) -> Result<BTreeMap<String, PathBuf>, PackError> {
     let mut out = BTreeMap::new();
-    read_files(blob, stored, wanted, |meta, input| {
+    read_files(blob, stored, wanted, |meta, _, input| {
         let path = dir.join(out.len().to_string());
         io::copy(input, &mut File::create_new(&path)?)?;
         out.insert(meta.path.clone(), path);

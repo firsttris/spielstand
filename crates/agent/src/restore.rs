@@ -8,6 +8,7 @@ use spielstand_protocol::{GameProblem, Trigger, VersionMeta};
 use crate::{
     agent::Agent,
     client::Refused,
+    file_names::FileNames,
     gate::{self, Refusal},
     journal, say,
     status::Work,
@@ -137,6 +138,7 @@ impl Agent {
             version: meta.id.clone(),
             content_hash: meta.content_hash.clone(),
         };
+        let names = FileNames::of(meta);
         let (meta, blob, prefix) = (meta.clone(), blob.to_path_buf(), prefix.map(Path::to_path_buf));
         let (origins, writing) = tokio::task::spawn_blocking(move || {
             let disk = Disk {
@@ -157,7 +159,7 @@ impl Agent {
                 .map(|origins| (origins, writing))
         })
         .await??;
-        self.store.set_base(game, &base).await?;
+        self.store.hold(game, &base, &names).await?;
         self.store.set_origins(game, &base.version, &origins).await?;
         drop(writing);
         if let Err(e) = journal::remove(&self.dirs, game) {

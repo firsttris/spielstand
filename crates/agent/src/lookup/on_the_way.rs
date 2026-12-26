@@ -49,7 +49,7 @@ const LINK_LOOP: i32 = windows_sys::Win32::Foundation::ERROR_CANT_RESOLVE_FILENA
 
 /// Whether `e` says that there is nothing at a path, or that there cannot be. Any other error (no
 /// permission, a drive that fails, a network folder that is gone) says nothing about what is there.
-fn is_absent(e: &io::Error) -> bool {
+pub(crate) fn is_absent(e: &io::Error) -> bool {
     use io::ErrorKind::{InvalidFilename, InvalidInput, NotADirectory, NotFound};
     matches!(
         e.kind(),

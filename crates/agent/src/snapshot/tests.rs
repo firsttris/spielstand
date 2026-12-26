@@ -149,12 +149,12 @@ async fn additions_and_removals_retry_the_complete_file_set() {
 async fn discovery_order_is_ignored_but_mapping_changes_are_rejected() {
     let f = Fixture::new().await;
     std::fs::write(f.save.with_file_name("other"), "other").unwrap();
-    let mut before = disk::fresh(&f.scanner, "G").unwrap();
+    let mut before = disk::fresh(&f.scanner, "G", &FileNames::default()).unwrap();
     before.sources.reverse();
     let stamps = pack::fingerprints(&before.sources).unwrap();
-    verify(&f.scanner, "G", &before, &stamps).unwrap();
+    verify(&f.scanner, "G", &FileNames::default(), &before, &stamps).unwrap();
     before.sources[0].portable = "<home>/different".into();
-    let error = verify(&f.scanner, "G", &before, &stamps).unwrap_err();
+    let error = verify(&f.scanner, "G", &FileNames::default(), &before, &stamps).unwrap_err();
     assert!(matches!(
         error.downcast_ref::<PackError>(),
         Some(PackError::SourceChanged(_))

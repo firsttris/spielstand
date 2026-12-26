@@ -25,7 +25,7 @@ impl Agent {
         let agent = self.clone();
         let found = tokio::task::spawn_blocking(move || {
             let prefix = agent.prefix_for(&meta.game, &meta).ok()?;
-            let places = disk::targets(&meta, &agent.scanner.anchors(), prefix.as_deref()).ok()?;
+            let places = disk::targets(agent.scanner.as_ref(), &meta, prefix.as_deref()).ok()?;
             let targets: Vec<PathBuf> = places.into_iter().map(|(_, target)| target).collect();
             let foreign = foreign::check(&targets, agent.sources.stellwerk_installed())?;
             Some(HeldBack { foreign, targets })

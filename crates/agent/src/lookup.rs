@@ -24,11 +24,13 @@ use ludusavi::{
 
 use crate::{
     listings::{Listings, is_drive},
+    spelling,
     wine_index::{Where, WineIndex},
 };
 
 mod on_the_way;
 pub use on_the_way::OddName;
+pub(crate) use on_the_way::is_absent;
 use on_the_way::{left_out, unreadable};
 
 /// What a lookup needs besides the game.
@@ -115,12 +117,13 @@ impl Lookup<'_> {
                     return;
                 }
             }
-            let matches = match case_sensitive {
-                None => path.glob(),
-                Some(cs) => path.glob_case_sensitive(cs),
-            };
+            let matches = spelling::matches(&path, case_sensitive);
             for matched in matches {
-                if self.visit_match(name, &matched, &mut found).is_break() {
+                let visited = match matched {
+                    Ok(path) => self.visit_match(name, &StrictPath::from(path.as_path()), &mut found),
+                    Err(e) => found(Err(e)),
+                };
+                if visited.is_break() {
                     return;
                 }
             }
@@ -180,9 +183,7 @@ impl Lookup<'_> {
             let kept = self.kept(name, matched).map(Ok);
             return kept.map_or(ControlFlow::Continue(()), found);
         }
-        let Ok(dir) = matched.as_std_path_buf() else {
-            return ControlFlow::Continue(());
-        };
+        let dir = spelling::as_given(matched);
         if !dir.is_dir() {
             return ControlFlow::Continue(());
         }
@@ -208,11 +209,18 @@ impl Lookup<'_> {
         ControlFlow::Continue(())
     }
 
-    /// The file's path, unless it is excluded.
+    /// The file's path, unless it is excluded: its real one, but for a file a link leads to out of a
+    /// Wine prefix. Where it is in the prefix is what another PC can use.
     fn kept(&self, name: &str, file: &StrictPath) -> Option<PathBuf> {
         let key = file.interpreted().ok()?.rendered();
         let wanted = !self.filter.is_path_ignored(&key) && !self.ignored.is_ignored(name, &key);
-        wanted.then(|| key.as_std_path_buf().ok()).flatten()
+        let real = wanted.then(|| key.as_std_path_buf().ok()).flatten()?;
+        let is_in_wine = |path: &Path| path.iter().any(|part| part == "drive_c");
+        let given = spelling::as_given(file);
+        Some(match is_in_wine(&given) && !is_in_wine(&real) {
+            true => given,
+            false => real,
+        })
     }
 
     fn candidates(&self, name: &str, game: &Game) -> Candidates {

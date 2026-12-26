@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::Serialize;
 use spielstand_protocol::{GameProblem, GameReport, HeadSummary, HeadsResponse, SaveMode};
 
-use crate::{agent::Agent, disk, settings, unclear};
+use crate::{agent::Agent, disk, file_names::FileNames, settings, unclear};
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -70,8 +70,8 @@ pub struct Explained {
 
 /// The save files of `game` on this disk, with how each is stored; an error when they cannot be
 /// read.
-pub fn files(agent: &Agent, game: &str) -> anyhow::Result<Vec<FoundFile>> {
-    let disk = disk::read(agent.scanner.as_ref(), game)?;
+pub fn files(agent: &Agent, game: &str, names: &FileNames) -> anyhow::Result<Vec<FoundFile>> {
+    let disk = disk::read(agent.scanner.as_ref(), game, names)?;
     let sizes: BTreeMap<&str, u64> = disk.files.iter().map(|f| (f.path.as_str(), f.size)).collect();
     let found = disk.sources.iter().map(|s| FoundFile {
         path: s.path.display().to_string(),
@@ -90,10 +90,10 @@ pub(crate) fn open_conflict(heads: &HeadsResponse, game: &str, base: Option<&str
     })
 }
 
-fn view(agent: &Agent, game: &str, tracked: bool, on_server: bool) -> GameView {
+fn view(agent: &Agent, game: &str, names: &FileNames, tracked: bool, on_server: bool) -> GameView {
     let settings = agent.settings();
     GameView {
-        report: agent.game_report(game),
+        report: agent.game_report(game, names),
         title: agent.scanner.title(game),
         tracked,
         on_server,
@@ -121,7 +121,8 @@ async fn views(agent: &Agent, games: BTreeSet<String>, heads: Option<&HeadsRespo
     let mut out = vec![];
     for game in games {
         let head = heads.and_then(|h| h.heads.get(&game));
-        let mut v = view(agent, &game, tracked.contains(&game), head.is_some());
+        let names = agent.store.file_names(&game).await.unwrap_or_default();
+        let mut v = view(agent, &game, &names, tracked.contains(&game), head.is_some());
         let base = agent.store.base(&game).await.ok().flatten();
         v.conflict = heads.and_then(|h| open_conflict(h, &game, base.as_ref().map(|b| b.version.as_str())));
         if v.report.problem.is_none()
@@ -162,7 +163,11 @@ pub async fn explain(agent: &Agent, game: &str) -> Option<Explained> {
     let name = agent.scanner.goes_by(game);
     let game = name.as_str();
     let head = heads.as_ref().and_then(|h| h.heads.get(game)).cloned();
-    let found = files(agent, game);
+    let found = files(
+        agent,
+        game,
+        &agent.store.file_names(game).await.unwrap_or_default(),
+    );
     let base = agent.store.base(game).await.ok().flatten().map(|b| b.version);
     let known =
         agent.scanner.in_manifest(game) || agent.settings().custom_games.iter().any(|g| g.name == game);

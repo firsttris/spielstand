@@ -126,7 +126,7 @@ Hades:
     assert_eq!(engine.find_title("HADES").as_deref(), Some("Hades"));
     assert!(engine.anchors().roots.iter().any(|(store, _)| store == "games"));
 
-    let disk = spielstand_agent::disk::read(&engine, "Hades").unwrap();
+    let disk = spielstand_agent::disk::read(&engine, "Hades", &Default::default()).unwrap();
     assert_eq!(disk.files.len(), 1, "{:?}", disk.files);
     assert_eq!(
         disk.files[0].path,
@@ -135,7 +135,7 @@ Hades:
     assert_eq!(disk.prefix.as_deref(), Some(prefix.as_path()));
 
     // Finding the places without reading the files gives the same files and prefix.
-    let found = spielstand_agent::disk::find(&engine, "Hades");
+    let found = spielstand_agent::disk::find(&engine, "Hades", &Default::default());
     let paths = |sources: &[spielstand_core::pack::Source]| -> Vec<std::path::PathBuf> {
         sources.iter().map(|s| s.path.clone()).collect()
     };
@@ -166,7 +166,7 @@ fn a_version_is_written_into_a_folder_ludusavi_scans_as_a_whole() {
 
     // A version holding "new", packed from a copy of the folder.
     std::fs::write(saves.join("Profile1.sav"), "new").unwrap();
-    let disk = spielstand_agent::disk::read(&engine, "Hades").unwrap();
+    let disk = spielstand_agent::disk::read(&engine, "Hades", &Default::default()).unwrap();
     let blob = dir.path().join("v.tar.zst");
     let packed = spielstand_core::pack::pack(&disk.sources, &blob).unwrap();
     std::fs::write(saves.join("Profile1.sav"), "old").unwrap();
@@ -301,7 +301,9 @@ fn a_library_that_turns_up_later_is_looked_into_and_anchors_paths() {
     .with_later_roots(later);
     let look = || {
         engine.configure(vec![], vec![], Default::default());
-        spielstand_agent::disk::read(&engine, "Indie").unwrap().files
+        spielstand_agent::disk::read(&engine, "Indie", &Default::default())
+            .unwrap()
+            .files
     };
     assert!(look().is_empty());
     let saves = library.join("steamapps/common/Indie/Saves");
