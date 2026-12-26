@@ -107,7 +107,7 @@ Environment=SPIELSTAND_LANG=en
 The agent uses [Ludusavi](ludusavi.md)'s scanner and its manifest of over 10,000 games. Besides
 Steam, Heroic, Lutris and the default Wine prefix, it looks in:
 
-- **Game folders** set per PC on the *Devices* page under *Manage* (e.g. `~/Games`): Wine prefixes up to three
+- **Game folders** set per PC on the *Devices* page under the gear, *Manage* (e.g. `~/Games`): Wine prefixes up to three
   folders deep, and the games installed there.
 - **[Laufzeit](https://github.com/firsttris/laufzeit)**: every prefix and game in Laufzeit's library
   (`~/.config/com.tristan.laufzeit/config.json`, or the Flatpak's in

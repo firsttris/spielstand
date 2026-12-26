@@ -104,9 +104,9 @@ that arrives only in part does nothing.
     every update; nothing is signed. That is fine only in a network you trust. Everywhere else put the
     server behind HTTPS (a reverse proxy) or a VPN and use that address when you add a PC.
 
-The device shows up in the web UI right away, under the PC's own name; **Devices → Manage** gives it
-another one. Its first scan finds every game with saves on that PC
-and uploads them.
+The device shows up in the web UI right away, under the PC's own name; **Devices →** the gear
+(*Manage*) gives it another one. Its first scan finds every game with saves on that PC and uploads
+them.
 
 !!! tip "Steam launch option (optional)"
     Without it, the agent notices a game ending within seconds and syncs then. With it, the newest
@@ -121,14 +121,14 @@ and uploads them.
 The server: pull the new image (`docker compose pull && docker compose up -d`; the Quadlet updates
 itself with `podman auto-update`).
 
-The agents: after a server update, **Devices** marks every PC whose agent is older with *Update
-available*. **Update** there makes the agent download the server's version, check that it runs,
+The agents: after a server update, **Devices** shows the old and the new version on every PC whose
+agent is older. **Update** there makes the agent download the server's version, check that it runs,
 replace itself and restart; the PC stays the same device with its name and settings. It does not
-while a game runs on that PC, and the PC has to be online. With several such PCs, **Update … agents** at
-the top does all of them at once.
+while a game runs on that PC, and the PC has to be online. With several such PCs, **Update …
+agents** at the top does all of them at once.
 
-An older agent that cannot do that yet shows the command instead, to run once on that PC, without
-a pairing code:
+An older agent that cannot do that yet has **Update command** instead: it shows the command to run
+once on that PC, without a pairing code:
 
 ```sh
 curl -fsSL http://homeserver:8467/install.sh | sh

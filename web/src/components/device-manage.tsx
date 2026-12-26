@@ -26,8 +26,14 @@ export function DeviceManage({ device }: { device: Device }) {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant="ghost" size="sm" className="self-start text-muted-foreground">
-          <SettingsIcon /> {m.device_manage()}
+        <Button
+          variant="ghost"
+          size="icon"
+          className="-mt-2 -mr-2 text-muted-foreground pointer-coarse:size-11"
+          aria-label={m.device_manage_title({ device: device.name })}
+          title={m.device_manage()}
+        >
+          <SettingsIcon />
         </Button>
       </DialogTrigger>
       <DialogContent>
