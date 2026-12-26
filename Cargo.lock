@@ -3612,7 +3612,7 @@ dependencies = [
 
 [[package]]
 name = "spielstand-agent"
-version = "0.3.23"
+version = "0.3.24"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3655,7 +3655,7 @@ dependencies = [
 
 [[package]]
 name = "spielstand-core"
-version = "0.3.23"
+version = "0.3.24"
 dependencies = [
  "chrono",
  "hex",
@@ -3673,7 +3673,7 @@ dependencies = [
 
 [[package]]
 name = "spielstand-protocol"
-version = "0.3.23"
+version = "0.3.24"
 dependencies = [
  "chrono",
  "serde",
@@ -3683,7 +3683,7 @@ dependencies = [
 
 [[package]]
 name = "spielstand-server"
-version = "0.3.23"
+version = "0.3.24"
 dependencies = [
  "anyhow",
  "argon2",
