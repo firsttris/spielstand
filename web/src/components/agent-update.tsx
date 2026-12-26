@@ -44,7 +44,8 @@ const ACTION =
 /** The agent's version; when the server's is newer, both and the way to get it. */
 export function AgentFact({ device }: { device: Device }) {
   const overview = useQuery({ queryKey: ["overview"], queryFn: api.overview, ...live(10_000) });
-  if (!device.outdated) return <span className="font-mono text-xs leading-5">{device.agentVersion}</span>;
+  if (!device.outdated)
+    return <span className="font-mono text-xs leading-5">{device.agentVersion || "–"}</span>;
   return (
     <>
       <span className="font-mono text-xs leading-5 whitespace-nowrap text-warning">
@@ -70,12 +71,13 @@ function UpdateNow({ device }: { device: Device }) {
         type="button"
         className={ACTION}
         onClick={() => update.mutate()}
-        disabled={update.isPending || update.isSuccess}
+        // Not after it was sent: the agent may fail to update, and only its PC says so.
+        disabled={update.isPending}
         title={m.update_hint()}
       >
         {m.update_button()}
       </button>
-      <span role="status" className="basis-full text-xs text-muted-foreground empty:hidden">
+      <span role="status" className="basis-full text-xs text-muted-foreground empty:sr-only">
         {update.isError && errorText(update.error)}
         {update.isSuccess && m.update_sent()}
       </span>

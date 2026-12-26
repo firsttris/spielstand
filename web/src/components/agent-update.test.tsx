@@ -1,9 +1,9 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Device } from "@/bindings/Device";
 import { createQueryClient } from "@/lib/query-client";
-import { UpdateAll } from "./agent-update";
+import { AgentFact, UpdateAll } from "./agent-update";
 
 const device = (id: string, more: Partial<Device> = {}) =>
   ({ id, name: id, outdated: true, canUpdate: true, online: true, playing: null, ...more }) as Device;
@@ -45,5 +45,25 @@ describe("UpdateAll", () => {
   it("is not there for a single one, which has its own button", () => {
     open([device("a"), device("offline", { online: false })]);
     expect(screen.queryByRole("button")).toBeNull();
+  });
+});
+
+describe("AgentFact", () => {
+  it("can be asked to update again: a failure shows only on the PC", async () => {
+    const fetched = vi.fn(async (_: string, __?: RequestInit) => new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetched);
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <AgentFact device={device("a", { agentVersion: "0.1.2" })} />
+      </QueryClientProvider>,
+    );
+    // The place of the message is there before it, or a screen reader would not read it out.
+    expect(screen.getByRole("status").textContent).toBe("");
+    const button = screen.getByRole("button", { name: /^(Aktualisieren|Update)$/ });
+    fireEvent.click(button);
+    await waitFor(() => expect(screen.getByRole("status").textContent).not.toBe(""));
+    fireEvent.click(button);
+    const updates = () => fetched.mock.calls.filter(([path]) => path === "/api/devices/a/update");
+    await waitFor(() => expect(updates()).toHaveLength(2));
   });
 });

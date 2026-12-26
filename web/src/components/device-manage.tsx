@@ -29,8 +29,8 @@ export function DeviceManage({ device }: { device: Device }) {
         <Button
           variant="ghost"
           size="icon"
-          className="-mt-2 -mr-2 text-muted-foreground"
-          aria-label={m.device_manage()}
+          className="-mt-2 -mr-2 text-muted-foreground pointer-coarse:size-11"
+          aria-label={m.device_manage_title({ device: device.name })}
           title={m.device_manage()}
         >
           <SettingsIcon />
