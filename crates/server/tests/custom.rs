@@ -261,9 +261,16 @@ async fn a_device_proposes_only_games_nobody_knows_yet() {
         propose(&s, &desktop, &changed).await.status().is_success(),
         "its own proposal with its own versions may change"
     );
-    let extended = json!({ "name": "Other", "files": ["<xdgData>/Other"], "extend": true });
+    let extended = json!({ "name": INDIE, "files": ["<xdgData>/IndieExtra"], "extend": true });
+    assert!(
+        propose(&s, &desktop, &extended).await.status().is_success(),
+        "a device may propose extending a known game"
+    );
+    let (v2, b2) = common::version(s.dir.path(), INDIE, "two", Some(&v1.id));
+    let out = s.upload_ok(&desktop, &v2, &b2).await;
     assert_eq!(
-        propose(&s, &desktop, &extended).await.status(),
-        StatusCode::CONFLICT
+        out.head.as_deref(),
+        Some(v1.id.as_str()),
+        "an unapproved --extend proposal must not advance the head"
     );
 }

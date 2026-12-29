@@ -266,23 +266,47 @@ async fn a_proposed_custom_game_stays_on_its_pc_until_it_is_taken_over() {
     assert_eq!(desktop.agent.effective_mode(GAME).0, SaveMode::Sync);
 }
 
-/// More places for a known game, or a name another PC already keeps versions of, would put the
-/// proposal's files into versions every PC loads: the server refuses both.
+/// A new-game proposal (`extend: false`) cannot take a name another PC already keeps versions of.
+/// An `--extend` proposal (`extend: true`) is allowed, stays in backup-only mode on its PC, and
+/// its uploads never move the head until the web UI takes it over.
 #[tokio::test]
-async fn a_known_game_cannot_be_proposed() {
+async fn a_known_game_proposal_requires_extend_and_never_moves_head_until_taken_over() {
     let s = server().await;
     let desktop = pc(&s, "desktop", false).await;
     let deck = pc(&s, "deck", false).await;
     deck.write_save("deck 1");
     deck.agent.after_session(GAME, 60).await.unwrap();
-    for extend in [true, false] {
-        let refused = desktop.agent.client.propose(&proposal(extend)).await.unwrap_err();
-        let refused = refused.downcast_ref::<Refused>().unwrap();
-        assert_eq!(
-            (refused.status, refused.message.as_str()),
-            (409, refusals::KNOWN_GAME)
-        );
-    }
+    let head_before = s.game(GAME).await["head"].clone();
+
+    let refused = desktop.agent.client.propose(&proposal(false)).await.unwrap_err();
+    let refused = refused.downcast_ref::<Refused>().unwrap();
+    assert_eq!(
+        (refused.status, refused.message.as_str()),
+        (409, refusals::KNOWN_GAME)
+    );
+
+    let settings = desktop.agent.client.propose(&proposal(true)).await.unwrap();
+    desktop.agent.apply_settings(settings);
+    assert_eq!(desktop.agent.effective_mode(GAME).0, SaveMode::Backup);
+    assert!(desktop.agent.game_report(GAME, &Default::default()).proposed);
+
+    desktop.write_save("desktop extended");
+    desktop.agent.after_session(GAME, 60).await.unwrap();
+    assert_eq!(
+        s.game(GAME).await["head"],
+        head_before,
+        "an unapproved --extend proposal must not move the head"
+    );
+    deck.agent.sync_game(GAME, Mode::Background).await.unwrap();
+    assert_eq!(
+        deck.read_save().as_deref(),
+        Some("deck 1"),
+        "nothing from the unapproved extension reaches other PCs"
+    );
+
+    s.take_over(GAME).await;
+    desktop.agent.refresh_settings().await;
+    assert_eq!(desktop.agent.effective_mode(GAME).0, SaveMode::Sync);
 }
 
 fn proposal(extend: bool) -> CustomGame {

@@ -55,7 +55,54 @@ async fn an_assistant_tries_a_custom_game_out_and_proposes_it_for_this_pc() {
         .run(&["custom", "add", "--name", "Hades", "--path", "<home>/Hades"])
         .await;
     assert!(!known.ok);
-    assert!(known.stderr.contains("Web-UI"), "{}", known.stderr);
+    assert!(known.stderr.contains("--extend"), "{}", known.stderr);
+    let unknown_extend = cli
+        .run(&[
+            "custom",
+            "add",
+            "--extend",
+            "--name",
+            "Indie Game",
+            "--path",
+            "<xdgData>/Indie/saves",
+        ])
+        .await;
+    assert!(!unknown_extend.ok);
+    assert!(
+        unknown_extend.stderr.contains("--extend"),
+        "{}",
+        unknown_extend.stderr
+    );
+    cli.save(".local/share/HadesExtra/slot1.sav", "hades extra");
+    let extend_dry = cli
+        .run(&[
+            "custom",
+            "add",
+            "--extend",
+            "--name",
+            "Hades",
+            "--path",
+            "<xdgData>/HadesExtra",
+            "--dry-run",
+            "--json",
+        ])
+        .await;
+    assert!(extend_dry.ok, "{}", extend_dry.stderr);
+    assert_eq!(extend_dry.json()["game"]["extend"], true);
+    let extend_proposed = cli
+        .run(&[
+            "custom",
+            "add",
+            "--extend",
+            "--name",
+            "Hades",
+            "--path",
+            "<xdgData>/HadesExtra",
+        ])
+        .await;
+    assert!(extend_proposed.ok, "{}", extend_proposed.stderr);
+    let removed_hades = cli.run(&["custom", "remove", "Hades"]).await;
+    assert!(removed_hades.ok, "{}", removed_hades.stderr);
     let nothing = cli
         .run(&["custom", "add", "--name", "Other", "--path", "<home>/Other"])
         .await;

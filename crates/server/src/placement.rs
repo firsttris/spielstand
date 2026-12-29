@@ -5,7 +5,7 @@
 use spielstand_protocol::{UploadStatus, VersionMeta};
 
 use crate::{
-    alerts, db, known,
+    alerts, custom_games, db, known,
     same_saves::{self, Placement},
     versions::try_move_head,
 };
@@ -46,6 +46,11 @@ pub async fn place(
             held: None,
             overwritten: false,
         });
+    }
+    // An unapproved `--extend` proposal on a known game backs up only for its proposing device:
+    // never advance the head so other devices cannot pull files from paths not yet taken over.
+    if custom_games::is_proposed_extension(tx, device, &m.game).await? {
+        return Ok(placed(UploadStatus::Known, &m.id));
     }
     if let Some(overwritten) = place_seen_before(tx, device, m).await? {
         return Ok(Placed {
