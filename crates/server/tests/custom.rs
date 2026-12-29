@@ -266,11 +266,57 @@ async fn a_device_proposes_only_games_nobody_knows_yet() {
         propose(&s, &desktop, &extended).await.status().is_success(),
         "a device may propose extending a known game"
     );
+    assert_eq!(
+        propose(&s, &desktop, &indie("<xdgData>/IndieExtra"))
+            .await
+            .status(),
+        StatusCode::CONFLICT,
+        "an --extend proposal cannot be flipped to a new-game proposal when versions exist"
+    );
+    let deck = s.pair("deck").await;
+    let other_extend = propose(&s, &deck, &extended).await;
+    assert_eq!(other_extend.status(), StatusCode::CONFLICT);
+    let error: Value = other_extend.json().await.unwrap();
+    assert_eq!(error["error"], spielstand_protocol::refusals::OTHER_DEVICE);
+
     let (v2, b2) = common::version(s.dir.path(), INDIE, "two", Some(&v1.id));
     let out = s.upload_ok(&desktop, &v2, &b2).await;
     assert_eq!(
         out.head.as_deref(),
         Some(v1.id.as_str()),
         "an unapproved --extend proposal must not advance the head"
+    );
+    let promoted: spielstand_protocol::PromoteOutcome = s
+        .agent(&desktop, Method::POST, &paths::version_promote(&v2.id))
+        .json(&json!({ "expectedHead": v1.id }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert!(
+        !promoted.promoted && promoted.head.as_deref() == Some(v1.id.as_str()),
+        "an unapproved --extend proposal cannot promote a version to head"
+    );
+
+    let shown = rows(&s)
+        .await
+        .into_iter()
+        .find(|r| r.game.name == INDIE)
+        .expect("extended proposal listed");
+    assert!(take_over(&s, &shown).await.status().is_success());
+
+    let after_every = propose(&s, &deck, &extended).await;
+    assert_eq!(after_every.status(), StatusCode::CONFLICT);
+    let error: Value = after_every.json().await.unwrap();
+    assert_eq!(error["error"], spielstand_protocol::refusals::EVERY_DEVICE);
+
+    let (v3, b3) = common::version(s.dir.path(), INDIE, "three", Some(&v1.id));
+    let out = s.upload_ok(&desktop, &v3, &b3).await;
+    assert_eq!(
+        out.head.as_deref(),
+        Some(v3.id.as_str()),
+        "after take-over, uploads advance the head again"
     );
 }

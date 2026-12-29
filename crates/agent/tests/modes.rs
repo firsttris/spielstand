@@ -306,7 +306,27 @@ async fn a_known_game_proposal_requires_extend_and_never_moves_head_until_taken_
 
     s.take_over(GAME).await;
     desktop.agent.refresh_settings().await;
+    deck.agent.refresh_settings().await;
     assert_eq!(desktop.agent.effective_mode(GAME).0, SaveMode::Sync);
+
+    desktop
+        .agent
+        .restore_version(GAME, head_before.as_str().unwrap())
+        .await
+        .unwrap();
+    desktop.write_save("desktop after take-over");
+    desktop.agent.after_session(GAME, 60).await.unwrap();
+    assert_ne!(
+        s.game(GAME).await["head"],
+        head_before,
+        "after take-over, uploads advance the head"
+    );
+    deck.agent.sync_game(GAME, Mode::Background).await.unwrap();
+    assert_eq!(
+        deck.read_save().as_deref(),
+        Some("desktop after take-over"),
+        "after take-over, other PCs receive the new head"
+    );
 }
 
 fn proposal(extend: bool) -> CustomGame {

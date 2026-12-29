@@ -95,7 +95,15 @@ async fn may_propose(state: &AppState, by: By<'_>, game: &CustomGame) -> Result<
     if game.extend {
         return Ok(());
     }
-    let own_proposal = owner(state, &game.name).await?.flatten().as_deref() == Some(device);
+    let own_new_proposal: Option<(String,)> =
+        sqlx::query_as("SELECT definition FROM custom_games WHERE name = ? AND proposed_by = ?")
+            .bind(&game.name)
+            .bind(device)
+            .fetch_optional(&state.db)
+            .await?;
+    let own_new_proposal = own_new_proposal
+        .and_then(|(def,)| serde_json::from_str::<CustomGame>(&def).ok())
+        .is_some_and(|existing| !existing.extend);
     let (others, own): (i64, i64) = sqlx::query_as(
         "SELECT COALESCE(SUM(device != ?), 0), COALESCE(SUM(device = ?), 0) FROM versions WHERE game = ?",
     )
@@ -104,7 +112,7 @@ async fn may_propose(state: &AppState, by: By<'_>, game: &CustomGame) -> Result<
     .bind(&game.name)
     .fetch_one(&state.db)
     .await?;
-    if others > 0 || (own > 0 && !own_proposal) {
+    if others > 0 || (own > 0 && !own_new_proposal) {
         return Err(AppError::Conflict(refusals::KNOWN_GAME.into()));
     }
     Ok(())

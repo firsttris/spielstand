@@ -252,7 +252,13 @@ pub async fn promote(
             .await?;
     let (game,) = row.ok_or(AppError::NotFound)?;
     let mut tx = state.db.begin().await?;
-    let promoted = try_move_head(&mut tx, &game, id, expected).await?;
+    // An unapproved `--extend` proposal backs up only for its proposing device: it cannot
+    // promote a version to head before the web UI takes the proposal over.
+    let promoted = if crate::custom_games::is_proposed_extension(&mut tx, device, &game).await? {
+        false
+    } else {
+        try_move_head(&mut tx, &game, id, expected).await?
+    };
     if promoted {
         sqlx::query("UPDATE versions SET branch = 0 WHERE id = ?")
             .bind(id)
