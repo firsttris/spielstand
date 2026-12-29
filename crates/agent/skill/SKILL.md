@@ -65,10 +65,9 @@ In `games --json` each game has:
    spielstand-agent custom add --name "Game Name" --path "<xdgData>/GameName/saves" --dry-run --json
    ```
 
-   Read the list of files. Narrow the path until only saves are left. A PC proposes only games
-   nobody knows yet: if the manifest or the server already knows the game (it says so), its saves
-   are elsewhere on this PC. Then tell the user the path; they add it in the web UI
-   (**Settings → Custom games**, kind *Adds to a game of the manifest*).
+   Read the list of files. Narrow the path until only saves are left. If the manifest already
+   knows the game (it says so), its saves are elsewhere on this PC: pass `--extend` to propose
+   adding that place to the manifest entry.
 5. Show the user the files and ask. Then the same command without `--dry-run`.
 6. `spielstand-agent explain "Game Name"` shows it after the service picked it up (a few seconds).
 

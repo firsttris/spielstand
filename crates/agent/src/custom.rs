@@ -26,8 +26,10 @@ pub struct Preview {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refusal {
     Invalid(Invalid),
-    /// The manifest knows the game, or it extends one: a PC proposes only new games.
+    /// The manifest knows the game, so `--extend` is needed to add places to it.
     InManifest,
+    /// `--extend` was passed, but the manifest does not know the game.
+    NotInManifest,
     /// The paths match no file on this disk.
     Empty,
     /// What the paths match cannot be read.
@@ -77,10 +79,12 @@ async fn overlap(agent: &Agent, name: &str, files: &[FoundFile]) -> Option<(Stri
 /// holds the settings' custom games again afterwards.
 pub async fn preview(agent: &Agent, game: &CustomGame, allow_empty: bool) -> Result<Preview, Refusal> {
     let game = custom::check(game).map_err(Refusal::Invalid)?;
-    // Only new games: more places for a known one are added in the web UI (see the server's
-    // `custom_games::is_new`).
-    if game.extend || agent.scanner.in_manifest(&game.name) {
+    let in_manifest = agent.scanner.in_manifest(&game.name);
+    if !game.extend && in_manifest {
         return Err(Refusal::InManifest);
+    }
+    if game.extend && !in_manifest {
+        return Err(Refusal::NotInManifest);
     }
     agent.scanner.set_custom_games(&with(agent, &game));
     let files = inspect::files(agent, &game.name, &FileNames::default());

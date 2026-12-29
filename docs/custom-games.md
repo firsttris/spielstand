@@ -50,10 +50,16 @@ same command without `--dry-run` proposes the game. It is refused when the paths
 (`--allow-empty` allows it), more than 10,000 files or 1 GB, or a file another game already backs
 up.
 
-A PC proposes only **games nobody knows yet**: the name may not be in the manifest or have
-versions from another PC. More places for a known game are added in the web UI (*Adds to a game
-of the manifest*); otherwise the proposing PC's versions of that game, which every PC loads, would
-carry files the others never agreed to.
+For a game the manifest already knows whose saves lie elsewhere on this PC, pass `--extend`:
+
+```bash
+spielstand-agent custom add --extend --name "Known Game" --path "<winLocalAppData>/Studio/Game/saves" --dry-run
+```
+
+Without `--extend`, a PC proposes only **games nobody knows yet**: the name may not be in the
+manifest or have versions from another PC. With `--extend`, the proposal adds places to that
+manifest game on the proposing PC only, and its uploads never advance the game's head until the
+proposal is taken over in the web UI, so nothing from unapproved paths reaches other PCs.
 
 A proposal applies **only on the PC that made it, and only as a backup**, until it is taken over
 for every PC in the web UI (**Settings → Games → Custom games → Take over for every PC**). The game's page

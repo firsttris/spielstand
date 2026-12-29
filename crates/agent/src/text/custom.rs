@@ -12,15 +12,13 @@ use crate::{
     say,
 };
 
-/// A PC proposes only new games; more places for a known one are added in the web UI.
+/// A new-game proposal collided with a game the manifest or server already knows.
 fn known_game() -> &'static str {
     pick(
-        "Dieses Spiel ist schon bekannt (im Manifest oder mit Versionen auf dem Server). Ein PC schlägt nur \
-         neue Spiele vor; liegen die Spielstände hier woanders, trage den Ort in der Web-UI ein \
-         (Einstellungen → Eigene Spiele, „Ergänzt ein Spiel des Manifests“).",
-        "This game is known already (in the manifest or with versions on the server). A PC proposes only new \
-         games; if the saves lie elsewhere here, add the place in the web UI (Settings → Custom games, \
-         “Adds to a game of the manifest”).",
+        "Dieses Spiel ist schon bekannt (im Manifest oder mit Versionen auf dem Server). Um weitere Orte \
+         für ein Spiel des Manifests vorzuschlagen, nutze --extend.",
+        "This game is known already (in the manifest or with versions on the server). To propose more \
+         places for a game of the manifest, pass --extend.",
     )
 }
 
@@ -97,6 +95,11 @@ pub fn refusal(r: &Refusal) -> String {
     match r {
         Refusal::Invalid(e) => invalid(e),
         Refusal::InManifest => known_game().into(),
+        Refusal::NotInManifest => pick(
+            "Dieses Spiel steht nicht im Manifest; lasse --extend weg, um es als neues Spiel vorzuschlagen.",
+            "This game is not in the manifest; omit --extend to propose it as a new game.",
+        )
+        .into(),
         Refusal::Empty => pick(
             "Die Pfade passen auf keine Datei auf diesem PC. Gibt es noch keinen Spielstand, erlaubt \
              --allow-empty das Eintragen trotzdem.",

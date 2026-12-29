@@ -55,6 +55,9 @@ pub enum CustomCommand {
         /// A folder name the game is installed as (for `<base>`); repeatable.
         #[arg(long = "install-dir")]
         install_dirs: Vec<String>,
+        /// Add places to a game the manifest already knows, instead of defining a new game.
+        #[arg(long)]
+        extend: bool,
         /// Propose it although no file matches yet.
         #[arg(long)]
         allow_empty: bool,
@@ -165,6 +168,7 @@ pub async fn custom_command(dirs: &Dirs, command: CustomCommand) -> anyhow::Resu
             name,
             paths,
             install_dirs,
+            extend,
             allow_empty,
             dry_run,
             json,
@@ -173,7 +177,7 @@ pub async fn custom_command(dirs: &Dirs, command: CustomCommand) -> anyhow::Resu
                 name,
                 files: paths,
                 install_dir: install_dirs,
-                extend: false,
+                extend,
             };
             let preview = custom::preview(&agent, &game, allow_empty)
                 .await

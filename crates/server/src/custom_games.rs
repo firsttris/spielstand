@@ -84,14 +84,26 @@ async fn may_change(state: &AppState, by: By<'_>, name: &str) -> Result<(), AppE
     }
 }
 
-/// A device proposes only games nobody knows yet: not more places for a known game, and not
-/// a name with versions, except its own proposal's. A proposal's versions then reach no other
-/// device, whose manifest lacks the game, until the web UI takes it over.
-async fn is_new(state: &AppState, by: By<'_>, game: &CustomGame) -> Result<(), AppError> {
+/// A device proposing a new game (`!extend`) may not take over a name that already has
+/// versions, except its own proposal's. Extending a known game (`extend`) is allowed as a
+/// proposal: its uploads do not advance the head until the web UI takes it over (see
+/// `placement::place`).
+async fn may_propose(state: &AppState, by: By<'_>, game: &CustomGame) -> Result<(), AppError> {
     let By::Device(device) = by else {
         return Ok(());
     };
-    let own_proposal = owner(state, &game.name).await?.flatten().as_deref() == Some(device);
+    if game.extend {
+        return Ok(());
+    }
+    let own_new_proposal: Option<(String,)> =
+        sqlx::query_as("SELECT definition FROM custom_games WHERE name = ? AND proposed_by = ?")
+            .bind(&game.name)
+            .bind(device)
+            .fetch_optional(&state.db)
+            .await?;
+    let own_new_proposal = own_new_proposal
+        .and_then(|(def,)| serde_json::from_str::<CustomGame>(&def).ok())
+        .is_some_and(|existing| !existing.extend);
     let (others, own): (i64, i64) = sqlx::query_as(
         "SELECT COALESCE(SUM(device != ?), 0), COALESCE(SUM(device = ?), 0) FROM versions WHERE game = ?",
     )
@@ -100,10 +112,29 @@ async fn is_new(state: &AppState, by: By<'_>, game: &CustomGame) -> Result<(), A
     .bind(&game.name)
     .fetch_one(&state.db)
     .await?;
-    if game.extend || others > 0 || (own > 0 && !own_proposal) {
+    if others > 0 || (own > 0 && !own_new_proposal) {
         return Err(AppError::Conflict(refusals::KNOWN_GAME.into()));
     }
     Ok(())
+}
+
+/// Whether `device` has an unapproved `extend` proposal for `game`. Uploads from that device
+/// must not advance `game`'s head until the web UI takes the proposal over, so no unapproved
+/// path's files can reach other devices that already know `game`.
+pub async fn is_proposed_extension(
+    tx: &mut sqlx::SqliteConnection,
+    device: &str,
+    game: &str,
+) -> anyhow::Result<bool> {
+    let row: Option<(String,)> =
+        sqlx::query_as("SELECT definition FROM custom_games WHERE name = ? AND proposed_by = ?")
+            .bind(game)
+            .bind(device)
+            .fetch_optional(&mut *tx)
+            .await?;
+    Ok(row
+        .and_then(|(def,)| serde_json::from_str::<CustomGame>(&def).ok())
+        .is_some_and(|g| g.extend))
 }
 
 /// Settings go to every device: a change for every device concerns all of them, and a
@@ -150,7 +181,7 @@ fn invalid(e: custom::Invalid) -> AppError {
 pub async fn put(state: &AppState, by: By<'_>, game: &CustomGame) -> Result<CustomGame, AppError> {
     let game = custom::check(game).map_err(invalid)?;
     may_change(state, by, &game.name).await?;
-    is_new(state, by, &game).await?;
+    may_propose(state, by, &game).await?;
     sqlx::query(
         "INSERT INTO custom_games (name, definition, proposed_by, changed_at) VALUES (?, ?, ?, ?)
          ON CONFLICT (name) DO UPDATE SET definition = excluded.definition,
