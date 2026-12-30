@@ -7,27 +7,27 @@ description: >-
 
 # Gaming mode on the Steam Deck
 
-The agent works in gaming mode as it does in desktop mode: it backs up after a game, loads what
-another PC uploaded, and the [Steam launch option](agent.md#the-steam-launch-option) loads right before
-a start. What gaming mode lacks is a place to see it: it has no tray, and the agent's
-questions do not appear there. The plugin for [Decky Loader](https://decky.xyz) is that place.
+With the plugin for [Decky Loader](https://decky.xyz) you see and answer conflicts without leaving
+gaming mode. The agent already syncs there as in desktop mode, and so does the
+[Steam launch option](agent.md#the-steam-launch-option), but it has no tray and its questions do not
+appear.
 
-!!! warning "Not yet tried on a Steam Deck"
-
-    The plugin is built after Decky's own template and tested with stand-ins for Steam and for the
-    agent, but nobody has run it on a real Deck so far. If something does not work, please
-    [open an issue](https://github.com/firsttris/spielstand/issues). Your saves are safe either way: the
-    plugin only runs the agent's commands, and the agent backs up before it writes.
+> [!WARNING]
+> **Not yet tried on a Steam Deck.** The plugin is tested only with stand-ins for Steam and the agent.
+> If something does not work, please [open an issue](https://github.com/firsttris/spielstand/issues).
+> Your saves are safe either way: the plugin only runs the agent's commands, and the agent backs up
+> before it writes.
 
 ## What it shows
 
 In the quick access menu (**…**), under Decky's plug:
 
 - **Played on two devices**: every open [conflict](how-it-works.md#conflicts) of this Deck, with both
-  states and when they were saved. *Keep this device's state* or *Load the state of …* asks once more
-  and then does it. The other state always stays a version. Nothing is loaded while the
-  game runs, and nothing happens if another PC has uploaded since the page was shown: it then shows the
-  new state.
+  states and when they were saved. *Keep this device's state* or *Load the state of …* asks once more,
+  then does it.
+    - The other state always stays a version.
+    - Nothing is loaded while the game runs.
+    - If another PC has uploaded since the page was shown, nothing happens and the new state is shown.
 - **Status**: how many games this Deck keeps in sync, what waits for its upload, and whether the server
   is reachable.
 - **Sync now**: every game that is not running, right away.
