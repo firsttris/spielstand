@@ -122,7 +122,7 @@ the mirror. For versions both have:
 If the restore refuses because the backup holds versions the mirror no longer has (retention removed
 them), restore into an empty data folder instead.
 
-Without a mirror, an older `spielstand.db` next to newer `blobs/` leaves packages it does not know:
+An older `spielstand.db` next to newer `blobs/` leaves packages it does not know:
 the server removes them after 30 days.
 
 ## Forgotten password

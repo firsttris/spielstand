@@ -100,6 +100,7 @@ have had.
    the second becomes a *branch*; neither overwrites the other.
     - The saves count, not the version's name: an upload with the same saves as the current state makes
       no conflict, so PCs that got the same saves another way (copied) are not asked to choose.
+    - An upload whose parent holds the current state's saves continues the current state.
     - The web UI follows the same rule: if a PC uploaded since the page was shown, a choice or a load is
       refused and the page shows the new state.
 5. **A running game is never touched.** The agent sees running games (also under Proton) and loads

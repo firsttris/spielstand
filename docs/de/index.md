@@ -38,8 +38,8 @@ wo du aufgehört hast. Jede Version bleibt, nichts wird je überschrieben, eine 
 ## Jedes Spiel, auf jedem PC, auf einen Blick { #every-game-on-every-pc-at-a-glance }
 
 Wo jedes Spiel zuletzt gespielt wurde und ob jeder PC aktuell ist; eine Karte mit allem, was dich braucht
-(eine Wahl zwischen zwei Ständen, ein zurückgeholter älterer Stand, ein Agent zum Aktualisieren), live, welcher
-PC gerade was spielt und welche hinterherhinken.
+(eine Wahl zwischen zwei Ständen, ein älterer Stand, der über einen neueren gelegt wurde, ein Agent zum
+Aktualisieren), eine Live-Ansicht, welcher PC gerade was spielt und welche hinterherhinken.
 
 [So funktioniert der Abgleich](../how-it-works.md)
 </div>

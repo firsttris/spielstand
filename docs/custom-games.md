@@ -98,7 +98,7 @@ It never installs one unasked. A skill installed elsewhere with `--dir` is not u
 
 ### Commands for assistants and scripts
 
-`games`, `explain` and `custom` take `--json`.
+`games`, `explain`, `custom list` and `custom add` take `--json`.
 
 | Command | |
 |---|---|
@@ -109,5 +109,5 @@ It never installs one unasked. A skill installed elsewhere with `--dir` is not u
 | `spielstand-agent backup-only GAME` | back a game up only, on every PC |
 
 A PC may decide only what concerns itself or is safe: proposals, its own prefix choice and switching a
-game to *back up only*. Switching back to *synchronize*, taking a proposal over, loading versions and
+game to *back up only*. Switching back to *Sync*, taking a proposal over, loading versions and
 resolving conflicts stay in the web UI.

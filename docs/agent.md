@@ -16,7 +16,7 @@ systemd). It backs up your saves, loads new ones from the server and asks when t
 | a game ends (seen within 5 seconds, native and Proton) | syncs it |
 | another PC uploads | loads the new state, if the game is not running and the saves here are unchanged since the last sync |
 | every 30 minutes, and after it reconnects | catches up on what it missed, e.g. while asleep |
-| every 6 hours | scans for new games |
+| every 6 hours, and when game folders, custom games or prefix choices change in the web UI | scans for new games |
 
 A save in a new folder is seen within 10 minutes.
 
@@ -50,8 +50,10 @@ A backup retries up to three times if save files change while it runs. If all at
 
 - a background backup waits for another quiet period and tries again,
 - a manual or session backup reports an error,
-- a load stops if its safety backup fails,
-- the launch option starts the game with the local saves.
+- a load stops if its safety backup fails.
+
+If synchronization before a start fails for any reason, the launch option starts the game with the
+local saves.
 
 An open conflict is announced once, not at every catch-up.
 
@@ -70,7 +72,7 @@ A server that was [rebuilt](recovery.md#rebuilding-a-lost-server) without a vers
 this PC gets it again from the cache. After more than a month off, or when the clock jumped, the
 agent waits a day before it removes anything.
 
-### Load on the PC
+### CPU and disk use
 
 The service runs at low CPU and disk priority, and the install script limits it to one core. An
 update from the web UI keeps that service file; running the install script again writes a new one.
