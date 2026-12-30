@@ -14,5 +14,6 @@ await runCheck(join(import.meta.dirname, "../dist"), {
     ["de/index.html", "application/ld+json"],
     // The home page is the product page
     ["index.html", "showcase-hero"],
+    ["overview.html", "teufel-it.de"],
   ],
 });
