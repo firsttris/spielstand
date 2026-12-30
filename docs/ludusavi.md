@@ -1,3 +1,8 @@
+---
+description: >-
+  Move from Ludusavi to Spielstand: existing backups, also on Google Drive, become versions with their date and comment.
+---
+
 # Coming from Ludusavi
 
 Spielstand finds saves with the same manifest as [Ludusavi](https://github.com/mtkennerly/ludusavi)

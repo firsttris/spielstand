@@ -1,3 +1,8 @@
+---
+description: >-
+  Sync Nintendo Switch saves of Eden, Citron, yuzu, Suyu, Sudachi and Ryujinx between PCs and the Steam Deck.
+---
+
 # Switch emulators
 
 Spielstand keeps the saves of Nintendo Switch emulators in step too: the yuzu family (**Eden**,

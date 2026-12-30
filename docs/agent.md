@@ -1,3 +1,8 @@
+---
+description: >-
+  The Spielstand agent on each PC: what it does on its own, its commands, the Steam launch option, the tray icon and its files.
+---
+
 # The agent
 
 `spielstand-agent` runs on every PC as a systemd user service. It finds the saves, uploads new

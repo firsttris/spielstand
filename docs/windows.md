@@ -1,3 +1,8 @@
+---
+description: >-
+  Run the Spielstand agent on Windows: install it, what it syncs between Windows and Linux PCs and what differs.
+---
+
 # Windows
 
 The agent also runs on Windows 10 and 11 (64 bit), so a Windows PC can share its saves with your

@@ -1,3 +1,8 @@
+---
+description: >-
+  How Spielstand syncs saves: versions, the rules that keep them safe, conflicts, older saves over newer ones and retention.
+---
+
 # How syncing works
 
 Syncing saves is easy until two PCs disagree. Spielstand is built around one rule: **no save is

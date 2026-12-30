@@ -1,3 +1,8 @@
+---
+description: >-
+  Add games Spielstand does not find on its own, by hand in the web UI or on the command line, or let Claude Code propose them.
+---
+
 # Custom games and Claude Code
 
 The agent finds the saves of over 10,000 games on its own. For the rest, such as a small indie game,

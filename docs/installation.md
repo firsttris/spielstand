@@ -1,3 +1,8 @@
+---
+description: >-
+  Install the Spielstand server with Docker or Podman, connect Google Drive and add PCs and the Steam Deck with one command.
+---
+
 # Installation
 
 Spielstand has two parts: the **server**, one container on a machine that is always on (home

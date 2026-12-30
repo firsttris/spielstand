@@ -6,6 +6,10 @@ The documentation is in `docs/` (<https://firsttris.github.io/spielstand/>). Rea
 touch the change before starting: `how-it-works.md` for the sync rules, `development.md` for how the
 pieces fit. Links in the README and the docs point to the GitHub Pages site, not to `docs/*.md`.
 
+The website is built from `docs/` in `website/`. Write as much as needed, as little as possible; the start page
+and the overview exist in English and German (`docs/de/`), both change in the same pull request. Every change to
+Markdown gets the skill `.agents/skills/docs-review`.
+
 ## Reference implementations
 
 Base details on the sources, not on memory: [Ludusavi](https://github.com/mtkennerly/ludusavi) at the
@@ -44,7 +48,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cd web && bun run lint && bun run typecheck && bun run test && bun run build && bun run e2e && bun run e2e:stack
 cd decky && bun run lint && bun run typecheck && bun run test  # when decky/ or `status --json` changed
-zensical build --strict  # when docs/, overrides/ or mkdocs.yml changed
+cd website && bun install --frozen-lockfile && bun run build && bun run typecheck && bun run check:dist  # when docs/ or website/ changed
 ```
 
 `bun run lint` also runs the checks of `checks.json` (file size, pages in the accessibility test,

@@ -1,3 +1,8 @@
+---
+description: >-
+  The offsite copy of every Spielstand version, rebuilding a lost server, backing up the server itself and a forgotten password.
+---
+
 # Backup and recovery
 
 ## What the mirror holds

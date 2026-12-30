@@ -1,3 +1,8 @@
+---
+description: >-
+  Build Spielstand, run its checks and understand how server, agent and web UI fit together.
+---
+
 # Development
 
 Requires Rust (stable) and [Bun](https://bun.com) 1.5 (the version in `packageManager` of web/package.json).
@@ -223,7 +228,7 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cd web && bun run lint && bun run typecheck && bun run test && bun run build && bun run e2e && bun run e2e:stack
-zensical build --strict   # pip install -r requirements-docs.txt
+cd website && bun install --frozen-lockfile && bun run build && bun run typecheck && bun run check:dist   # the documentation
 ```
 
 `bun run lint` is Biome (warnings fail) followed by the checks of

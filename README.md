@@ -15,7 +15,7 @@ One server on your home network, one small agent per PC, Google Drive as the off
 [![CI](https://github.com/firsttris/spielstand/actions/workflows/ci.yml/badge.svg)](https://github.com/firsttris/spielstand/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/firsttris/spielstand?logo=github&label=release)](https://github.com/firsttris/spielstand/releases/latest)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
-[![Docs](https://img.shields.io/badge/docs-firsttris.github.io%2Fspielstand-4f46e5?logo=zensical&logoColor=white)](https://firsttris.github.io/spielstand/)
+[![Docs](https://img.shields.io/badge/docs-firsttris.github.io%2Fspielstand-4f46e5?logo=astro&logoColor=white)](https://firsttris.github.io/spielstand/)
 [![Docker pulls](https://img.shields.io/docker/pulls/tristanteu/spielstand?logo=docker&logoColor=white)](https://hub.docker.com/r/tristanteu/spielstand)
 
 [Why?](#why-spielstand) •
@@ -281,7 +281,7 @@ Architecture, tests, checks and releases are in [Development](https://firsttris.
 | `web` | The web UI: React 19, TanStack Router and Query, Tailwind 4, shadcn/ui-style components, Paraglide; colours and fonts from [`@firsttris/design`](https://github.com/firsttris/design), shared with Stellwerk |
 | `install` | `install.sh`, served by the server with its own address filled in |
 | `docker` | The image: server, agent binaries, rclone |
-| `docs` | The documentation, built with Zensical |
+| `docs`, `website` | The documentation and its website (Astro Starlight) |
 
 ## Contributing
 

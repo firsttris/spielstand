@@ -1,3 +1,8 @@
+---
+description: >-
+  All pages of the Spielstand documentation: installation, how syncing works, the agent, configuration, recovery and development.
+---
+
 # Spielstand
 
 **Self-hosted game save sync for Linux PCs and the Steam Deck: every save versioned, nothing ever

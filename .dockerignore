@@ -4,5 +4,5 @@ web/dist
 web/test-results
 web/playwright-report
 docs
-site
 .git
+website

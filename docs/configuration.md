@@ -1,3 +1,8 @@
+---
+description: >-
+  Every setting of the Spielstand server and agent: environment variables, notifications, cover art and offsite copy.
+---
+
 # Configuration
 
 ## Server
