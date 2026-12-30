@@ -23,6 +23,8 @@ export default defineConfig(
     accent: { light: "#4f46e5", dark: "#818cf8" },
     repo: REPO,
     nav,
+    // "What it does" repeated the home page
+    movedAnchors: { overview: { "what-it-does": "index#your-saves-on-every-pc" } },
     // What the old site served from docs/
     files: ["logo.svg", "screenshots/*.png"],
     previewImage: "screenshots/hero.png",
