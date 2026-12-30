@@ -27,6 +27,7 @@ enum Start {
     Public,
     ProgramData,
     Windows,
+    DriveC,
 }
 
 /// In which prefixes a path has to be tried.
@@ -67,6 +68,9 @@ const STARTS: &[(&str, Start)] = &[
     (p::WIN_PUBLIC, Start::Public),
     (p::WIN_PROGRAM_DATA, Start::ProgramData),
     (p::WIN_DIR, Start::Windows),
+    // Written out, it is the prefix's `drive_c` (`replace_leading_drive_c`).
+    ("C:", Start::DriveC),
+    ("c:", Start::DriveC),
 ];
 
 /// The folders of a Wine profile, as `parse_paths` spells them.
@@ -135,10 +139,13 @@ fn entries_of(prefix: &Path, needed: &BTreeSet<Start>) -> std::io::Result<Vec<(S
     if needed.iter().all(|s| *s == Start::Prefix) {
         return Ok(out);
     }
-    for (_, drive) in listed(prefix)?
+    for (name, drive) in listed(prefix)?
         .into_iter()
         .filter(|(n, _)| n.starts_with("drive_"))
     {
+        if name == "drive_c" {
+            add(Start::DriveC, &drive)?;
+        }
         for (start, path) in IN_DRIVE.iter().filter(|(s, _)| needed.contains(s)) {
             for dir in descend(&drive, path)? {
                 add(*start, &dir)?;
@@ -263,6 +270,7 @@ mod tests {
         "<home>/Saved Games/x",
         "<winProgramData>/x",
         "<base>/x",
+        "C:/x",
     ];
 
     fn only(i: usize) -> Where {
@@ -276,7 +284,10 @@ mod tests {
             prefix(
                 dir.path(),
                 "a",
-                &["drive_c/users/steamuser/AppData/Roaming/Supergiant Games"],
+                &[
+                    "drive_c/users/steamuser/AppData/Roaming/Supergiant Games",
+                    "drive_d/Old Game",
+                ],
             ),
             prefix(
                 dir.path(),
@@ -284,6 +295,7 @@ mod tests {
                 &[
                     "drive_c/users/tris/My Documents/My Games/Y",
                     "drive_c/ProgramData/Maker",
+                    "drive_c/Old Game",
                     "My Game/saves",
                 ],
             ),
@@ -301,6 +313,8 @@ mod tests {
             only(0)
         );
         assert_eq!(index.places("<winProgramData>/Maker/X", &[]), only(1));
+        assert_eq!(index.places("C:/Old Game/saves", &[]), only(1));
+        assert_eq!(index.places("c:\\old game\\saves", &[]), only(1));
         assert_eq!(index.places("<base>/saves", &["Other", "My Game"]), only(1));
         assert_eq!(index.places("<root>/<game>/saves", &["My Game"]), only(1));
         assert_eq!(
@@ -319,6 +333,8 @@ mod tests {
             "<home>/../x",
             "/data/<osUserName>/x",
             "x/<home>/y",
+            "C:",
+            "C:/*/saves",
         ] {
             assert_eq!(index.places(path, &[]), Where::Everywhere, "{path}");
         }

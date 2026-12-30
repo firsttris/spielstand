@@ -36,7 +36,8 @@ pub async fn start_with(configure: impl FnOnce(&mut Settings)) -> TestServer {
     let url = format!("http://{}", listener.local_addr().unwrap());
     let app = router(state.clone()).into_make_service_with_connect_info::<std::net::SocketAddr>();
     tokio::spawn(axum::serve(listener, app).into_future());
-    let http = reqwest::Client::new();
+    // The answers as the server sends them: Ludusavi turns on reqwest's gzip, which unpacks them.
+    let http = reqwest::Client::builder().no_gzip().build().unwrap();
     let res = http
         .post(format!("{url}/api/setup"))
         .header("x-spielstand-csrf", "1")

@@ -72,6 +72,7 @@ fn read_layout(dir: &Path) -> Vec<ImportedGame> {
                         &[],
                         false,
                         &ToggledPaths::default(),
+                        None,
                     );
                     let files = found
                         .into_iter()

@@ -281,6 +281,36 @@ New Game: { files: { <base>/save: {} }, installDir: { New Game: {} } }
     assert_eq!(games(&engine), vec!["New Game", "Old Game"]);
 }
 
+/// Faugus keeps its games in `games.json` (Ludusavi's `src/scan/launchers/faugus.rs`): one added
+/// while the agent runs is noticed, and its saves are found in the prefix named there.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_game_added_to_faugus_later_is_found_in_its_prefix() {
+    let dir = tempfile::tempdir().unwrap();
+    let faugus = dir.path().join("faugus-launcher");
+    std::fs::create_dir_all(&faugus).unwrap();
+    std::fs::write(faugus.join("games.json"), "[]").unwrap();
+    let manifest: Manifest = serde_yaml::from_str("Hades: { files: { <winAppData>/Hades: {} } }").unwrap();
+    let config = Config {
+        roots: vec![Root::new(faugus.to_string_lossy().to_string(), Store::Faugus)],
+        ..Config::default()
+    };
+    let engine = Ludusavi::with(config, manifest, StrictPath::from(dir.path().join("app")));
+    assert!(engine.install_dirs().is_empty());
+    let prefix = dir.path().join("Faugus/hades");
+    let game = prefix.join("drive_c/Games/Hades");
+    let save = prefix.join("drive_c/users/steamuser/AppData/Roaming/Hades/1.sav");
+    std::fs::create_dir_all(&game).unwrap();
+    std::fs::create_dir_all(save.parent().unwrap()).unwrap();
+    std::fs::write(&save, "level 3").unwrap();
+    let entry = serde_json::json!([{
+        "gameid": "hades", "title": "Hades", "path": game.join("Hades.exe"), "prefix": prefix,
+    }]);
+    std::fs::write(faugus.join("games.json"), entry.to_string()).unwrap();
+    assert_eq!(engine.install_dirs(), vec![("Hades".to_string(), game)]);
+    assert_eq!(engine.save_files("Hades").unwrap(), vec![save]);
+}
+
 /// A Steam library on a drive that is mounted while the agent runs.
 #[test]
 fn a_library_that_turns_up_later_is_looked_into_and_anchors_paths() {

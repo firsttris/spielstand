@@ -9,9 +9,9 @@ pieces fit. Links in the README and the docs point to the GitHub Pages site, not
 ## Reference implementations
 
 Base details on the sources, not on memory: [Ludusavi](https://github.com/mtkennerly/ludusavi) at the
-pinned version (`=0.31.0`; `src/scan.rs`, `src/scan/layout.rs`, `src/resource/manifest.rs`,
+pinned version (`=0.32.1`; `src/scan.rs`, `src/scan/layout.rs`, `src/resource/manifest.rs`,
 `src/prelude.rs`) for scanning and the backup layout. Clone it shallowly
-(`git clone --depth 1 --branch v0.31.0`) into the scratchpad and name the source file in comments and
+(`git clone --depth 1 --branch v0.32.1`) into the scratchpad and name the source file in comments and
 commit messages where it settles a detail. Ludusavi is used only through `agent/src/engine.rs` (with
 `engine/`) and `server/src/importer.rs`; a version bump starts there and in their tests.
 
