@@ -75,7 +75,7 @@ you choose; if you play first, only the state after that is uploaded.
 
 > [!NOTE]
 > A mirror written by servers up to 0.3.17 has no `_state/settings.json`: every game comes back on
-> *Synchronize*. Set the games you only want backed up (or the default mode) before you pair the PCs.
+> *Sync*. Set the games you only want backed up (or the default mode) before you pair the PCs.
 
 ### If something is missing
 
@@ -86,7 +86,7 @@ Everything else is restored, and the command ends with a list of what is missing
 | **A version is damaged or cannot be read** | Put the file back if you have it from elsewhere, or try again if the connection failed. A second run adds only what is missing. |
 | **The record of a version is missing** (its `.json` is lost or was never written) | Unpack the saves from the `.tar.zst` next to it by hand. |
 | **`_state/server.json` is damaged** | Labels, *keep* marks and conflicts are only as they were when each version was copied. To fix it, put an earlier copy back and restore into an empty data folder again. |
-| **`_state/settings.json` is damaged** | Every game is on *Synchronize*. Put an earlier copy back and run the restore again, or set modes, custom games, folders and prefixes before you pair the PCs. |
+| **`_state/settings.json` is damaged** | Every game is on *Sync*. Put an earlier copy back and run the restore again, or set modes, custom games, folders and prefixes before you pair the PCs. |
 | **A custom game is refused** (it names a place no custom game may have) | Add the game again. |
 | **No current state for a game** | See below. |
 | **Another current state than in the mirror** | The server already had data from an older backup of its data folder. Its state stays current and the mirror's is marked *keep*: to continue from that one, open the game in the web UI and load it. |
