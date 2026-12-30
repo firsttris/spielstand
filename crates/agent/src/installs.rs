@@ -48,13 +48,23 @@ fn folders_in(dir: &Path) -> Fingerprint {
 }
 
 /// What the launcher scan reads for `root`: for a launcher with records of its own
-/// (`heroic.rs`, `legendary.rs`, `lutris.rs` in `src/scan/launchers/`) those records, for every
+/// (`epic.rs`, `faugus.rs`, `heroic.rs`, `legendary.rs`, `lutris.rs` in `src/scan/launchers/`)
+/// those records, for every
 /// other root the folders where its games are installed (`generic.rs`: `Root::games_path`).
 fn of(root: &Root) -> Fingerprint {
     let Ok(path) = root.path().as_std_path_buf() else {
         return vec![];
     };
     match root {
+        Root::Faugus(_) => vec![modified(path.join("games.json"))],
+        // Epic's new launcher keeps records in its own folder; the old one's root holds the games.
+        Root::Epic(_) => {
+            let records = ["installations.jsonl", "cache/prod/catalog-cache.json"];
+            let mut out: Fingerprint = records.iter().map(|r| modified(path.join(r))).collect();
+            out.extend(folders_in(&path));
+            out.extend(folders_in(&path.join("compat/compatdata")));
+            out
+        }
         Root::Heroic(_) => {
             let mut out: Fingerprint = below(path.clone(), RECORD_DEPTH).collect();
             // Heroic also reads Legendary's records next to its own folder (`heroic/legendary.rs`).

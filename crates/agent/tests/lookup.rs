@@ -37,6 +37,8 @@ Windows: { files: { <winDir>/game.ini: {} } }
 Drive D: { files: { <winAppData>/DriveD: {} } }
 In Prefix: { files: { <base>/saves: {}, <root>/<game>/other: {} }, installDir: { InPrefixDir: {} } }
 Root Path: { files: { <root>/drive_c/GOG Games/Root/save: {} } }
+Written Out: { files: { "C:/Written Out/save": {} } }
+Written Low: { files: { "c:/written out/SAVE/2": {} } }
 Profile Name: { files: { "<root>/drive_c/users/<osUserName>/Named": {} } }
 Unix: { files: { <xdgData>/nothing-here-spielstand-test: {}, <home>/.config/Unix Game: {} } }
 Nowhere: { files: { <winAppData>/Nowhere: {}, <winAppData>: { when: [] } } }
@@ -77,6 +79,8 @@ fn prefixes(dir: &Path) -> Vec<Root> {
     );
     put(&b, "drive_c/users/Public/Documents/Pub/1");
     put(&b, "drive_d/users/tris/AppData/Roaming/DriveD/1");
+    // Not in the first prefix: `C:/` is the `drive_c` of each, not a path outside them.
+    put(&b, "drive_c/Written Out/save/2");
     put(&b, "InPrefixDir/saves/1");
     put(&b, "In Prefix/other/1");
     // A link in the profile's place and one that leads nowhere.
@@ -149,5 +153,5 @@ fn the_lookup_finds_what_ludusavi_finds() {
         }
         with_saves += usize::from(!theirs.is_empty());
     }
-    assert!(with_saves >= 15, "the fixture has saves to find: {with_saves}");
+    assert!(with_saves >= 17, "the fixture has saves to find: {with_saves}");
 }

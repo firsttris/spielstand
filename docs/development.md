@@ -174,7 +174,7 @@ docker/       the image: server, agent binaries, rclone
   tokens to shadcn/ui's names; the package checks their contrast. `components/app-shell.tsx` is the
   sidebar (a bar on small screens, on a phone with its foot below the content) with language and theme
   (`components/app-switches.tsx`, `lib/theme.ts`) and the status box, built like Haul's and Namarr's; the login card has the same head.
-- **Ludusavi** is used as a library, pinned to one version (`ludusavi = "=0.31.0"`), behind the
+- **Ludusavi** is used as a library, pinned to one version (`ludusavi = "=0.32.1"`), behind the
   `Scanner` trait in `agent/src/engine.rs` with tests against the real crate; `engine/manifest.rs`
   says when its manifest is downloaded, `engine/names.rs` which name a renamed game goes by (`names.rs`
   tells it the names in use). `lookup.rs` finds a game's files; `lookup/on_the_way.rs` says

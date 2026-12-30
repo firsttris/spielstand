@@ -90,7 +90,7 @@ save replaces a newer one on a PC, Spielstand notices and brings the newer one b
 
 ## Where every PC keeps the save
 
-The Ludusavi manifest for thousands of games: Steam, Heroic, Lutris and Wine prefixes, one per game
+The Ludusavi manifest for thousands of games: Steam, Heroic, Lutris, Faugus and Wine prefixes, one per game
 too. Each game's page says where every PC keeps its save and why one is not in step.
 
 [Where it looks for saves](agent.md#where-it-looks-for-saves)

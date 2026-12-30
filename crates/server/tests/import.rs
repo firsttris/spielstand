@@ -2,7 +2,7 @@
 
 mod common;
 
-use std::path::Path;
+use std::{num::NonZeroU8, path::Path};
 
 use ludusavi::{
     api::{Ludusavi, parameters::BackUp},
@@ -31,7 +31,7 @@ Demo Game:
     };
     config.backup.path = StrictPath::from(backups.to_path_buf());
     config.backup.retention = Retention {
-        full: 1,
+        full: NonZeroU8::MIN,
         differential: 3,
         force_new_full: false,
     };
