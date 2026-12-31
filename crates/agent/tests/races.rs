@@ -86,6 +86,9 @@ impl Scanner for Paused {
     fn install_dirs(&self) -> Vec<(String, PathBuf)> {
         self.inner.install_dirs()
     }
+    fn shortcut_dirs(&self) -> Vec<(String, PathBuf)> {
+        self.inner.shortcut_dirs()
+    }
     fn installed_games(&self) -> BTreeSet<String> {
         self.inner.installed_games()
     }

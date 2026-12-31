@@ -379,20 +379,6 @@ impl Agent {
         let is_here = move || agent.installed_here(&game, &agent.scanner.installed_games());
         tokio::task::spawn_blocking(is_here).await.unwrap_or_default()
     }
-
-    /// Install folders to recognise running games: the launchers' and Laufzeit's (the folder of
-    /// each game's `.exe`, under the manifest's name for it).
-    pub fn install_dirs(&self) -> InstallDirs {
-        let mut dirs = self.scanner.install_dirs();
-        for game in self.sources.laufzeit_games().unwrap_or_default() {
-            let Some(folder) = game.exe.parent().filter(|f| f.components().count() > 1) else {
-                continue;
-            };
-            let name = self.scanner.find_title(&game.name).unwrap_or(game.name.clone());
-            dirs.push((name, folder.to_path_buf()));
-        }
-        dirs
-    }
 }
 
 /// How many games the status lists as synced lately.

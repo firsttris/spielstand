@@ -42,6 +42,9 @@ pub trait Scanner: Send + Sync {
     fn game_for_steam_app(&self, app_id: u32) -> Option<String>;
     /// Installed games and their folders, to recognise running processes.
     fn install_dirs(&self) -> Vec<(String, PathBuf)>;
+    /// Where the non-Steam games in Steam's library start, to recognise running processes. No sign that
+    /// a game is installed: a shortcut stays when its game is gone.
+    fn shortcut_dirs(&self) -> Vec<(String, PathBuf)>;
     /// Games installed here, whether or not they have saves yet.
     fn installed_games(&self) -> std::collections::BTreeSet<String> {
         self.install_dirs().into_iter().map(|(g, _)| g).collect()
