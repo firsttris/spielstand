@@ -58,6 +58,9 @@ impl Scanner for WritingScanner {
     fn install_dirs(&self) -> Vec<(String, PathBuf)> {
         vec![]
     }
+    fn shortcut_dirs(&self) -> Vec<(String, PathBuf)> {
+        vec![]
+    }
     fn configure(&self, _: Vec<PathBuf>, _: Vec<PathBuf>, _: BTreeMap<String, PathBuf>) {}
     fn own_prefix(&self, _: &str) -> Option<PathBuf> {
         None

@@ -11,6 +11,7 @@ use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, RefreshKind, System, Update
 
 mod markers;
 mod unwrapped;
+mod wine;
 pub use markers::{Lock, lock, wrapped, wrapped_by_others};
 pub use unwrapped::runs_unwrapped;
 
@@ -93,7 +94,8 @@ impl Default for Watcher {
     }
 }
 
-/// What a process shows of where it runs from: its command line and executable, normalized.
+/// What a process shows of where it runs from: its command line and executable, normalized, and where
+/// on the disk what it names in a Wine prefix is.
 fn texts_of(process: &sysinfo::Process) -> Vec<String> {
     let mut texts: Vec<String> = process
         .cmd()
@@ -103,6 +105,7 @@ fn texts_of(process: &sysinfo::Process) -> Vec<String> {
     if let Some(exe) = process.exe() {
         texts.push(normalize(&exe.to_string_lossy()));
     }
+    texts.extend(wine::places(&texts, process.pid().as_u32()));
     texts
 }
 
@@ -206,6 +209,36 @@ mod tests {
             normalize(r"Z:\home\tris\.local\share\Steam\steamapps\common\ELDEN RING\Game\eldenring.exe"),
             "/home/tris/.local/share/steam/steamapps/common/elden ring/game/eldenring.exe"
         );
+    }
+
+    /// As Wine shows a game installed in its prefix: the program is Wine's, the game's path the one on
+    /// the prefix's drive.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_game_inside_a_prefix_is_recognised_by_its_path_on_the_drive() {
+        use std::os::unix::process::CommandExt;
+        let dir = tempfile::tempdir().unwrap();
+        let game = |prefix: &str| {
+            let folder = dir.path().join(prefix).join("drive_c/Games/Hades");
+            (prefix.to_string(), folder)
+        };
+        // A shell waiting for input: `sleep` may be one binary that picks its tool by name.
+        let mut child = std::process::Command::new("/bin/sh")
+            .arg0(r"C:\Games\Hades\Hades.exe")
+            .env("WINEPREFIX", dir.path().join("Mine"))
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let running = || Watcher::default().running(&[game("Mine"), game("Other")]);
+        // Right after `spawn` the child may not have exec'd yet, as below.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while running().is_empty() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let running = running();
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert_eq!(running, BTreeMap::from([("Mine".to_string(), child.id())]));
     }
 
     /// A real process started from inside an install folder (as Proton starts a game's `.exe`)

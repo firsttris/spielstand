@@ -26,6 +26,7 @@ pub mod hashes;
 mod held_back;
 mod home_documents;
 pub mod inspect;
+pub mod install_folders;
 pub mod installs;
 pub mod journal;
 mod kept;

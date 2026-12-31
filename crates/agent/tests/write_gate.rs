@@ -369,6 +369,9 @@ impl Scanner for Hooked {
         dirs.extend(self.installed.lock().unwrap().clone());
         dirs
     }
+    fn shortcut_dirs(&self) -> Vec<(String, PathBuf)> {
+        self.inner.shortcut_dirs()
+    }
     fn installed_games(&self) -> BTreeSet<String> {
         self.inner.installed_games()
     }

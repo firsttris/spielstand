@@ -147,6 +147,9 @@ impl Scanner for FakeScanner {
     fn install_dirs(&self) -> Vec<(String, PathBuf)> {
         self.install_dirs.clone()
     }
+    fn shortcut_dirs(&self) -> Vec<(String, PathBuf)> {
+        vec![]
+    }
     /// A fake disk lists the games installed on it, but for `not_installed`.
     fn installed_games(&self) -> std::collections::BTreeSet<String> {
         let mut installed: std::collections::BTreeSet<String> = self.games.keys().cloned().collect();

@@ -10,7 +10,9 @@ use spielstand_protocol::CustomGame;
 
 use crate::{listings::Listings, lookup::OddName, pace::Pace};
 
-use super::{BACKGROUND_PERCENT, Ludusavi, Scanner, UsedNames, normalize_title, store_key};
+use super::{
+    BACKGROUND_PERCENT, Ludusavi, Scanner, UsedNames, normalize_title, shortcuts::start_dirs, store_key,
+};
 
 /// `C:\\` on a Windows PC, nearly always.
 fn system_drive() -> Option<PathBuf> {
@@ -140,6 +142,10 @@ impl Scanner for Ludusavi {
             }
         }
         out.into_iter().map(|(dir, name)| (name, dir)).collect()
+    }
+
+    fn shortcut_dirs(&self) -> Vec<(String, PathBuf)> {
+        start_dirs(&self.steam_shortcuts.get())
     }
 
     fn configure(

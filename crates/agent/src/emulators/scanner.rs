@@ -101,6 +101,10 @@ impl Scanner for WithEmulators {
         self.inner.install_dirs()
     }
 
+    fn shortcut_dirs(&self) -> Vec<(String, PathBuf)> {
+        self.inner.shortcut_dirs()
+    }
+
     fn installed_games(&self) -> BTreeSet<String> {
         let mut all = self.inner.installed_games();
         all.extend(games(&self.installs()));

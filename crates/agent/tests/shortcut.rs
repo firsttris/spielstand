@@ -5,7 +5,7 @@
 #![cfg(unix)]
 mod common;
 
-use std::sync::Arc;
+use std::{path::Path, sync::Arc};
 
 use common::{make_prefix, pc_with_scanner, server};
 use ludusavi::{
@@ -16,7 +16,7 @@ use ludusavi::{
     },
 };
 use spielstand_agent::{
-    Mode,
+    Agent, Mode,
     engine::{Ludusavi, Scanner},
     settings::Sources,
 };
@@ -42,6 +42,11 @@ fn shortcut(name: &str, start_dir: &str) -> Vec<u8> {
     }
     out.extend(b"\x08\x08\x08\x08");
     out
+}
+
+fn assert_runs_from_but_not_installed(agent: &Agent, folder: &Path) {
+    assert!(agent.install_dirs().contains(&(GAME.into(), folder.into())));
+    assert!(!agent.scanner.installed_games().contains(GAME));
 }
 
 #[tokio::test]
@@ -109,6 +114,9 @@ async fn a_non_steam_game_in_steam_is_not_absent() {
     let hades = report.games.iter().find(|g| g.game == GAME).unwrap();
     assert_eq!(hades.problem, Some(GameProblem::NoPrefix));
     assert!(!hades.absent, "Steam has it in its library as a non-Steam game");
+
+    // Its folder tells that it runs, not that it is installed: the shortcut may have outlived it.
+    assert_runs_from_but_not_installed(&deck.agent, &tmp.path().join("Hades"));
 
     // A game added to Steam while the agent runs, which only the settings know.
     let engine = &deck.agent.scanner;
