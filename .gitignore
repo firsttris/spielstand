@@ -4,7 +4,8 @@ node_modules/
 /web/test-results
 /web/playwright-report
 /web/playwright-report-stack
-/site
+/website/dist
+/website/.astro
 *.db
 *.db-shm
 *.db-wal

@@ -1,22 +1,26 @@
+---
+description: >-
+  Sync Nintendo Switch saves of Eden, Citron, yuzu, Suyu, Sudachi and Ryujinx between PCs and the Steam Deck.
+---
+
 # Switch emulators
 
-Spielstand keeps the saves of Nintendo Switch emulators in step too: the yuzu family (**Eden**,
-**Citron**, **yuzu**, **Suyu**, **Sudachi**) and **Ryujinx** (also its continuation Ryubing). Nothing
-has to be set up; the agent finds the emulators on its own.
+The saves of Nintendo Switch emulators are synced like any other game's, with nothing to set up: the
+yuzu family (**Eden**, **Citron**, **yuzu**, **Suyu**, **Sudachi**) and **Ryujinx** (also its
+continuation Ryubing).
 
 ## One game per title
 
-Every Switch title is a game of its own, named as the emulator knows it (*The Legend of Zelda:
-Tears of the Kingdom*). The yuzu family knows the name only of games installed to the NAND, not of
-games in a games folder; for those the server looks the title id up in
-[titledb](https://github.com/blawar/titledb) (see `SPIELSTAND_SWITCH_TITLES` in the
-[configuration](configuration.md)). Internally it is keyed by its title id (`Switch 0100F2C0115B6000`), not by
-the emulator: the save files are the same in all of them, so a state from Eden on the desktop
-loads into Ryujinx on the Steam Deck and back. Versions, conflicts, modes and alerts work as for
-any other game.
+Every Switch title is a game of its own, whichever emulator holds it: a state from Eden on the desktop
+loads into Ryujinx on the Steam Deck and back. Versions, conflicts, modes and alerts work as usual.
 
-The emulator's own files in a save folder (`.yuzu_save_size`, `.citron_save_size`, `ExtraData0`/`1`)
-are not part of the save and are left alone.
+- It is named as the emulator knows it (*The Legend of Zelda: Tears of the Kingdom*). Its key is the
+  title id (`Switch 0100F2C0115B6000`).
+- The yuzu family knows the names of games installed to the NAND only. For games in a games folder the
+  server looks the name up in [titledb](https://github.com/blawar/titledb)
+  (`SPIELSTAND_SWITCH_TITLES` in the [configuration](configuration.md)).
+- The emulator's own files in a save folder (`.yuzu_save_size`, `.citron_save_size`,
+  `ExtraData0`/`1`) are left alone.
 
 ## Where the saves are
 
@@ -27,40 +31,39 @@ are not part of the save and are left alone.
 | Citron, Suyu, Sudachi | `~/.local/share/citron`, `…/suyu`, `…/sudachi` | – |
 | Ryujinx, Ryubing | `~/.config/Ryujinx` | `org.ryujinx.Ryujinx` |
 
-`$XDG_DATA_HOME` and `$XDG_CONFIG_HOME` are honoured; a NAND folder moved in the emulator's settings
-(`nand_directory`, Eden's `save_directory`) is followed.
+`$XDG_DATA_HOME` and `$XDG_CONFIG_HOME` are honoured, and so is a NAND folder moved in the emulator's
+settings (`nand_directory`, Eden's `save_directory`).
 
 ## Profiles
 
-Every installation of an emulator has its own profile id, chosen at random on its first start. A
-save is stored without it and loaded into the **current profile** of the emulator on each PC: in
-the yuzu family the one selected in its settings, in Ryujinx the last one used.
+A save is loaded into each PC's **current profile**: in the yuzu family the one selected in the
+emulator's settings, in Ryujinx the last one used. Profile ids may differ between PCs.
 
-If several people share a PC, each with a profile, the save Spielstand keeps stays the one of the
-profile it came from. When the emulator is switched to another profile, nothing is backed up or
-loaded for the game at first; the game's page asks which save it is. Choose the folder of the profile
-whose save should be kept in step: from then on it is used, whoever plays. If that is the other
-profile's save, it is a state of its own, and which one counts is a
-[conflict](how-it-works.md#conflicts) to decide.
+### Several people on one PC
+
+The game stays with the profile its save came from. After a switch to another profile, nothing of it
+is backed up or loaded until you choose on the game's page:
+
+- Choose the profile folder whose save should be synced. It is used from then on, whoever plays.
+- If you choose the other person's save, it is a state of its own, and you decide which one counts
+  as a [conflict](how-it-works.md#conflicts).
 
 ## Ryujinx: start the game once
 
-The yuzu family uses a save folder that is simply there, so a PC that has never started a game
-gets its save before the first start. Ryujinx only uses save folders it created itself. Until a
-game has been started there once, the game's page says so for that PC: *Start the game once in
-Ryujinx*. After that, the save is loaded like any other.
+Ryujinx only uses save folders it created itself. Until a game has been started there once, the game's
+page says *Start the game once in Ryujinx* for that PC; after that the save is loaded. The yuzu family
+gets a save even before the first start.
 
 ## Several emulators on one PC
 
-If more than one emulator on a PC has a save of a game, Spielstand does not guess which one is
-yours: the game's page asks for that PC, and until then nothing of it is backed up or loaded
-there. A save folder Eden links to Ryujinx ("Link to Ryujinx") counts once.
+If more than one has a save of a game, the game's page asks which one for that PC. Until you choose,
+nothing of it is backed up or loaded there. A save folder Eden links to Ryujinx ("Link to Ryujinx")
+counts once.
 
 ## While an emulator runs
 
-Which title an emulator is playing is not visible from outside. While one runs, every Switch game
-on that PC counts as open: changes are backed up, nothing is written. When the emulator is closed,
-newer states from other PCs are loaded right away.
+Every Switch game on that PC counts as open, since the running title can't be seen: changes are backed
+up, nothing is written. Newer states from other PCs are loaded right after you close the emulator.
 
 ## Not supported yet
 

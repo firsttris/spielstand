@@ -1,73 +1,87 @@
+---
+description: >-
+  The Spielstand agent on each PC: what it does on its own, its commands, the Steam launch option, the tray icon and its files.
+---
+
 # The agent
 
-`spielstand-agent` runs on every PC as a systemd user service. It finds the saves, uploads new
-versions, loads new ones from the server and asks when two PCs disagree.
+`spielstand-agent` runs on every PC as a systemd user service (on [Windows](windows.md) too, without
+systemd). It backs up your saves, loads new ones from the server and asks when two PCs disagree.
 
 ## What it does on its own
 
-- **When a save changes** it backs up: the agent watches every save folder, and once the files have
-  been quiet for 10 seconds the new state becomes a version. That holds in both
-  [modes](how-it-works.md#modes-sync-or-back-up-only) and also while the game runs. It watches
-  the folder of each save file, not the folders below it, so a game whose saves lie far apart
-  does not have it watch the whole disk; a save in a folder that is new is seen within 10 minutes.
-  It looks at every game once when it starts, and after that only at the games whose files
-  changed (or all of them if the system dropped change events).
-- **When a game starts** without the launch option (seen within 5 seconds) nothing can be loaded
-  any more; it says so if another PC is playing it, if the server has a newer state that is not
-  loaded here, or if a conflict is open. Quitting without saving loses nothing: the newer state
-  is loaded once the game is closed. The game itself is never touched.
-- **After a game ends** (seen within 5 seconds, native and Proton) it syncs the game.
-- **When another PC uploads**, the server tells it over a live connection; if the game is not
-  running and the saves on this PC are unchanged since the last sync, it loads the new state. A
-  connection on which nothing was heard for 75 seconds (after sleep, a change of Wi-Fi) is
-  replaced, and every new one starts a catch-up.
-- **Every 30 minutes** it catches up on anything missed (a PC that was asleep), **every 6 hours** it
-  scans for newly installed games.
-- **Offline** it keeps working: versions wait in the outbox and go up when the server is back. A
-  game's versions go up in order; one that does not get through holds up only its own game. A
-  transfer may take as long as it needs and ends once nothing moves for a minute (two for an
-  upload); before a game starts it may take 10 minutes in all. If the server answers but cannot
-  say whether it knows the state on the disk, that state is kept like offline and nothing is loaded.
-  A version the server refuses as invalid (an older agent packed a save that changed meanwhile)
-  leaves the outbox for `outbox/rejected/`, with its manifest next to it, and the game's files
-  are packed again right away, or at its next backup; the versions after it still go up. The same
-  happens when a waiting version's package is gone from the disk.
-- **Once a day** it removes what is older than 30 days from its cache of packages and its
-  trash. The package of the version a game is at on this PC stays, and so does every one that waits
-  for its upload, everything a load that was cut off still needs, and all of `outbox/rejected/`: the
-  server never had those. Until then the cache also answers for a server that was
-  [rebuilt](recovery.md#rebuilding-a-lost-server) without a version you played on here: the PC sends that
-  one again. After more than a month off, or when the clock jumped, it waits a day
-  before it removes anything.
+| When | The agent |
+|---|---|
+| a save has not changed for 10 seconds | makes a version, in both [modes](how-it-works.md#modes-sync-or-back-up-only), also while the game runs |
+| a game ends (seen within 5 seconds, native and Proton) | syncs it |
+| another PC uploads | loads the new state, if the game is not running and the saves here are unchanged since the last sync |
+| every 30 minutes, and after it reconnects | catches up on what it missed, e.g. while asleep |
+| every 6 hours, and when game folders, custom games or prefix choices change in the web UI | scans for new games |
 
-It stays in the background: the service runs at low CPU and disk priority, and the service file the
-install script writes holds it to one core. An update from the web UI keeps the service file; running
-the install script again writes a new one. The scan for games takes a tenth of a core, however long that takes, and waits while a game
-runs (then it goes on with the disk as it is, saves the game made meanwhile included). It lists every folder at most once and tries a game's paths only where the folders they name
-exist (a Steam game only where its id is in `compatdata` and `userdata`, a Wine game only in the
-prefixes that have its first folder), and never in fewer places than Ludusavi itself would. It runs
-at most every 6 hours, also across restarts and updates, not at the 6 hours while a game it knows
-runs, and when the game folders, custom games or prefix choices change in the web UI. Which games
-the launchers have installed is read again when a launcher installs or removes one or Steam's non-Steam
-games change (looked at every 10 minutes), so a newly installed game counts as running the first time it is started. Catching up rests between the
-games and reads only the save files that changed since it last read them (and each once a day).
-Reports and the save watcher go by the places the last look at a game's saves found. The agent
-connects first, so the web UI shows it online with its version right away, also during that scan.
+A save in a new folder is seen within 10 minutes.
 
-A backup checks whether save files changed, appeared or disappeared while it ran and retries
-up to three times. If all attempts fail, background backups wait for another quiet period and
-retry, even without another file event.
+### A game started without the launch option
+
+Once the game runs (seen within 5 seconds), nothing is loaded into it, and the game itself is never
+touched. A notification says so if
+
+- another PC is playing it,
+- the server has a newer state that is not on this PC, or
+- a conflict is open.
+
+Quitting without saving loses nothing: the newer state is loaded once the game is closed.
+[The launch option](#the-steam-launch-option) loads it before the start.
+
+### Offline
+
+The agent keeps working. Versions wait in the outbox and go up when the server is back, in order per
+game; one that does not get through holds up only its own game.
+
+- A transfer ends once nothing moves for a minute (two for an upload); before a game starts it may
+  take 10 minutes in all.
+- If the server cannot say whether it knows the state on the disk, that state is kept and nothing is loaded.
+- A version the server refuses as invalid, or whose package is gone from the disk, leaves the outbox.
+  A refused one is kept in `outbox/rejected/` with its manifest. The game's files are packed again
+  right away or at the next backup, and later versions still go up.
+
+### When a backup fails
+
+A backup retries up to three times if save files change while it runs. If all attempts fail:
+
+- a background backup waits for another quiet period and tries again,
+- a manual or session backup reports an error,
+- a load stops if its safety backup fails.
+
+If synchronization before a start fails for any reason, the launch option starts the game with the
+local saves.
+
 An open conflict is announced once, not at every catch-up.
-Manual and session backups report an error if all attempts fail; loading a version stops if its
-required safety backup fails. The launch command lets the game start with local saves if
-synchronization fails.
 
-Backing up a running game cannot guarantee consistency across its save files.
+> [!WARNING]
+> Backing up a running game cannot guarantee that its save files are consistent with each other.
+
+### What it keeps on disk
+
+Once a day, packages in the cache and files in the trash older than 30 days are removed. Kept:
+
+- the version each game is at on this PC,
+- versions that wait for upload, and all of `outbox/rejected/` (the server never had those),
+- what an interrupted load still needs.
+
+A server that was [rebuilt](recovery.md#rebuilding-a-lost-server) without a version you played on
+this PC gets it again from the cache. After more than a month off, or when the clock jumped, the
+agent waits a day before it removes anything.
+
+### CPU and disk use
+
+The service runs at low CPU and disk priority, and the install script limits it to one core. An
+update from the web UI keeps that service file; running the install script again writes a new one.
+The scan takes a tenth of a core and waits while a game runs.
 
 ## The tray icon
 
-While the service runs, the agent shows an icon in the panel's tray (system tray, notification
-area), a rounded square with a gamepad in it, in the colour of its state:
+On Linux, the running service shows an icon with a gamepad in the panel's tray (system tray,
+notification area). Its colour is the state; the tooltip says it in words, with the game and why.
 
 | Icon | |
 |---|---|
@@ -77,25 +91,27 @@ area), a rounded square with a gamepad in it, in the colour of its state:
 | orange | a conflict: this PC's state of a game is a branch the web UI asks about |
 | red | a problem: a game cannot be loaded or backed up here (no or several Wine prefixes, a drive that is not mounted, a failed load or backup, …) |
 
-The state shows only in the colour; the tooltip says it in words. A conflict or a problem stays at the icon until it is resolved, and the panel is asked to draw
-attention to it; the tooltip says which game and why. The menu opens the web UI, starts a sync of
-every game now (the same as the catch-up: games that are running are left alone, games that are
-only backed up are not written to), lists the games synced lately and what waits for upload, and
-shows the agent's version.
+A conflict or problem stays until resolved, and the panel is asked to draw attention to it.
 
-The icon uses the StatusNotifierItem protocol over D-Bus and is part of the program. KDE Plasma
-shows it; GNOME needs the AppIndicator extension (Ubuntu has it switched on; elsewhere it is one
-extension to install). The Steam Deck shows it in desktop mode; for gaming mode there is a [plugin](gaming-mode.md). Without a panel
-that shows it the agent works as before, and the icon appears as soon as one starts, also after the
-panel restarts. To leave it out, set `Environment=SPIELSTAND_TRAY=0` with
-`systemctl --user edit spielstand-agent` and restart the service.
+The menu:
+
+- opens the web UI,
+- syncs every game now (running games are left alone, back-up-only games are not written to),
+- lists the games synced lately and what waits for upload,
+- shows the agent's version.
+
+KDE Plasma shows the icon; GNOME needs the AppIndicator extension (on in Ubuntu). The Steam Deck
+shows it in desktop mode; for gaming mode there is a [plugin](gaming-mode.md). Without a panel that
+shows it, the agent works as before.
+
+To leave it out, set `Environment=SPIELSTAND_TRAY=0` with `systemctl --user edit spielstand-agent`
+and restart the service.
 
 ## Its language
 
-The agent's answers, notifications and tray menu are in German when the PC's session is (`LC_ALL`,
-`LC_MESSAGES` or `LANG` begins with `de`), and in English otherwise; so is the install script. To
-choose it, set `SPIELSTAND_LANG=de` or `en`; for the service with
-`systemctl --user edit spielstand-agent`:
+The agent, its notifications, the tray menu and the install script speak German if the session does
+(`LC_ALL`, `LC_MESSAGES` or `LANG` begins with `de`), else English. To choose, set
+`SPIELSTAND_LANG=de` or `en`; for the service with `systemctl --user edit spielstand-agent`:
 
 ```ini
 [Service]
@@ -107,23 +123,27 @@ Environment=SPIELSTAND_LANG=en
 The agent uses [Ludusavi](ludusavi.md)'s scanner and its manifest of over 10,000 games. Besides
 Steam, Heroic, Lutris, Faugus and the default Wine prefix, it looks in:
 
-- **Game folders** set per PC on the *Devices* page under the gear, *Manage* (e.g. `~/Games`): Wine prefixes up to three
-  folders deep, and the games installed there.
-- **[Laufzeit](https://github.com/firsttris/laufzeit)**: every prefix and game in Laufzeit's library
-  (`~/.config/com.tristan.laufzeit/config.json`, or the Flatpak's in
-  `~/.var/app/io.github.firsttris.Laufzeit/config/`). Until Laufzeit's first start after its rename
-  the library is still in Prefixr's folder `com.tristan.prefixr`, and the agent reads it there.
-  A game found there counts as installed on this PC, so a new PC loads its saves before the first
-  start. The library and the game folders are read again at every catch-up, when a game ends and
-  before a load, so a game you add or move to another prefix counts right away. See [Games in Wine prefixes](how-it-works.md#games-in-wine-prefixes).
+- **Game folders** you set per PC (*Devices*, the gear, *Manage*), e.g. `~/Games`: Wine prefixes up
+  to three folders deep, and the games installed there.
+- **[Laufzeit](https://github.com/firsttris/laufzeit)**: every prefix and game in its library, see
+  [Games in Wine prefixes](how-it-works.md#games-in-wine-prefixes).
 - **A prefix chosen in the web UI** for a game on this PC.
-- **Switch emulators**: Eden, Citron, yuzu, Suyu, Sudachi and Ryujinx, see
-  [Switch emulators](emulators.md).
-- **Custom games**: games the manifest lacks, or more places for one it knows, added in the web UI
-  or proposed from a PC, see [Custom games and Claude Code](custom-games.md).
+- **[Switch emulators](emulators.md)**: Eden, Citron, yuzu, Suyu, Sudachi and Ryujinx.
+- **[Custom games](custom-games.md)**: games the manifest lacks, or more places for one it knows,
+  added in the web UI or proposed from a PC.
 
-The PC reports to the server where each game's save is, which tool syncs it besides Spielstand and
-what is unclear; the game's page shows it.
+The game's page shows where each PC keeps the save, which other tool syncs it and what is unclear.
+
+<details>
+<summary>Where Laufzeit's library is read</summary>
+
+- `~/.config/com.tristan.laufzeit/config.json`, or the Flatpak's in
+  `~/.var/app/io.github.firsttris.Laufzeit/config/`.
+- Until Laufzeit's first start after its rename, Prefixr's folder `com.tristan.prefixr`.
+- A game found there counts as installed, so a new PC loads its saves before the first start.
+- A game you add or move to another prefix counts right away.
+
+</details>
 
 ## Commands
 
@@ -157,15 +177,16 @@ The service: `systemctl --user status spielstand-agent`, logs with
 spielstand-agent launch %command%
 ```
 
-Before the game starts, the agent loads the newest state (after saving the one on the disk). If the
-service is working on the game's saves at that moment, the start waits for it, at most 20 seconds;
-then the game starts with the state on the PC, and a notification says so. It never downloads
-Ludusavi's manifest first, if there is one; the service renews it once a day. If the game runs on this PC
-already, also when it was started without the launch option, nothing is loaded, and a notification
-says so. If the
-game is running on another PC right now, a desktop notification says so. After the game ends, it backs up. Steam
-games are recognised by their `SteamAppId`; for other launchers pass the name as in the Ludusavi
-manifest: `spielstand-agent launch --game "Hades II" %command%`.
+Before the game starts, the agent saves what is on the disk and loads the newest state; after the
+game ends, it backs up.
+
+- If the service is busy with this game's saves, the start waits at most 20 seconds, then the game
+  starts with the state on the PC and a notification says so.
+- If the game already runs on this PC, nothing is loaded; a notification says so.
+- If it runs on another PC right now, a desktop notification says so.
+
+Steam games are recognised by their `SteamAppId`. For other launchers, pass the name as in the
+Ludusavi manifest: `spielstand-agent launch --game "Hades II" %command%`.
 
 ## Files on the PC
 
