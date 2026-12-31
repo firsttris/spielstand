@@ -26,7 +26,7 @@ tracing-subscriber.workspace = true
 sqlx.workspace = true
 clap.workspace = true
 tempfile.workspace = true
-ludusavi = { version = "=0.32.1", default-features = false }
+ludusavi = { version = "=0.32.2", default-features = false }
 # The system's certificates as well (like the live connection), so a server behind a proxy with
 # a local CA (Caddy's `tls internal`) works once that CA is trusted on the PC.
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "stream"] }
