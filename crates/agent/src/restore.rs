@@ -118,7 +118,7 @@ impl Agent {
         }
         let previous = match made {
             Some(meta) => Some(meta),
-            None => match self.base_version(game).await {
+            None => match self.base_version(game, cause).await {
                 Err(e) if is_gone(&e) => {
                     Some(self.record_anew(game, Trigger::BeforeRestore).await?.ok_or(e)?)
                 }
@@ -211,7 +211,7 @@ impl Agent {
     }
 
     /// The game's base, the state to put back if writing fails, with its package on this PC.
-    async fn base_version(&self, game: &str) -> anyhow::Result<Option<VersionMeta>> {
+    async fn base_version(&self, game: &str, cause: Cause) -> anyhow::Result<Option<VersionMeta>> {
         // An empty version: based on nothing the server knows (see `Store::forget_refused`)
         let Some(base) = self.store.base(game).await?.filter(|b| !b.version.is_empty()) else {
             return Ok(None);
@@ -221,6 +221,11 @@ impl Agent {
             return Ok(Some(p.meta));
         }
         let meta = self.client.meta(&base.version).await?;
+        if cause == Cause::Chosen {
+            // A rebuilt server does not know what this PC holds, and may have it in the trash: that
+            // takes it out again, before the last disk with it gets other saves.
+            self.client.report_base(game, &base.version).await?;
+        }
         self.blob_for(&meta).await?;
         Ok(Some(meta))
     }
