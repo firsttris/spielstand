@@ -10,6 +10,7 @@ use spielstand_core::{
     compare::{self, Side},
     new_version_id,
     pack::{self, Source},
+    portable,
 };
 use spielstand_protocol::{ErrorCode, FileEntry, SeenState, Trigger, VersionMeta};
 
@@ -92,6 +93,16 @@ async fn ensure_device(state: &AppState) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The prefix the merged version names: of the side with files in it. The other one may have reached the
+/// home's documents through the link of a prefix that holds none of them.
+fn prefix_of_merged(head: &VersionMeta, branch: &VersionMeta) -> Option<String> {
+    let in_prefix = |side: &&VersionMeta| side.files.iter().any(|f| portable::is_in_prefix(&f.path));
+    let sides = [head, branch];
+    let named = |side: &VersionMeta| side.prefix.clone();
+    let with_files = sides.into_iter().filter(in_prefix).find_map(named);
+    with_files.or_else(|| sides.into_iter().find_map(named))
+}
+
 /// Keeps both sides of `game`'s conflict, as the chooser showed it in `seen`, in a new head.
 pub async fn keep_both(state: &AppState, game: &str, seen: &SeenState) -> ApiResult<String> {
     let (Some(head_id), [branch_id]) = (seen.head.as_deref(), seen.open_branches.as_slice()) else {
@@ -129,7 +140,7 @@ pub async fn keep_both(state: &AppState, game: &str, seen: &SeenState) -> ApiRes
         blob_sha256: packed.blob_sha256,
         blob_size: packed.blob_size,
         files: packed.files,
-        prefix: head.prefix.clone().or(branch.prefix.clone()),
+        prefix: prefix_of_merged(&head, &branch),
         title: head.title.clone().or(branch.title.clone()),
     };
     let version = NewVersion {
