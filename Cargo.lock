@@ -3607,7 +3607,7 @@ dependencies = [
  "tracing-subscriber",
  "uuid",
  "walkdir",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
  "zbus",
 ]
 
@@ -3625,7 +3625,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "uuid",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
  "zstd",
 ]
 
