@@ -36,3 +36,6 @@ cc 0a972d1330a7bdf59e4ffe65bfa7724a46c31899f2d5003668bf2c0b0ac260cd # shrinks to
 cc e610db0b26289dd0cb5b3944d880e194c8d65c39690276e87e0a7a513c6d4642 # shrinks to an upload refused with its body unread, after which the server closed the connection under the next request (the test server's fault; it is a race, so this seed alone does not show it)
 cc bc920b3347068041148879098f12ecc832faadad26054a94dcd708360e9462e3 # shrinks to a load that was cut off and left, by chance, the state another PC holds and did not send yet
 cc 7135d812f019a0282555955633ed35629791f492af1d2e5acb5963ffd5e1dae6 # shrinks to a state that waits for its upload and is on the server from another PC, until that is rebuilt
+cc cf8c716036e49b01622affeae08af78f2cf1275dda0c392994ae5202afb8c25f # shrinks to "keep both" that named the prefix of the side without saves in it, on a PC whose save there is gone
+cc 2b9f12fed6e787d9aedb8cc0e6f8fc014c2cc4f44a49872199d4579cb69c5601 # shrinks to the same on a PC that finds the home's save through that prefix
+cc 77fe0c2e104c2335453382941e75a31d41b66f150b135d4c0e9d3060d71f44ed # shrinks to (mode, n, in_step, ops) = (Backup, 3, true, [Mirror, Rebuild, Play(0, Mine, 0, false), Retention(false), LoadByHand(1, 0), PlayAway(2, 0)])

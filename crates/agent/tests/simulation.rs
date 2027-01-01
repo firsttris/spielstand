@@ -1729,3 +1729,50 @@ async fn a_state_that_waits_for_its_upload_is_not_lost_with_the_server() {
     ];
     assert_eq!(run(Run::Sync, 3, false, ops, Place::Home).await, Ok(()));
 }
+
+/// The server is rebuilt and does not know that a PC holds the older state, so retention takes it. Then
+/// a person loads another one there.
+#[tokio::test]
+async fn what_a_load_by_hand_replaces_comes_out_of_the_trash_of_a_rebuilt_server() {
+    use Op::*;
+    let ops = vec![
+        Mirror,
+        Rebuild,
+        Play(0, Choice::Mine, 0, false),
+        Retention(false),
+        LoadByHand(1, 0),
+        PlayAway(2, 0),
+    ];
+    assert_eq!(run(Run::Backup, 3, true, ops, Place::Home).await, Ok(()));
+}
+
+/// One side has only the home's save, found through the link of another prefix; the other one has a save
+/// in the game's prefix. What keeps both goes into that one, on every PC.
+#[cfg(unix)]
+#[tokio::test]
+async fn both_kept_go_into_the_prefix_that_holds_saves() {
+    use Op::*;
+    let at_home = |plain, agent| Place::Two {
+        plain,
+        agent,
+        begins: Begins::AtHome,
+    };
+    let on_a_pc_with_the_link = vec![
+        Play(2, Choice::Mine, 0, true),
+        PlayAway(1, 1),
+        DecideNow(None),
+        Background(2),
+    ];
+    let where_the_save_is_gone = vec![
+        Play(0, Choice::Mine, 0, false),
+        PlayAway(1, 1),
+        DecideNow(None),
+        PutBack(1, 34),
+        PowerCut(1, 2, Process::Service, Some([false, false])),
+    ];
+    let linked = at_home([false, false, true], false);
+    let gone = at_home([true, false, true], true);
+    let first = run(Run::Sync, 3, true, on_a_pc_with_the_link, linked).await;
+    let second = run(Run::Sync, 3, true, where_the_save_is_gone, gone).await;
+    assert_eq!((first, second), (Ok(()), Ok(())));
+}
