@@ -17,6 +17,10 @@ COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 COPY crates/ crates/
 COPY install/ install/
 COPY --from=web /src/web/dist web/dist
+# As in Cargo.toml; CI takes less for an image it only tries out
+ARG LTO=thin
+ARG OPT_LEVEL=3
+ENV CARGO_PROFILE_RELEASE_LTO=$LTO CARGO_PROFILE_RELEASE_OPT_LEVEL=$OPT_LEVEL
 RUN --mount=type=cache,id=cargo-registry,target=/usr/local/cargo/registry \
     --mount=type=cache,id=cargo-target,target=/src/target \
     cargo build --release --locked -p spielstand-server -p spielstand-agent \
