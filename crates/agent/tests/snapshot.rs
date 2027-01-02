@@ -40,6 +40,9 @@ impl Scanner for WritingScanner {
         std::fs::write(&path, format!("local write {n}")).unwrap();
         Ok(vec![path])
     }
+    fn is_config(&self, _: &str, _: &str) -> bool {
+        false
+    }
     fn save_files_for_deciding(&self, game: &str) -> std::io::Result<Vec<PathBuf>> {
         self.save_files(game)
     }

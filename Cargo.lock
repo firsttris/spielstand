@@ -3581,6 +3581,7 @@ dependencies = [
  "dirs 7.0.0",
  "dunce",
  "futures",
+ "globset",
  "libc",
  "ludusavi",
  "notify",

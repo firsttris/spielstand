@@ -35,6 +35,7 @@ pub mod listings;
 pub mod locks;
 pub mod lookup;
 mod lost;
+mod minor;
 mod names;
 pub mod origin;
 mod other_names;

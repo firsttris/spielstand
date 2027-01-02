@@ -346,6 +346,9 @@ impl Scanner for Hooked {
         }
         self.inner.save_files(game)
     }
+    fn is_config(&self, game: &str, portable: &str) -> bool {
+        self.inner.is_config(game, portable)
+    }
     fn save_files_for_deciding(&self, game: &str) -> std::io::Result<Vec<PathBuf>> {
         let hidden = self.not_listed.lock().unwrap().clone();
         let mut files = self.save_files(game)?;

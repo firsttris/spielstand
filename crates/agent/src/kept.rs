@@ -28,6 +28,14 @@ fn write_note(dirs: &Dirs, meta: &VersionMeta) -> io::Result<()> {
     std::fs::rename(&new, &note)
 }
 
+/// What version `id` holds, if that is noted here.
+pub(crate) fn noted(dirs: &Dirs, id: &str) -> Option<VersionMeta> {
+    let json = std::fs::read(note_of(dirs, id)).ok()?;
+    serde_json::from_slice::<VersionMeta>(&json)
+        .ok()
+        .filter(|m| m.id == id)
+}
+
 /// The package of version `id` is gone from the cache.
 pub(crate) fn forget(dirs: &Dirs, id: &str) {
     if let Err(e) = std::fs::remove_file(note_of(dirs, id)) {
@@ -55,9 +63,7 @@ impl Agent {
 
     /// Version `id` of `game`, if its package is here whole and the server never had it.
     async fn lost_but_kept(&self, game: &str, id: &str) -> anyhow::Result<Option<VersionMeta>> {
-        let noted = std::fs::read(note_of(&self.dirs, id)).ok();
-        let meta = noted.and_then(|json| serde_json::from_slice::<VersionMeta>(&json).ok());
-        let Some(meta) = meta.filter(|m| m.id == id && m.game == game) else {
+        let Some(meta) = noted(&self.dirs, id).filter(|m| m.game == game) else {
             return Ok(None);
         };
         if self.client.standing(id).await? != Standing::NeverKnown {

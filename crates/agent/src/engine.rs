@@ -21,6 +21,7 @@ use ludusavi::{
     scan::Launchers,
 };
 
+mod config_files;
 mod fake;
 mod idle;
 mod known;

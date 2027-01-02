@@ -105,6 +105,8 @@ pub trait Scanner: Send + Sync {
     fn lists_saves(&self, _game: &str) -> bool {
         true
     }
+    /// The file at `portable` is one of `game`'s settings, not of its saves, as far as is known.
+    fn is_config(&self, game: &str, portable: &str) -> bool;
     /// The manifest itself (without custom games) has a game of this name.
     fn in_manifest(&self, game: &str) -> bool;
 }
