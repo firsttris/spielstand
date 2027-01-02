@@ -177,7 +177,16 @@ impl Pc {
         std::fs::write(f, content).unwrap();
     }
 
-    /// Every save file of the game on this PC, by name.
+    /// A log the game writes next to its saves; `None`: there is none (any more).
+    pub fn write_log(&self, content: Option<&str>) {
+        let log = self.save_file().with_file_name("Player.log");
+        match content {
+            Some(content) => std::fs::write(log, content).unwrap(),
+            None => drop(std::fs::remove_file(log)),
+        }
+    }
+
+    /// Every save file of the game on this PC, by name; not its log.
     pub fn read_slots(&self) -> BTreeMap<String, String> {
         if self.second.is_some() {
             let read = |slot| {
@@ -190,6 +199,7 @@ impl Pc {
             return BTreeMap::new();
         };
         dir.map(|e| e.unwrap().path())
+            .filter(|p| p.extension().is_none_or(|e| e != "log"))
             .map(|p| {
                 let name = p.file_name().unwrap().to_string_lossy().to_string();
                 (name, std::fs::read_to_string(&p).unwrap())

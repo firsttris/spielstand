@@ -20,6 +20,8 @@ pub struct FakeScanner {
     pub games: BTreeMap<String, Vec<PathBuf>>,
     pub profile_saves: BTreeMap<String, String>,
     pub steam_cloud: Vec<String>,
+    /// The names of files that are settings, in any game.
+    pub config_files: Vec<String>,
     /// Where games are installed, to recognise a running one.
     pub install_dirs: Vec<(String, PathBuf)>,
     /// Games it knows that are not installed here; the others are.
@@ -172,6 +174,10 @@ impl Scanner for FakeScanner {
             .unwrap()
             .get(&normalize_title(game))
             .cloned()
+    }
+    fn is_config(&self, _game: &str, portable: &str) -> bool {
+        let name = portable.rsplit('/').next().unwrap_or_default();
+        self.config_files.iter().any(|f| f == name)
     }
     fn in_manifest(&self, game: &str) -> bool {
         self.games.contains_key(game) || self.profile_saves.contains_key(game)

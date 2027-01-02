@@ -11,15 +11,16 @@ use crate::{
     gate::{self, Refusal},
     outbox::LAUNCH_TRANSFER,
     pass::Pass,
-    restore::Cause,
     status,
     store::Base,
     text,
 };
 
+mod carry_out;
 mod conflict;
 mod planning;
 mod ui;
+use carry_out::Found;
 pub use ui::{Choice, Silent, Ui};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -200,6 +201,10 @@ impl Agent {
         }
         let save_mode = save_mode.unwrap_or_else(|| sync_mode(self.mode_with(game, &files).0));
         let base = asked.base.map(|(base, _)| base);
+        let head_hash = head.map(|h| h.content_hash.as_str());
+        let on_disk = disk.content_hash.clone();
+        let disk = self.without_side_changes(game, base, head_hash, disk).await;
+        let only_side_files = disk.content_hash != on_disk;
         let (disk, known) = match self.recognised(game, base, disk).await {
             Ok(recognised) => recognised,
             Err(e) => {
@@ -235,38 +240,13 @@ impl Agent {
             }
         }
         self.record_known(game, &planned, &disk).await?;
-        match planned.decision {
-            Decision::Nothing => Ok(Step::Done(Outcome::UpToDate)),
-            Decision::WaitForUpload => Ok(Step::Done(Outcome::WaitsForUpload)),
-            Decision::Adopt { version } => {
-                let hash = head.map(|h| h.content_hash.clone()).unwrap_or_default();
-                self.adopt(game, &version, &hash, &disk).await?;
-                Ok(Step::Done(Outcome::UpToDate))
-            }
-            Decision::Upload => {
-                let head = head.map(|h| h.id.clone()).unwrap_or_default();
-                self.upload_change(game, head).await.map(Step::Done)
-            }
-            Decision::FastForward { .. } if cloud => Ok(Step::Done(Outcome::SkippedSteamCloud)),
-            Decision::FastForward { version } => self.fast_forward(game, mode, version).await,
-            Decision::Conflict { head: id } => {
-                let other = head.map(head_device).unwrap_or_default();
-                self.on_conflict(game, mode, &id, &other).await.map(Step::Done)
-            }
-        }
-    }
-
-    async fn upload_change(&self, game: &str, head: String) -> anyhow::Result<Outcome> {
-        self.snapshot(game, Trigger::CatchUp, None).await?;
-        let sent = self.send_of(game).await;
-        if let Some(e) = &sent.failed {
-            tracing::warn!("{game}: waits for its upload: {e:#}");
-            return Ok(Outcome::WaitsForUpload);
-        }
-        Ok(match sent.status_of(game) {
-            Some(UploadStatus::Branch) => Outcome::Conflict { head },
-            _ => Outcome::Uploaded,
-        })
+        let found = Found {
+            head,
+            disk: &disk,
+            only_side_files,
+            cloud,
+        };
+        self.carry_out(game, mode, planned.decision, found).await
     }
 
     async fn is_unsent(&self, game: &str) -> anyhow::Result<bool> {
@@ -275,25 +255,6 @@ impl Agent {
             .base_and_unsent(game)
             .await?
             .is_some_and(|(_, unsent)| unsent))
-    }
-
-    async fn fast_forward(&self, game: &str, mode: Mode, version: String) -> anyhow::Result<Step> {
-        if self.is_held_back(game, &version).await? {
-            // As if it were only backed up here: nothing to do.
-            return Ok(Step::Done(Outcome::UpToDate));
-        }
-        let loaded = self.load(game, &version, mode, Cause::FastForward).await;
-        if loaded.is_ok() {
-            self.no_longer_held_back(game);
-        }
-        match loaded {
-            Ok(()) => Ok(Step::Done(Outcome::Loaded(version))),
-            Err(e) => match gate::refusal(&e) {
-                Some(Refusal::GameRuns) => Ok(Step::Done(Outcome::GameRuns)),
-                Some(Refusal::Changed) => Ok(Step::Again),
-                _ => Err(e),
-            },
-        }
     }
 
     /// Before a game starts. Never stops the start: at worst the local state is played.

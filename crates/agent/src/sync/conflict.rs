@@ -2,13 +2,13 @@
 
 use std::time::Duration;
 
-use spielstand_protocol::Trigger;
+use spielstand_protocol::{FileEntry, Trigger};
 
 use crate::{
     agent::Agent, disk, file_names::FileNames, origin::Origins, restore::Cause, status, store::Base,
 };
 
-use super::{Choice, Mode, Outcome};
+use super::{Choice, Mode, Outcome, Step};
 
 impl Agent {
     /// Both sides changed: keeps this PC's state as a version, then asks if there is someone to.
@@ -36,6 +36,24 @@ impl Agent {
             .ask_conflict(game, other, Duration::from_secs(self.config.question_seconds))
             .await;
         self.resolve(game, mode, choice, head).await
+    }
+
+    /// Nothing in it is worth a question: the head is loaded, and what was here stays a version.
+    pub(super) async fn settle_minor(
+        &self,
+        game: &str,
+        mode: Mode,
+        head: String,
+        here: &[FileEntry],
+    ) -> anyhow::Result<Step> {
+        let step = self
+            .load_head(game, mode, head.clone(), Cause::Minor(here))
+            .await?;
+        if matches!(step, Step::Done(Outcome::GameRuns)) {
+            // Kept right away all the same: the game may change it.
+            self.upload_change(game, Some(&head)).await?;
+        }
+        Ok(step)
     }
 
     /// The disk holds `version` already: remember it and where it lies, tell the server.

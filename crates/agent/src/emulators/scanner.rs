@@ -153,6 +153,10 @@ impl Scanner for WithEmulators {
         self.inner.is_shortcut(game)
     }
 
+    fn is_config(&self, game: &str, portable: &str) -> bool {
+        title_id(game).is_none() && self.inner.is_config(game, portable)
+    }
+
     fn in_manifest(&self, game: &str) -> bool {
         title_id(game).is_some() || self.inner.in_manifest(game)
     }

@@ -11,7 +11,8 @@ use spielstand_protocol::CustomGame;
 use crate::{listings::Listings, lookup::OddName, pace::Pace};
 
 use super::{
-    BACKGROUND_PERCENT, Ludusavi, Scanner, UsedNames, normalize_title, shortcuts::start_dirs, store_key,
+    BACKGROUND_PERCENT, Ludusavi, Scanner, UsedNames, config_files::is_config, normalize_title,
+    shortcuts::start_dirs, store_key,
 };
 
 /// `C:\\` on a Windows PC, nearly always.
@@ -205,6 +206,12 @@ impl Scanner for Ludusavi {
             .0
             .get(game)
             .is_some_and(|g| !g.files.is_empty())
+    }
+
+    fn is_config(&self, game: &str, portable: &str) -> bool {
+        let known = self.known();
+        let game = known.manifest.0.get(game);
+        game.is_some_and(|game| is_config(game, portable))
     }
 
     fn in_manifest(&self, game: &str) -> bool {

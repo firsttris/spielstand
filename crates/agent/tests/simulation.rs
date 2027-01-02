@@ -77,6 +77,9 @@ enum Op {
     Background(usize),
     /// The file watcher saw a change and the files went quiet.
     Observe(usize),
+    /// The game's log next to the saves changes, comes or (`false`) goes: no progress, and never a
+    /// reason to take a state for another one.
+    Log(usize, bool),
     /// Another program (Stellwerk, Syncthing, a copy by hand) copies the save from one PC to
     /// another, whatever either of them holds.
     Copy(usize, usize),
@@ -187,6 +190,7 @@ fn op(pcs: usize) -> impl Strategy<Value = Op> {
             .prop_map(|(p, other, process, old)| Op::PowerCut(p, other, process, old)),
         2 => (0..pcs).prop_map(Op::Background),
         2 => (0..pcs).prop_map(Op::Observe),
+        3 => (0..pcs, any::<bool>()).prop_map(|(p, there)| Op::Log(p, there)),
         2 => (0..pcs, 0..pcs).prop_map(|(a, b)| Op::Copy(a, b)),
         2 => (0..pcs, 0..64usize).prop_map(|(p, k)| Op::PutBack(p, k)),
         1 => (0..pcs, 0..64usize).prop_map(|(p, k)| Op::PutBackAway(p, k)),
@@ -472,6 +476,7 @@ impl World {
         };
         let expected: BTreeMap<String, String> = head
             .iter()
+            .filter(|(path, _)| !is_log(path))
             .map(|(path, sha)| (slot_name(path), sha.clone()))
             .collect();
         let hashes: BTreeMap<String, String> = after
@@ -742,7 +747,10 @@ async fn versions_with(s: &common::Server, slots: &Slots) -> Vec<String> {
     let taken = versions.filter(|v| v["meta"]["mergedFrom"].is_null());
     let mut found = vec![];
     for id in taken.filter_map(|v| v["meta"]["id"].as_str()) {
-        let files = files_of(s, id).await.into_iter();
+        let files = files_of(s, id)
+            .await
+            .into_iter()
+            .filter(|(path, _)| !is_log(path));
         let by_name: Slots = files.map(|(path, sha)| (slot_name(&path), sha)).collect();
         if by_name == wanted {
             found.push(id.to_string());
@@ -767,6 +775,15 @@ async fn service_looks(w: &mut World, p: usize, label: &str) -> Result<(), Strin
             "{label}: the service changed pc{p}'s saves while the game ran"
         )),
     }
+}
+
+/// Whether a log can change on `p` now: there are saves it is next to, and no load to settle.
+fn may_log(w: &World, p: usize, place: Place) -> bool {
+    slots_at_the_start(place) == SLOTS && w.cut_off[p].is_empty() && !w.pcs[p].read_slots().is_empty()
+}
+
+fn is_log(portable: &str) -> bool {
+    portable.ends_with(".log")
 }
 
 /// The PC finds the server again: the outbox, if its uploads go through, then the game.
@@ -896,6 +913,12 @@ async fn run(run: Run, n: usize, in_step: bool, ops: Vec<Op>, place: Place) -> R
                 })
                 .await?;
             }
+            // What tells a load that was cut off from a new state is the files as they were left.
+            Op::Log(p, there) if may_log(&w, p, place) => {
+                let content = format!("pc{p} step {step} log");
+                w.pcs[p].write_log(there.then_some(&content));
+            }
+            Op::Log(..) => {}
             Op::Copy(a, b) if a != b => {
                 for slot in 0..SLOTS {
                     if let Ok(content) = std::fs::read_to_string(w.pcs[a].slot_file(slot)) {
@@ -1123,7 +1146,8 @@ async fn waits(pc: &Pc, slots: &Slots) -> bool {
 }
 
 fn holds(files: &[FileEntry], slots: &Slots) -> bool {
-    let held = files.iter().map(|f| (slot_name(&f.path), f.sha256.clone()));
+    let saves = files.iter().filter(|f| !is_log(&f.path));
+    let held = saves.map(|f| (slot_name(&f.path), f.sha256.clone()));
     let wanted = slots
         .iter()
         .map(|(name, content)| (name.clone(), sha256_hex(content.as_bytes())));

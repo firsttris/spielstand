@@ -3,14 +3,15 @@
 
 use std::path::{Path, PathBuf};
 
-use spielstand_protocol::{GameProblem, Trigger, VersionMeta};
+use spielstand_core::{minor::same_saves, pack};
+use spielstand_protocol::{FileEntry, GameProblem, Trigger, VersionMeta};
 
 use crate::{
     agent::Agent,
     client::Refused,
     file_names::FileNames,
     gate::{self, Refusal},
-    journal, say,
+    journal, minor, say,
     status::Work,
     store::Base,
     sync::Mode,
@@ -20,11 +21,14 @@ use crate::{
 
 /// Why a version is loaded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Cause {
+pub(crate) enum Cause<'a> {
     /// The person chose it: what the disk holds then is backed up, whatever it is.
     Chosen,
     /// Only the server moved on. A disk that changed after all is another case to decide.
     FastForward,
+    /// These files were on the disk, and differ from the state to load (or the one before it) in
+    /// nothing to choose between (see `minor`): kept as a version, but not as this PC's state.
+    Minor(&'a [FileEntry]),
 }
 
 /// How often a load that was chosen begins again when the saves change meanwhile.
@@ -44,7 +48,13 @@ impl Agent {
     }
 
     /// [`Agent::restore_version`] for a flow that holds the game's lock already.
-    pub(crate) async fn load(&self, game: &str, id: &str, mode: Mode, cause: Cause) -> anyhow::Result<()> {
+    pub(crate) async fn load(
+        &self,
+        game: &str,
+        id: &str,
+        mode: Mode,
+        cause: Cause<'_>,
+    ) -> anyhow::Result<()> {
         self.check_goes_by(game)?;
         self.check_not_running(game, mode).await?;
         self.look_at_prefixes().await;
@@ -69,13 +79,14 @@ impl Agent {
             let changed = written
                 .as_ref()
                 .is_err_and(|e| gate::refusal(e) == Some(Refusal::Changed));
-            if !changed || cause == Cause::FastForward || left == 0 {
+            if !changed || cause != Cause::Chosen || left == 0 {
                 break written;
             }
         };
         if let Err(e) = written {
-            // Otherwise the load is not over: `settle` ends it, and the choice stands.
-            if matches!(journal::read(&self.dirs, game), Ok(None)) {
+            // Otherwise the load is not over: `settle` ends it, and the choice stands. What is minor
+            // stays so without the load.
+            if cause == Cause::Chosen && matches!(journal::read(&self.dirs, game), Ok(None)) {
                 self.store.take_up_again(&set_aside).await?;
             }
             // Nothing is wrong with a game that runs.
@@ -108,12 +119,17 @@ impl Agent {
         meta: &VersionMeta,
         blob: &Path,
         prefix: Option<&Path>,
-        (mode, cause): (Mode, Cause),
+        (mode, cause): (Mode, Cause<'_>),
         set_aside: &mut Vec<String>,
     ) -> anyhow::Result<()> {
         let game = &meta.game;
         let made = self.snapshot(game, Trigger::BeforeRestore, None).await?;
         if made.is_some() && cause == Cause::FastForward {
+            return Err(Refusal::Changed.into());
+        }
+        if let Cause::Minor(decided) = cause
+            && !self.is_still(game, made.as_ref(), decided).await?
+        {
             return Err(Refusal::Changed.into());
         }
         let previous = match made {
@@ -128,7 +144,7 @@ impl Agent {
         let content_hash = self.store.base(game).await?.map(|b| b.content_hash);
         // Until the base says what the disk holds, this process does not stop on its own.
         let writing = self.writes.clone().read_owned().await;
-        if cause == Cause::Chosen {
+        if cause != Cause::FastForward {
             // Before the files change: it can be sent at any moment, also by another process. But not
             // before this process is sure to go on with the load.
             set_aside.extend(self.store.set_aside(game).await?);
@@ -168,6 +184,20 @@ impl Agent {
         Ok(())
     }
 
+    /// The saves are those in `decided`; `made` is the version just made of them, if they had changed.
+    async fn is_still(
+        &self,
+        game: &str,
+        made: Option<&VersionMeta>,
+        decided: &[FileEntry],
+    ) -> anyhow::Result<bool> {
+        if let Some(made) = made {
+            return Ok(same_saves(&made.files, decided));
+        }
+        let base = self.store.base(game).await?;
+        Ok(base.is_some_and(|b| b.content_hash == pack::content_hash(decided)))
+    }
+
     /// The disk holds a version the server removed, not knowing that it is in use here (the load of
     /// it was never reported, or the server was rebuilt). It is a version again, and no more than kept:
     /// this PC only followed the others with it. `None`: there are no saves; the game has no base
@@ -184,7 +214,9 @@ impl Agent {
         self.store.forget_base(game, &gone.version).await?;
         let made = self.snapshot(game, trigger, None).await?;
         if let Some(meta) = &made {
-            anyhow::ensure!(meta.content_hash == gone.content_hash, Refusal::Changed);
+            let is_it = meta.content_hash == gone.content_hash
+                || minor::holds_base(&self.dirs, &self.store, &gone, &meta.files).await?;
+            anyhow::ensure!(is_it, Refusal::Changed);
             self.store.set_aside_version(&meta.id).await?;
         }
         Ok(made)
@@ -211,7 +243,7 @@ impl Agent {
     }
 
     /// The game's base, the state to put back if writing fails, with its package on this PC.
-    async fn base_version(&self, game: &str, cause: Cause) -> anyhow::Result<Option<VersionMeta>> {
+    async fn base_version(&self, game: &str, cause: Cause<'_>) -> anyhow::Result<Option<VersionMeta>> {
         // An empty version: based on nothing the server knows (see `Store::forget_refused`)
         let Some(base) = self.store.base(game).await?.filter(|b| !b.version.is_empty()) else {
             return Ok(None);
@@ -221,7 +253,7 @@ impl Agent {
             return Ok(Some(p.meta));
         }
         let meta = self.client.meta(&base.version).await?;
-        if cause == Cause::Chosen {
+        if cause != Cause::FastForward {
             // A rebuilt server does not know what this PC holds, and may have it in the trash: that
             // takes it out again, before the last disk with it gets other saves.
             self.client.report_base(game, &base.version).await?;

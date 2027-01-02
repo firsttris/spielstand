@@ -95,6 +95,9 @@ have had.
     | changed | unchanged | the PC uploads its state, it becomes the current one |
     | changed | a newer version | **conflict**: both are kept, you choose |
 
+    What a game writes next to its saves [is no progress](#what-is-no-progress) and does not count as a
+    change.
+
 4. **The server moves the current state only by compare-and-swap.** An upload becomes the current state
    only if the version it is based on is still the current one. Of two PCs uploading at the same moment,
    the second becomes a *branch*; neither overwrites the other.
@@ -109,6 +112,22 @@ have had.
 6. **One at a time.** Only one of the service, the launch option and the command line works on a game
    at a time. A game started through the launch option waits for a write that has begun, but after
    20 seconds it starts with the state on the PC.
+
+### What is no progress
+
+Some files in a save folder say nothing about how far you got. They are backed up and loaded with the
+saves, but:
+
+- **Logs, crash reports and usage statistics** (`*.log`, the folders `crashpad` and `backtracedb`, the
+  `tracking` folder of Gameloft's games) make no new version on their own, and a state that differs in
+  nothing else is the same one. They are in the next version with a changed save. If a game has only
+  such files, they count like any other.
+- **Settings** make a new version and reach the other PCs. But if two states differ in nothing except
+  settings (and files as above), nobody has to choose: the PC loads the current state. Settings are the
+  files the Ludusavi manifest lists only as `config`; in doubt a file is a save.
+
+The PC's own files are kept as a version before such a load, too. In backup mode nothing is loaded;
+the state is stored as a version, without a conflict.
 
 ### After a crash or a power cut
 
@@ -323,6 +342,8 @@ chose, none is called the current one.
   ancestor.
 - A PC that plays on stays one side: its newest state is the one to choose.
 - If the saves of one side become current another way, the conflict closes by itself.
+- So does a conflict [about settings or logs only](#what-is-no-progress), at the next sync of the PC
+  whose state waits.
 
 ![Choosing between two states of a game](screenshots/conflict.png)
 

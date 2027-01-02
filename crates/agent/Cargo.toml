@@ -44,6 +44,7 @@ bytes = "1"
 
 # `canonicalize` without Windows' `\\\\?\\` in front, which the web UI would show
 dunce = "1"
+globset = "0.4"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

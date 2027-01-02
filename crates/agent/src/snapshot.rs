@@ -15,7 +15,7 @@ use crate::{
     disk::{self, Found},
     engine::Scanner,
     file_names::FileNames,
-    flush,
+    flush, minor,
     origin::{self, Here, Origins},
     store::{Base, Store},
 };
@@ -85,6 +85,12 @@ fn verify(
     Ok(())
 }
 
+/// A backup before a load, or one a person asked for, is made also when only side files changed
+/// (see `minor`): what is on the disk is about to go, or meant as it is.
+fn keeps_everything(trigger: Trigger) -> bool {
+    !matches!(trigger, Trigger::Session | Trigger::Interim | Trigger::CatchUp)
+}
+
 async fn attempt(request: &Request<'_>, mut hook: impl FnMut(Phase)) -> anyhow::Result<Option<Captured>> {
     let names = request.store.file_names(request.game).await?;
     let before = disk::fresh(request.scanner, request.game, &names)?;
@@ -103,6 +109,11 @@ async fn attempt(request: &Request<'_>, mut hook: impl FnMut(Phase)) -> anyhow::
     };
     let base = origin::base_of(request.store, here, request.store.base(request.game).await?).await?;
     if files.is_empty() || base.as_ref().map(|b| &b.content_hash) == content_hash.as_ref() {
+        return Ok(None);
+    }
+    if let Some(base) = base.as_ref().filter(|_| !keeps_everything(request.trigger))
+        && minor::holds_base(request.dirs, request.store, base, &files).await?
+    {
         return Ok(None);
     }
     tokio::fs::create_dir_all(request.dirs.outbox()).await?;
@@ -131,7 +142,7 @@ async fn attempt(request: &Request<'_>, mut hook: impl FnMut(Phase)) -> anyhow::
 }
 
 /// Packs the disk into the outbox and makes it the base. `None` means no saves or unchanged
-/// content; exhausted instability is an error so a required safety snapshot cannot be skipped.
+/// content (but for side files, see [`keeps_everything`]); exhausted instability is an error so a required safety snapshot cannot be skipped.
 pub async fn snapshot(
     dirs: &Dirs,
     store: &Store,

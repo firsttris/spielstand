@@ -4,6 +4,7 @@ pub mod ancestry;
 pub mod compare;
 pub mod custom;
 pub mod decide;
+pub mod minor;
 pub mod pack;
 pub mod plan;
 pub mod portable;
