@@ -210,7 +210,7 @@ installed (`games_to_follow`).
 | `cargo test -p spielstand-server` | API against a real server: CAS, parallel uploads, auth, mirror, import |
 | `cargo test -p spielstand-agent` | sync scenarios with two PCs, the real Ludusavi scanner, the command line as a binary, the tray icon on a private session bus (needs `dbus-daemon`) |
 | `cargo test -p spielstand-agent --test simulation` | random histories, see [Simulation](#simulation) |
-| `cargo test -p spielstand-agent --test windows` | the Windows agent as a binary (on Windows, or under Wine); CI runs it on Windows, with the other agent tests that are not about Linux and `install/test.ps1` |
+| `cargo test -p spielstand-agent --test windows` | the Windows agent as a binary (on Windows, or under Wine); CI runs it on Windows, with the other agent tests that are not about Linux (but for the random histories, which run there at night) and `install/test.ps1` |
 | `cd web && bun run test` | unit tests (Vitest) |
 | `cd web && bun run e2e` | Playwright against the demo server, its runner on Bun (`bun --bun playwright test`); axe checks every page for accessibility |
 | `cd web && bun run e2e:stack` | Playwright against the whole chain: a server and two real agent processes with their own homes and Wine prefixes (`cargo build -p spielstand-agent` first) |

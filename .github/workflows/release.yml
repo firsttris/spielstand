@@ -12,8 +12,16 @@ permissions:
 # What builds the agent is pinned to a commit, as a tag can be moved, and takes nothing from a
 # cache other runs can write to: the result runs on every PC.
 jobs:
-  # Switch to tested-on-main.yml once it is part of firsttris/workflows@v1
+  # Whether main's CI was green for this code already
+  tested:
+    uses: firsttris/workflows/.github/workflows/tested-on-main.yml@v1
+    permissions:
+      actions: read
+      contents: read
+
   checks:
+    needs: tested
+    if: needs.tested.outputs.tested != 'true'
     uses: ./.github/workflows/ci.yml
 
   # The agent for both architectures, attached to the GitHub release. The image carries the one
@@ -87,7 +95,9 @@ jobs:
           path: agents/*
 
   docker:
-    needs: [checks, agents]
+    needs: [tested, checks, agents]
+    # `checks` is skipped when main was tested; anything that failed stops the release
+    if: ${{ !cancelled() && needs.tested.result == 'success' && needs.agents.result == 'success' && (needs.checks.result == 'success' || (needs.checks.result == 'skipped' && needs.tested.outputs.tested == 'true')) }}
     uses: firsttris/workflows/.github/workflows/docker-release.yml@v1
     with:
       image: tristanteu/spielstand

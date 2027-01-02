@@ -13,7 +13,6 @@ on:
 
 permissions:
   contents: read
-  issues: write                 # a failed nightly run opens an issue
 
 jobs:
   simulate:
@@ -26,9 +25,33 @@ jobs:
       - run: cargo test --release --locked -p spielstand-agent --test simulation
         env:
           SPIELSTAND_SIM_CASES: ${{ inputs.cases || '3000' }}
-      # One open issue at a time: a further red night is a comment on it
-      - if: ${{ failure() && github.event_name == 'schedule' }}
+
+  # Few cases: one takes minutes on Windows, where CI leaves them out
+  simulate-windows:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    env:
+      AWS_LC_SYS_PREBUILT_NASM: 1       # instead of an assembler to install
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --release --locked -p spielstand-agent --test simulation
         env:
+          SPIELSTAND_SIM_CASES: 12
+          # The long form of the folder, as in ci.yml
+          TMP: C:\Users\runneradmin\AppData\Local\Temp
+          TEMP: C:\Users\runneradmin\AppData\Local\Temp
+
+  report:
+    needs: [simulate, simulate-windows]
+    if: ${{ failure() && github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write               # a failed nightly run opens an issue
+    steps:
+      # One open issue at a time: a further red night is a comment on it
+      - env:
           GH_TOKEN: ${{ github.token }}
           TITLE: The nightly simulation fails
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
